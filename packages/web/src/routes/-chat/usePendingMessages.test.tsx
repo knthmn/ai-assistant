@@ -1,0 +1,97 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { MessageDto } from "@/definitions/message.defn";
+
+import type { ThreadData } from "./threadData";
+import { usePendingMessages } from "./usePendingMessages";
+
+const mocks = vi.hoisted(() => ({
+  send: vi.fn<(input: { text: string; clientKey: string }) => unknown>(),
+}));
+
+vi.mock("@/lib/orpc", () => ({
+  client: { chat: { send: mocks.send } },
+}));
+
+const queryKey = ["thread"];
+
+describe("usePendingMessages", () => {
+  afterEach(() => {
+    cleanup();
+    mocks.send.mockReset();
+  });
+
+  function render() {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData<ThreadData>(queryKey, {
+      pages: [{ messages: [], hasMore: false }],
+      pageParams: [undefined],
+    });
+    const hook = renderHook(() => usePendingMessages(queryKey), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+    return { ...hook, queryClient };
+  }
+
+  it("retries a failed send with the same client key", async () => {
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    mocks.send.mockImplementationOnce(({ text, clientKey }) =>
+      Promise.resolve({
+        id: "01900002-0000-7000-8000-0000000000b3",
+        author: "user",
+        text,
+        clientKey,
+        createdAt: new Date(0),
+      } satisfies MessageDto),
+    );
+    const { result, queryClient } = render();
+
+    act(() => {
+      result.current.send("Hello");
+    });
+    await waitFor(() => {
+      expect(result.current.pending[0]?.state).toBe("failed");
+    });
+    const failed = result.current.pending[0];
+    if (failed === undefined) throw new Error("no pending message");
+    act(() => {
+      result.current.retry(failed);
+    });
+    await waitFor(() => {
+      expect(result.current.pending).toEqual([]);
+    });
+
+    const [first, second] = mocks.send.mock.calls.map(([input]) => input);
+    expect(second).toEqual(first);
+    expect(first).toEqual({ text: "Hello", clientKey: failed.clientKey });
+    expect(
+      queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
+    ).toMatchObject([{ text: "Hello", clientKey: failed.clientKey }]);
+  });
+
+  it("removes a discarded message", async () => {
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    const { result } = render();
+
+    act(() => {
+      result.current.send("Hello");
+    });
+    await waitFor(() => {
+      expect(result.current.pending[0]?.state).toBe("failed");
+    });
+    const failed = result.current.pending[0];
+    if (failed === undefined) throw new Error("no pending message");
+    act(() => {
+      result.current.discard(failed);
+    });
+
+    expect(result.current.pending).toEqual([]);
+  });
+});

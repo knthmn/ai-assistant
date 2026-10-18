@@ -1,3 +1,4 @@
+import { EventPublisher } from "@orpc/server";
 import { asValue, createContainer, InjectionMode } from "awilix";
 import { pino } from "pino";
 import pinoPretty from "pino-pretty";
@@ -43,6 +44,7 @@ export function createAppContainer(env: ServerEnv) {
         paths,
       ),
     ),
+    chatEvents: asValue(new EventPublisher()),
   });
 
   return container;

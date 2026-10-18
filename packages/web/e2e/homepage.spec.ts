@@ -6,5 +6,6 @@ test.describe("Home page", () => {
   test("renders", async ({ page }) => {
     await page.goto("http://localhost:3000");
     await expect(page.getByText("AI Assistant", { exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   });
 });

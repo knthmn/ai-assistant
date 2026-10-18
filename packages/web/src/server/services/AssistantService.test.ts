@@ -12,9 +12,19 @@ import {
   MemoryStorage,
   ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
+import type { AgentReply } from "@/server/agent/agentHarness";
 import { createAgentHarness } from "@/server/agent/agentHarness";
+import type { ChatSignal } from "@/server/cradle";
 import { useTestDependencies } from "@/server/testUtils";
 
 const faux = fauxProvider();
@@ -201,6 +211,91 @@ describe("AssistantService", () => {
       "user: Second",
       "assistant: First reply",
       "assistant: Second reply",
+    ]);
+  });
+});
+
+describe("AssistantService status", () => {
+  const replies: PromiseWithResolvers<AgentReply>[] = [];
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: () => ({
+      start: () => Promise.resolve(),
+      submit: () => {
+        const reply = Promise.withResolvers<AgentReply>();
+        replies.push(reply);
+        return reply.promise;
+      },
+      close: () => Promise.resolve(),
+    }),
+  });
+  const events: ChatSignal[] = [];
+  let unsubscribe: () => void;
+
+  beforeEach(() => {
+    unsubscribe = getContainer().cradle.chatEvents.subscribe(
+      "chat",
+      (event) => {
+        if (event.type !== "messageAdded") events.push(event);
+      },
+    );
+  });
+
+  afterEach(() => {
+    unsubscribe();
+    events.length = 0;
+    replies.length = 0;
+    nukeAppState();
+  });
+
+  function reply(text: string) {
+    const { message, assistant } = getContainer().cradle;
+    return assistant.replyTo(message.append({ author: "user", text }));
+  }
+
+  it("reports working while replies run", async () => {
+    const { assistant } = getContainer().cradle;
+
+    const first = reply("first");
+    const second = reply("second");
+    await expect.poll(() => replies).toHaveLength(2);
+    expect(assistant.isWorking()).toBe(true);
+    replies[0]?.resolve({ status: "done" });
+    await first;
+    expect(assistant.isWorking()).toBe(true);
+    replies[1]?.resolve({ status: "done" });
+    await second;
+
+    expect(assistant.isWorking()).toBe(false);
+    expect(events).toEqual([
+      { type: "status", working: true },
+      { type: "status", working: false },
+    ]);
+  });
+
+  it("reports a reply that ended unanswered", async () => {
+    const pending = reply("Hello");
+    await expect.poll(() => replies).toHaveLength(1);
+
+    replies[0]?.resolve({ status: "unanswered", reason: "error", detail: "x" });
+    await pending;
+
+    expect(events).toContainEqual({
+      type: "replyFailed",
+      messageId: expect.any(String) as string,
+    });
+  });
+
+  it("reports a reply that could not be submitted", async () => {
+    const pending = reply("Hello");
+    await expect.poll(() => replies).toHaveLength(1);
+
+    replies[0]?.reject(new Error("agent down"));
+    await pending;
+
+    expect(events).toEqual([
+      { type: "status", working: true },
+      { type: "replyFailed", messageId: expect.any(String) as string },
+      { type: "status", working: false },
     ]);
   });
 });

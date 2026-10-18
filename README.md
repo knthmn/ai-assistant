@@ -98,6 +98,18 @@ The app has no authentication yet. Anyone who can reach the server can chat with
 
 Clients call procedures through oRPC at `/api/rpc`. The server rejects a procedure call without the header `x-csrf-token: orpc` as a CSRF protection. The oRPC client in `src/lib/orpc.ts` sends it. Other callers, such as `curl`, must send it too.
 
+`chat.send` needs a `clientKey` (a UUID made by the client). A resend with the same key stores the message once:
+
+```sh
+curl -X POST http://localhost:3000/api/rpc/chat/send \
+  -H 'content-type: application/json' -H 'x-csrf-token: orpc' \
+  -d "{\"json\":{\"text\":\"Hello\",\"clientKey\":\"$(uuidgen | tr A-Z a-z)\"}}"
+```
+
+### Chat page
+
+The chat is the page at `/`. It receives new messages and the agent status through `chat.stream`, a server-sent event stream. The server sends a keep-alive comment every 5 s and the agent status every 15 s. The page reconnects from the last message it has, so no message is lost: at once when the tab becomes visible or the browser goes online, after 45 s without an event, and 2 s after any other drop. A reverse proxy in front of the app must not buffer `text/event-stream` responses (nginx: `proxy_buffering off` or the `X-Accel-Buffering: no` header) and must allow an idle time above 5 s. Cloudflare named tunnels, Caddy and Tailscale work as they are.
+
 ### Internationalization
 
 Every UI facing string must be internationalized using Lingui. Default locale message catalog is not committed. Application code must not use the global Lingui instance. Use `useLingui()` in components, and `getI18n()` or an injected instance elsewhere; this is enforced by lint.

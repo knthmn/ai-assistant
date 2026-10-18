@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { InputSubmissionDraft } from "@earendil-works/pi-durable";
+import { EventPublisher } from "@orpc/server";
 import type { AwilixContainer } from "awilix";
 import { asValue, createContainer, InjectionMode } from "awilix";
 import { getTableName, sql } from "drizzle-orm";
@@ -51,6 +52,7 @@ export function useTestDependencies(
       config: asValue(configSchema.parse({})),
       database: asValue(database),
       agent: asValue(agent),
+      chatEvents: asValue(new EventPublisher()),
     });
   });
 

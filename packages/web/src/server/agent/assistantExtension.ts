@@ -13,6 +13,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 
+import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 
 const PROMPT = [
@@ -33,7 +34,7 @@ export function createAssistantExtension(deps: {
     description:
       "Send a chat message to the user. This is the only way the user sees your reply.",
     parameters: Type.Object({
-      text: Type.String({ minLength: 1, maxLength: 20_000 }),
+      text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
     }),
     replay: "safe",
     execute: async (args, api, context) => {

@@ -1,0 +1,252 @@
+import { useLingui } from "@lingui/react";
+import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
+import { ArrowDownIcon } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import type { MessageDto } from "@/definitions/message.defn";
+
+import { MessageBubble, PendingBubble } from "./MessageBubble";
+import { dayKey } from "./threadData";
+import type { PendingMessage } from "./usePendingMessages";
+
+const NEAR_BOTTOM_PX = 80;
+
+type ScrollState = {
+  oldest: string | undefined;
+  newest: string | undefined;
+  lastPending: string | undefined;
+  working: boolean;
+  replyFailed: boolean;
+  distanceFromBottom: number;
+};
+
+export function Thread({
+  messages,
+  pending,
+  working,
+  replyFailed,
+  hasOlder,
+  olderFailed,
+  loadingOlder,
+  onLoadOlder,
+  onRetry,
+  onDiscard,
+  onJumpToLatest,
+}: {
+  messages: MessageDto[];
+  pending: PendingMessage[];
+  working: boolean;
+  replyFailed: boolean;
+  hasOlder: boolean;
+  olderFailed: boolean;
+  loadingOlder: boolean;
+  onLoadOlder: () => void;
+  onRetry: (message: PendingMessage) => void;
+  onDiscard: (message: PendingMessage) => void;
+  onJumpToLatest: () => void;
+}) {
+  const { i18n } = useLingui();
+  const { t } = useLinguiMacro();
+  const scrollRef = useRef<HTMLElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const nearBottom = useRef(true);
+  const previous = useRef<ScrollState | undefined>(undefined);
+  const [showJump, setShowJump] = useState(false);
+  const [announcement, setAnnouncement] = useState({ key: 0, text: "" });
+  function announce(text: string) {
+    setAnnouncement((current) => ({ key: current.key + 1, text }));
+  }
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const dateFormat = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "full",
+  });
+  const oldest = messages[0]?.id;
+  const newestMessage = messages.at(-1);
+  const newest = newestMessage?.id;
+  const lastPending = pending.at(-1)?.clientKey;
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller === null) return;
+    const before = previous.current;
+    if (before === undefined) {
+      scroller.scrollTop = scroller.scrollHeight;
+    } else if (before.oldest !== oldest && before.newest === newest) {
+      scroller.scrollTop =
+        scroller.scrollHeight -
+        scroller.clientHeight -
+        before.distanceFromBottom;
+    } else if (
+      nearBottom.current ||
+      (lastPending !== undefined && before.lastPending !== lastPending)
+    ) {
+      scroller.scrollTop = scroller.scrollHeight;
+      nearBottom.current = true;
+    } else if (
+      before.newest !== newest ||
+      before.working !== working ||
+      before.replyFailed !== replyFailed
+    ) {
+      setShowJump(true);
+    }
+    if (
+      before !== undefined &&
+      newest !== undefined &&
+      before.newest !== newest &&
+      newestMessage?.author === "assistant"
+    ) {
+      announce(
+        scroller.querySelector(`[data-message-id="${newest}"]`)?.textContent ??
+          "",
+      );
+    }
+    previous.current = {
+      oldest,
+      newest,
+      lastPending,
+      working,
+      replyFailed,
+      distanceFromBottom:
+        scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+    };
+  }, [oldest, newest, newestMessage, lastPending, working, replyFailed, t]);
+
+  useEffect(() => {
+    const top = topRef.current;
+    if (top === null || !hasOlder || olderFailed) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting === true) onLoadOlder();
+    });
+    observer.observe(top);
+    return () => {
+      observer.disconnect();
+    };
+  }, [hasOlder, olderFailed, onLoadOlder]);
+
+  function handleScroll() {
+    const scroller = scrollRef.current;
+    if (scroller === null || previous.current === undefined) return;
+    const distance =
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    nearBottom.current = distance < NEAR_BOTTOM_PX;
+    previous.current = { ...previous.current, distanceFromBottom: distance };
+    if (nearBottom.current) setShowJump(false);
+  }
+
+  function jumpToLatest() {
+    const scroller = scrollRef.current;
+    if (scroller === null) return;
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    scroller.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+    setShowJump(false);
+    onJumpToLatest();
+  }
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      <section
+        ref={scrollRef}
+        onScroll={handleScroll}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        aria-label={t`Messages`}
+        className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      >
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-6 pb-4">
+          <div ref={topRef} aria-hidden />
+          <div role="status">
+            {olderFailed &&
+              (loadingOlder ? (
+                <p className="text-center text-sm text-muted-foreground">
+                  <Trans>Loading older messages…</Trans>
+                </p>
+              ) : (
+                <div className="flex items-center justify-center gap-2 text-sm text-destructive">
+                  <Trans>Could not load older messages.</Trans>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      scrollRef.current?.focus();
+                      onLoadOlder();
+                    }}
+                  >
+                    <Trans>Try again</Trans>
+                  </Button>
+                </div>
+              ))}
+          </div>
+          {messages.length === 0 && pending.length === 0 && (
+            <p className="py-12 text-center text-muted-foreground">
+              <Trans>No messages yet. Send a message to start.</Trans>
+            </p>
+          )}
+          {messages.map((message, index) => {
+            const previousMessage = messages[index - 1];
+            const newDay =
+              previousMessage === undefined ||
+              dayKey(previousMessage.createdAt, timeZone) !==
+                dayKey(message.createdAt, timeZone);
+            return (
+              <Fragment key={message.id}>
+                {newDay && (
+                  <p className="text-center text-xs font-medium text-muted-foreground">
+                    {dateFormat.format(message.createdAt)}
+                  </p>
+                )}
+                <MessageBubble message={message} />
+              </Fragment>
+            );
+          })}
+          {pending.map((message) => (
+            <PendingBubble
+              key={message.clientKey}
+              message={message}
+              onRetry={() => {
+                onRetry(message);
+              }}
+              onDiscard={() => {
+                onDiscard(message);
+              }}
+            />
+          ))}
+        </div>
+        <div role="status" className="mx-auto max-w-3xl px-4 pb-6 text-sm">
+          {working ? (
+            <p className="text-muted-foreground motion-safe:animate-pulse">
+              <Trans>Thinking…</Trans>
+            </p>
+          ) : replyFailed ? (
+            <p className="text-destructive">
+              <Trans>
+                The assistant could not reply. Check the server log.
+              </Trans>
+            </p>
+          ) : null}
+        </div>
+        <div aria-live="polite" className="sr-only">
+          <p key={announcement.key}>{announcement.text}</p>
+        </div>
+      </section>
+      {showJump && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={jumpToLatest}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-md"
+        >
+          <ArrowDownIcon />
+          <Trans>Jump to latest</Trans>
+        </Button>
+      )}
+    </div>
+  );
+}

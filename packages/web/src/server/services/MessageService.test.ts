@@ -120,4 +120,48 @@ describe("MessageService", () => {
         .messages.map((message) => message.text),
     ).toEqual(appended.map((message) => message.text).reverse());
   });
+
+  it("publishes a new message but not a deduplicated one", () => {
+    const events: unknown[] = [];
+    const unsubscribe = getContainer().cradle.chatEvents.subscribe(
+      "chat",
+      (event) => events.push(event),
+    );
+
+    try {
+      const message = service().append({
+        author: "assistant",
+        text: "Hi",
+        sourceId: "source",
+      });
+      service().append({ author: "assistant", text: "Hi", sourceId: "source" });
+
+      expect(message.clientKey).toBeNull();
+      expect(events).toEqual([{ type: "messageAdded" }]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("lists the messages after an id, oldest first", () => {
+    const first = service().append({ author: "user", text: "first" });
+    const second = service().append({ author: "user", text: "second" });
+    const third = service().append({ author: "user", text: "third" });
+
+    expect(service().listAfter(first.id, 10)).toEqual([second, third]);
+    expect(service().listAfter(undefined, 10)).toEqual([first, second, third]);
+    expect(service().listAfter(undefined, 2)).toEqual([first, second]);
+    expect(service().listAfter(third.id, 10)).toEqual([]);
+  });
+
+  it("returns the client key of a user message", () => {
+    const clientKey = "0d3b4c8e-6f1a-4b2c-9d7e-123456789abc";
+
+    const message = service().append({ author: "user", text: "Hi", clientKey });
+    const again = service().append({ author: "user", text: "Hi", clientKey });
+
+    expect(message.clientKey).toBe(clientKey);
+    expect(again).toEqual(message);
+    expect(service().list({ limit: 10 }).messages).toEqual([message]);
+  });
 });

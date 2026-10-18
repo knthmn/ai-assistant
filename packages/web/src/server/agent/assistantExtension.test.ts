@@ -35,6 +35,7 @@ describe("formatUserInput", () => {
       id: "01900001-0000-7000-8000-00000000004f",
       author: "user",
       text: "Hello",
+      clientKey: null,
       createdAt: new Date("2026-10-18T03:02:00Z"),
     });
 
@@ -48,6 +49,7 @@ describe("formatUserInput", () => {
       id: "01900001-0000-7000-8000-00000000004f",
       author: "user",
       text: "Hello",
+      clientKey: null,
       createdAt: new Date("2026-01-05T15:07:00Z"),
     });
 
