@@ -174,6 +174,12 @@ export default defineConfig({
         },
       },
       {
+        files: ["packages/*/src/definitions/*.defn.ts"],
+        rules: {
+          "no-redeclare": "off",
+        },
+      },
+      {
         files: ["packages/*/e2e/**"],
         jsPlugins: ["eslint-plugin-playwright"],
         env: { "shared-node-browser": true },

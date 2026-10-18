@@ -22,7 +22,10 @@ const loggingMiddleware = baseProcedure.middleware(
         error.code === "INTERNAL_SERVER_ERROR" &&
         error.cause instanceof ValidationError
       ) {
-        context.cradle.logger.error(error.cause);
+        context.cradle.logger.error(
+          { issues: error.cause.issues },
+          "Output validation failed",
+        );
         throw new ORPCError("OUTPUT_VALIDATION_FAILED", {
           cause: error.cause,
         });
