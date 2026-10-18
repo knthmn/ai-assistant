@@ -25,13 +25,40 @@ A self-hosted personal AI assistant.
    vp install
    ```
 
-3. Start the application from `packages/web`
+3. Push the database schema from `packages/web`
+
+   ```sh
+   vp run db:push
+   ```
+
+   The script reads `DATA_DIR` from `.env.development` unless `DATA_DIR` is already set.
+
+4. Start the application from `packages/web`
 
    ```sh
    vp dev
    ```
 
 The application can be accessed on <http://localhost:3000/>.
+
+### Data directory
+
+The server keeps all of its data under `DATA_DIR`. Each subdirectory has one role:
+
+| Directory  | Contents                                        | Backup                         |
+| ---------- | ----------------------------------------------- | ------------------------------ |
+| `persist/` | Configuration (`config/`) and databases (`db/`) | Back up                        |
+| `mounts/`  | Bind-mounted user files                         | Backed up by their owner       |
+| `cache/`   | Regenerable files                               | Do not back up, safe to delete |
+| `scratch/` | Temporary files                                 | Do not back up, safe to delete |
+
+The server reads its configuration from `persist/config/config.json` at startup. If the file is missing, the server writes the defaults. If the file or a data directory is invalid, the production server exits at startup. The development server reports the error on the first request. Restart the server after a change.
+
+The application database is the SQLite file `persist/db/app.sqlite`. Define tables in `src/server/database/*.schema.ts` files. Drizzle Kit reads the tables from these files. Also add each table to the `schema` object in `src/server/database/schema.ts`, which relations and test cleanup use.
+
+To back up the application, back up `persist/` only. In development, `DATA_DIR` is `packages/web/data`, which is ignored by Git.
+
+The agent runs tools in a sandbox, where the data directory has a different path. Paths given to the agent are always sandbox paths. The server never passes host paths to the agent.
 
 ### Environment
 
@@ -72,7 +99,7 @@ vp test
 vp run -r test-e2e
 ```
 
-End-to-end tests run against a server started by Playwright through `packages/web/e2e/server.ts`. It serves the app on port 3000. In CI, it serves a production build. Locally, it runs the development server. If a server already listens on port 3000 locally, Playwright reuses it instead. To iterate quickly, keep `vp dev` running in `packages/web`, and run single specs or `vp exec playwright test --ui` there.
+End-to-end tests run against a server started by Playwright through `packages/web/e2e/server.ts`. It creates a temporary `DATA_DIR`, pushes the schema into it, and serves the app on port 3000. In CI, it serves a production build. Locally, it runs the development server. If a server already listens on port 3000 locally, Playwright reuses it instead. To iterate quickly, keep `vp dev` running in `packages/web`, and run single specs or `vp exec playwright test --ui` there. The reused server uses your own data directory, so tests must not depend on existing data.
 
 ### Git
 

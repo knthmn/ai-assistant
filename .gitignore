@@ -33,6 +33,9 @@ test-results
 /CLAUDE.md
 /AGENTS.md
 
+# application data
+/packages/web/data/
+
 # misc
 .DS_Store
 .vitest/

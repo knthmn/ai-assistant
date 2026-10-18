@@ -36,6 +36,7 @@ export default defineConfig({
           env: {
             VITE_ORIGIN: "https://test.local",
           },
+          globalSetup: ["./src/server/testGlobalSetup.ts"],
           testTimeout: 20000,
           environment: "jsdom",
         },
@@ -69,6 +70,7 @@ export default defineConfig({
     ]) ?? [],
   nitro: {
     preset: process.env["NITRO_PRESET"] ?? "node-server",
+    plugins: ["./src/server/boot.ts"],
   },
   resolve: { tsconfigPaths: true },
 });

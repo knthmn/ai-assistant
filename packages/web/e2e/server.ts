@@ -1,8 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { pushSchema } from "../src/server/database/pushSchema.ts";
 import { SERVER_PORT, SERVER_URL } from "./serverEnv.ts";
 
 const mode = process.argv[2];
@@ -14,6 +18,7 @@ const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const vp = `${packageDir}node_modules/.bin/vp`;
 
 let server: ChildProcess | undefined;
+let dataDir: string | undefined;
 let stopping = false;
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -31,8 +36,12 @@ try {
     });
   }
 
+  dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-e2e-"));
+  await pushSchema(dataDir);
+
   const env = {
     ...process.env,
+    DATA_DIR: dataDir,
     NODE_ENV: nodeEnv,
     PORT: String(SERVER_PORT),
     NITRO_PORT: String(SERVER_PORT),
@@ -50,6 +59,7 @@ try {
   }
 } catch (error) {
   if (!stopping) {
+    await removeDataDir();
     throw error;
   }
 }
@@ -66,7 +76,14 @@ async function stop(exitCode: number) {
     server.kill("SIGTERM");
     await exited;
   }
+  await removeDataDir();
   process.exit(exitCode);
+}
+
+async function removeDataDir() {
+  if (dataDir !== undefined) {
+    await rm(dataDir, { recursive: true, force: true });
+  }
 }
 
 async function run(command: string, args: string[], env: NodeJS.ProcessEnv) {

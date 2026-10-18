@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { cn } from "cn";
-import { describe, expect, it } from "vite-plus/test";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 import { Button } from "@/components/ui/button";
@@ -14,10 +15,18 @@ describe("example tests", () => {
   });
 
   describe("integration", () => {
-    const { getContainer } = useTestDependencies();
+    const { getContainer, nukeAppState } = useTestDependencies();
 
-    it("resolves the logger from the container", () => {
-      expect(getContainer().cradle.logger.level).toBe("debug");
+    afterEach(() => {
+      nukeAppState();
+    });
+
+    it("runs a simple sqlite query", () => {
+      const result = getContainer().cradle.database.get<{
+        value: number;
+      }>(sql`select 1 as value`);
+
+      expect(result).toEqual({ value: 1 });
     });
   });
 

@@ -37,6 +37,7 @@ export default defineConfig({
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
       "eslint-plugin-lingui",
       "eslint-plugin-import-zod",
+      "eslint-plugin-drizzle",
     ],
     categories: {
       correctness: "error",
@@ -59,6 +60,14 @@ export default defineConfig({
       ...lingui.configs["flat/recommended"].rules,
       "lingui/no-expression-in-message": "error",
       ...importZod.configs.recommended[0]?.rules,
+      "drizzle/enforce-delete-with-where": [
+        "error",
+        { drizzleObjectName: ["database"] },
+      ],
+      "drizzle/enforce-update-with-where": [
+        "error",
+        { drizzleObjectName: ["database"] },
+      ],
       "react/rules-of-hooks": "error",
       "react/exhaustive-deps": "warn",
 

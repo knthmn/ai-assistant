@@ -1,18 +1,36 @@
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { AwilixContainer } from "awilix";
 import { asValue, createContainer, InjectionMode } from "awilix";
+import { getTableName, sql } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { pino } from "pino";
 import pinoPretty from "pino-pretty";
-import { beforeAll } from "vite-plus/test";
+import { afterAll, beforeAll, inject } from "vite-plus/test";
 
+import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
+import { type Drizzle, getDatabase } from "@/server/database/database";
+import { schema } from "@/server/database/schema";
+import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { serviceRegistrations } from "@/server/services/registrations";
 
 export function useTestDependencies() {
+  let dataDir: string | undefined;
+  let database: Drizzle | undefined;
   let container: AwilixContainer<Cradle>;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     const logger = pino({ level: "debug" }, pinoPretty());
 
+    dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-test-"));
+    const paths = getPaths(dataDir);
+    ensureDataDirectories(paths);
+    await copyFile(inject("templateDatabaseFile"), paths.appDatabaseFile);
+
+    database = getDatabase({ logger }, paths.appDatabaseFile);
     container = createContainer<Cradle>({
       injectionMode: InjectionMode.PROXY,
       strict: true,
@@ -21,12 +39,43 @@ export function useTestDependencies() {
     container.register({
       ...serviceRegistrations,
       logger: asValue(logger),
+      paths: asValue(paths),
+      config: asValue(configSchema.parse({})),
+      database: asValue(database),
     });
+  });
+
+  afterAll(async () => {
+    try {
+      database?.$client.close();
+    } finally {
+      if (dataDir !== undefined) {
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    }
   });
 
   function getContainer() {
     return container;
   }
 
-  return { getContainer };
+  function nukeAppState() {
+    const database = getContainer().resolve("database");
+    const tables = Object.values<SQLiteTable>(schema).map((table) =>
+      getTableName(table),
+    );
+
+    database.run(sql.raw("PRAGMA foreign_keys = OFF"));
+    try {
+      database.transaction((tx) => {
+        for (const table of tables) {
+          tx.run(sql.raw(`DELETE FROM "${table}"`));
+        }
+      });
+    } finally {
+      database.run(sql.raw("PRAGMA foreign_keys = ON"));
+    }
+  }
+
+  return { getContainer, nukeAppState };
 }
