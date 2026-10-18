@@ -14,10 +14,13 @@ export function getPaths(dataDir: string) {
     persist,
     config,
     configFile: join(config, "config.json"),
+    authFile: join(config, "auth.json"),
     db,
     appDatabaseFile: join(db, "app.sqlite"),
+    agentDatabaseFile: join(db, "agent.sqlite"),
     mounts: join(root, "mounts"),
     cache: join(root, "cache"),
+    claudeConfig: join(root, "cache", "claude"),
     scratch: join(root, "scratch"),
   };
 }
@@ -29,6 +32,7 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.db,
     paths.mounts,
     paths.cache,
+    paths.claudeConfig,
     paths.scratch,
   ];
 

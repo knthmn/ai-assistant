@@ -9,6 +9,7 @@ export const messageTable = snakeCase.table(
     id: text().primaryKey(),
     author: text({ enum: messageAuthors }).notNull(),
     text: text().notNull(),
+    sourceId: text().unique(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),

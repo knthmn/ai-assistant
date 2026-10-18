@@ -5,10 +5,12 @@ import { chatRouter } from "@/server/endpoints/chat.router";
 import { useTestDependencies } from "@/server/testUtils";
 
 describe("chatRouter", () => {
-  const { getContainer, nukeAppState } = useTestDependencies();
+  const { getContainer, nukeAppState, agentSubmissions } =
+    useTestDependencies();
 
   afterEach(() => {
     nukeAppState();
+    agentSubmissions.length = 0;
   });
 
   function context() {
@@ -25,6 +27,16 @@ describe("chatRouter", () => {
     );
 
     expect(message).toMatchObject({ author: "user", text: "Hello" });
+  });
+
+  it("submits a sent message to the agent", async () => {
+    const message = await call(chatRouter.send, { text: "Hello" }, context());
+
+    await expect
+      .poll(() => agentSubmissions)
+      .toMatchObject([
+        { type: "input", requestId: message.id, whenBusy: "steer" },
+      ]);
   });
 
   it("ignores an author in the send input", async () => {
@@ -93,4 +105,31 @@ describe("chatRouter", () => {
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     },
   );
+});
+
+describe("chatRouter with a failing agent", () => {
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: () => ({
+      start: () => Promise.resolve(),
+      submit: () => Promise.reject(new Error("agent down")),
+      close: () => Promise.resolve(),
+    }),
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("still returns and stores the sent message", async () => {
+    const context = {
+      context: { headers: new Headers(), cradle: getContainer().cradle },
+    };
+
+    const message = await call(chatRouter.send, { text: "Hello" }, context);
+
+    expect(message).toMatchObject({ author: "user", text: "Hello" });
+    expect(getContainer().cradle.message.list({ limit: 10 }).messages).toEqual([
+      message,
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
 import {
   createMiddleware,
+  createServerOnlyFn,
   createStart,
   getGlobalStartContext,
 } from "@tanstack/react-start";
@@ -9,11 +10,19 @@ import { createI18n } from "@/lib/lingui";
 import { handleRequestLocaleCookies } from "@/lib/lingui.server";
 import { createAppContainer } from "@/server/container";
 
-const container = createAppContainer(getServerEnv());
+let container: ReturnType<typeof createAppContainer> | undefined;
+
+const getContainer = createServerOnlyFn(() => {
+  if (container === undefined) {
+    container = createAppContainer(getServerEnv());
+    void container.cradle.assistant.start();
+  }
+  return container;
+});
 
 const containerInjectionMiddleware = createMiddleware().server(({ next }) =>
   next({
-    context: { container },
+    context: { container: getContainer() },
   }),
 );
 

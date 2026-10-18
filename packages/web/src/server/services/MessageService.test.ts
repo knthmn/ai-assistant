@@ -37,6 +37,22 @@ describe("MessageService", () => {
     expect(String((failure as Error).cause)).toMatch(/CHECK constraint failed/);
   });
 
+  it("stores a message with a source only once", () => {
+    const first = service().append({
+      author: "assistant",
+      text: "Hi",
+      sourceId: "tool:1",
+    });
+    const again = service().append({
+      author: "assistant",
+      text: "Hi again",
+      sourceId: "tool:1",
+    });
+
+    expect(again).toEqual(first);
+    expect(service().list({ limit: 50 }).messages).toEqual([first]);
+  });
+
   it("returns an empty page when there are no messages", () => {
     expect(service().list({ limit: 50 })).toEqual({
       messages: [],

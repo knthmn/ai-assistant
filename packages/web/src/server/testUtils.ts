@@ -2,6 +2,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { InputSubmissionDraft } from "@earendil-works/pi-durable";
 import type { AwilixContainer } from "awilix";
 import { asValue, createContainer, InjectionMode } from "awilix";
 import { getTableName, sql } from "drizzle-orm";
@@ -10,6 +11,7 @@ import { pino } from "pino";
 import pinoPretty from "pino-pretty";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
+import type { AgentHarness } from "@/server/agent/agentHarness";
 import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
@@ -17,10 +19,14 @@ import { schema } from "@/server/database/schema";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { serviceRegistrations } from "@/server/services/registrations";
 
-export function useTestDependencies() {
+export function useTestDependencies(
+  options: { agent?: (deps: Pick<Cradle, "logger">) => AgentHarness } = {},
+) {
   let dataDir: string | undefined;
   let database: Drizzle | undefined;
+  let agent: AgentHarness | undefined;
   let container: AwilixContainer<Cradle>;
+  const agentSubmissions: InputSubmissionDraft[] = [];
 
   beforeAll(async () => {
     const logger = pino({ level: "debug" }, pinoPretty());
@@ -31,6 +37,8 @@ export function useTestDependencies() {
     await copyFile(inject("templateDatabaseFile"), paths.appDatabaseFile);
 
     database = getDatabase({ logger }, paths.appDatabaseFile);
+    agent =
+      options.agent?.({ logger }) ?? createRecordingAgent(agentSubmissions);
     container = createContainer<Cradle>({
       injectionMode: InjectionMode.PROXY,
       strict: true,
@@ -42,11 +50,13 @@ export function useTestDependencies() {
       paths: asValue(paths),
       config: asValue(configSchema.parse({})),
       database: asValue(database),
+      agent: asValue(agent),
     });
   });
 
   afterAll(async () => {
     try {
+      await agent?.close();
       database?.$client.close();
     } finally {
       if (dataDir !== undefined) {
@@ -77,5 +87,18 @@ export function useTestDependencies() {
     }
   }
 
-  return { getContainer, nukeAppState };
+  return { getContainer, nukeAppState, agentSubmissions };
+}
+
+function createRecordingAgent(
+  submissions: InputSubmissionDraft[],
+): AgentHarness {
+  return {
+    start: () => Promise.resolve(),
+    submit: (draft) => {
+      submissions.push(draft);
+      return Promise.resolve({ status: "done" });
+    },
+    close: () => Promise.resolve(),
+  };
 }

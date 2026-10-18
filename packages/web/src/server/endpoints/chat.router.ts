@@ -14,7 +14,12 @@ export const chatRouter = {
   send: commonProcedure
     .input(MessageCreateInput)
     .output(MessageDto)
-    .handler(({ context, input }) =>
-      context.cradle.message.append({ author: "user", text: input.text }),
-    ),
+    .handler(({ context, input }) => {
+      const message = context.cradle.message.append({
+        author: "user",
+        text: input.text,
+      });
+      void context.cradle.assistant.replyTo(message);
+      return message;
+    }),
 };

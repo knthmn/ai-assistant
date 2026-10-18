@@ -3,6 +3,7 @@ import { pino } from "pino";
 import pinoPretty from "pino-pretty";
 
 import type { ServerEnv } from "@/env";
+import { getSharedAgentHarness } from "@/server/agent/agentHarness";
 import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
@@ -36,6 +37,12 @@ export function createAppContainer(env: ServerEnv) {
     paths: asValue(paths),
     config: asValue(config),
     database: asValue(getSharedDatabase({ logger }, paths.appDatabaseFile)),
+    agent: asValue(
+      getSharedAgentHarness(
+        { logger, claudeCommand: env.CLAUDE_PATH ?? "claude" },
+        paths,
+      ),
+    ),
   });
 
   return container;

@@ -1,8 +1,12 @@
 import { definePlugin } from "nitro";
 
 import { getServerEnv } from "@/env";
-import { prepareDataDirectory } from "@/server/container";
+import { createAppContainer } from "@/server/container";
 
-export default definePlugin(() => {
-  prepareDataDirectory(getServerEnv());
+export default definePlugin((nitroApp) => {
+  const container = createAppContainer(getServerEnv());
+  void container.cradle.assistant.start();
+  nitroApp.hooks.hook("close", async () => {
+    await container.cradle.agent.close();
+  });
 });

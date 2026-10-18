@@ -58,11 +58,39 @@ The application database is the SQLite file `persist/db/app.sqlite`. Define tabl
 
 To back up the application, back up `persist/` only. In development, `DATA_DIR` is `packages/web/data`, which is ignored by Git.
 
+The agent's transcript is the SQLite file `persist/db/agent.sqlite`, and its model credential is `persist/config/auth.json`.
+
 The agent runs tools in a sandbox, where the data directory has a different path. Paths given to the agent are always sandbox paths. The server never passes host paths to the agent.
 
 ### Environment
 
 `packages/web/.env.development` is committed so a new checkout runs without reconstructing its environment. It contains local-only defaults and must never hold production values or credentials for shared infrastructure.
+
+### Agent
+
+The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent on `claude-sonnet-5-5`, through a Claude Pro/Max subscription and the Claude Code CLI. It replies to each chat message with the `add_message` tool.
+
+Install [Claude Code](https://code.claude.com/docs/en/setup) on the server, for example with `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_PATH` to the `claude` program. Then log in once from `packages/web`:
+
+```sh
+vp run auth:login
+```
+
+The script reads `DATA_DIR` from `.env.development` unless `DATA_DIR` is already set. Choose the copy code login on a machine without a browser.
+
+The agent uses only the stored credential. It ignores `ANTHROPIC_API_KEY` and the other Anthropic environment variables, so it never falls back to the paid API. If the agent does not answer, the server logs a warning with the reason, for example a missing login or a missing `claude`.
+
+Each model request runs `claude -p` with code adapted from [pi-claude-code](https://github.com/earendil-works/pi-claude-code) (see `packages/web/src/server/vendor/pi-claude-code/UPSTREAM.md`):
+
+- `claude` gets the access token in `CLAUDE_CODE_OAUTH_TOKEN` and its own config folder, `cache/claude`. `claude auth login` and `~/.claude` are not used.
+- `claude` gets only `PATH`, `HOME`, the temporary folder and locale variables from the server environment, so server secrets do not reach it.
+- Claude Code runs no tools. The agent's tools are listed to the model, and each tool call returns to the agent.
+- `claude` runs in an empty folder, `cache/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
+- A turn that Claude Code bills to usage credits instead of the plan fails with an error.
+
+The time header of each message uses the time zone of the server process. Set `TZ` (for example `TZ=Australia/Melbourne`) where the server runs in UTC.
+
+The app has no authentication yet. Anyone who can reach the server can chat with the agent on your subscription. Do not expose the server beyond your own machine until authentication is in place.
 
 ## Development
 

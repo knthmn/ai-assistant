@@ -3,9 +3,11 @@ packages:
 # Renovate pins dependency ranges
 saveExact: true
 allowBuilds:
+  "@google/genai": false
   "@parcel/watcher": true
   esbuild: true
   msw: true
+  protobufjs: false
   sharp: true
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.1.0
