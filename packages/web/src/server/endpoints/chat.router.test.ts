@@ -14,7 +14,7 @@ import { chatRouter } from "@/server/endpoints/chat.router";
 import { useTestDependencies } from "@/server/testUtils";
 
 describe("chatRouter", () => {
-  const { getContainer, nukeAppState, agentSubmissions } =
+  const { getContainer, nukeAppState, agentSubmissions, signedInHeaders } =
     useTestDependencies();
 
   afterEach(() => {
@@ -24,7 +24,7 @@ describe("chatRouter", () => {
 
   function context() {
     return {
-      context: { headers: new Headers(), cradle: getContainer().cradle },
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
     };
   }
 
@@ -154,7 +154,7 @@ describe("chatRouter", () => {
 });
 
 describe("chatRouter.stream", () => {
-  const { getContainer, nukeAppState } = useTestDependencies();
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
   let controller: AbortController;
   const opened: AsyncGenerator[] = [];
 
@@ -171,7 +171,7 @@ describe("chatRouter.stream", () => {
 
   async function open(input: { after?: string } = {}) {
     const events = await call(chatRouter.stream, input, {
-      context: { headers: new Headers(), cradle: getContainer().cradle },
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
       signal: controller.signal,
     });
     opened.push(events);
@@ -311,7 +311,7 @@ describe("chatRouter.stream", () => {
 });
 
 describe("chatRouter with a failing agent", () => {
-  const { getContainer, nukeAppState } = useTestDependencies({
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies({
     agent: () => ({
       start: () => Promise.resolve(),
       submit: () => Promise.reject(new Error("agent down")),
@@ -325,7 +325,7 @@ describe("chatRouter with a failing agent", () => {
 
   it("still returns and stores the sent message", async () => {
     const context = {
-      context: { headers: new Headers(), cradle: getContainer().cradle },
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
     };
 
     const message = await call(

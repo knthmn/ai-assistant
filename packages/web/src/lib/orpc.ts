@@ -1,4 +1,4 @@
-import { createORPCClient } from "@orpc/client";
+import { createORPCClient, ORPCError, onError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import { SimpleCsrfProtectionLinkPlugin } from "@orpc/client/plugins";
 import type { RouterClient } from "@orpc/server";
@@ -27,6 +27,17 @@ const getORPCClient = createIsomorphicFn()
       url: `${window.location.origin}/api/rpc`,
       fetch: (request, init) => globalThis.fetch(request, init),
       plugins: [new SimpleCsrfProtectionLinkPlugin()],
+      interceptors: [
+        onError((error, { path }) => {
+          if (
+            error instanceof ORPCError &&
+            error.code === "UNAUTHORIZED" &&
+            path[0] !== "auth"
+          ) {
+            window.location.assign("/login?reason=expired");
+          }
+        }),
+      ],
     });
 
     return createORPCClient(link);

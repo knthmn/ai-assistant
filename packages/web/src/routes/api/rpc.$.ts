@@ -1,5 +1,8 @@
 import { RPCHandler } from "@orpc/server/fetch";
-import { SimpleCsrfProtectionHandlerPlugin } from "@orpc/server/plugins";
+import {
+  ResponseHeadersPlugin,
+  SimpleCsrfProtectionHandlerPlugin,
+} from "@orpc/server/plugins";
 import { createFileRoute } from "@tanstack/react-router";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 
@@ -7,7 +10,10 @@ import { appRouter } from "@/server/endpoints/router";
 import type { AppStartContext } from "@/start";
 
 const handler = new RPCHandler(appRouter, {
-  plugins: [new SimpleCsrfProtectionHandlerPlugin()],
+  plugins: [
+    new SimpleCsrfProtectionHandlerPlugin(),
+    new ResponseHeadersPlugin(),
+  ],
 });
 
 async function handle({

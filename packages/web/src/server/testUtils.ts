@@ -13,6 +13,8 @@ import pinoPretty from "pino-pretty";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
 import type { AgentHarness } from "@/server/agent/agentHarness";
+import { SESSION_COOKIE } from "@/server/auth/sessionCookie";
+import { createSession } from "@/server/auth/tokens";
 import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
@@ -89,7 +91,12 @@ export function useTestDependencies(
     }
   }
 
-  return { getContainer, nukeAppState, agentSubmissions };
+  function signedInHeaders() {
+    const token = createSession(getContainer().resolve("database"));
+    return new Headers({ cookie: `${SESSION_COOKIE}=${token}` });
+  }
+
+  return { getContainer, nukeAppState, agentSubmissions, signedInHeaders };
 }
 
 function createRecordingAgent(

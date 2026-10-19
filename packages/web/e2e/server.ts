@@ -1,13 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { pushSchema } from "../src/server/database/pushSchema.ts";
-import { SERVER_PORT, SERVER_URL } from "./serverEnv.ts";
+import { DATA_DIR_FILE, SERVER_PORT, SERVER_URL } from "./serverEnv.ts";
 
 const mode = process.argv[2];
 if (mode !== "dev" && mode !== "prod") {
@@ -38,6 +38,9 @@ try {
 
   dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-e2e-"));
   await pushSchema(dataDir);
+  const dataDirFile = join(packageDir, DATA_DIR_FILE);
+  await mkdir(dirname(dataDirFile), { recursive: true });
+  await writeFile(dataDirFile, dataDir);
 
   const env = {
     ...process.env,
@@ -82,6 +85,7 @@ async function stop(exitCode: number) {
 
 async function removeDataDir() {
   if (dataDir !== undefined) {
+    await rm(join(packageDir, DATA_DIR_FILE), { force: true });
     await rm(dataDir, { recursive: true, force: true });
   }
 }

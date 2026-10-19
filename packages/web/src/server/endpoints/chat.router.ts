@@ -10,16 +10,16 @@ import {
   MessageQuery,
 } from "@/definitions/message.defn";
 import type { ChatSignal } from "@/server/cradle";
-import { commonProcedure } from "@/server/endpoints/procedure";
+import { authedProcedure } from "@/server/endpoints/procedure";
 
 const STREAM_BATCH_SIZE = 100;
 
 export const chatRouter = {
-  list: commonProcedure
+  list: authedProcedure
     .input(MessageQuery)
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
-  send: commonProcedure
+  send: authedProcedure
     .input(MessageCreateInput)
     .output(MessageDto)
     .handler(({ context, input }) => {
@@ -31,11 +31,11 @@ export const chatRouter = {
       void context.cradle.assistant.replyTo(message);
       return message;
     }),
-  stream: commonProcedure
+  stream: authedProcedure
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))
     .handler(async function* ({ context, input, signal }) {
-      const { chatEvents, message, assistant } = context.cradle;
+      const { chatEvents, message, assistant, auth } = context.cradle;
       const local = new EventPublisher<{ signal: ChatSignal | "heartbeat" }>();
       const live = local.subscribe("signal", { signal });
       const unsubscribe = chatEvents.subscribe("chat", (event) => {
@@ -64,6 +64,7 @@ export const chatRouter = {
         yield* newMessages();
         for await (const event of live) {
           if (event === "heartbeat") {
+            if (!auth.hasSession(context.session.token)) return;
             yield status();
           } else if (event.type === "messageAdded") {
             yield* newMessages();

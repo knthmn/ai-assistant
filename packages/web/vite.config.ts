@@ -71,6 +71,7 @@ export default defineConfig({
   nitro: {
     preset: process.env["NITRO_PRESET"] ?? "node-server",
     plugins: ["./src/server/boot.ts"],
+    traceDeps: ["@simplewebauthn/server"],
   },
   resolve: { tsconfigPaths: true },
 });

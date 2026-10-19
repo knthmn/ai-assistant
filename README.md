@@ -90,7 +90,19 @@ Each model request runs `claude -p` with code adapted from [pi-claude-code](http
 
 The time header of each message uses the time zone of the server process. Set `TZ` (for example `TZ=Australia/Melbourne`) where the server runs in UTC.
 
-The app has no authentication yet. Anyone who can reach the server can chat with the agent on your subscription. Do not expose the server beyond your own machine until authentication is in place.
+### Authentication
+
+You sign in with a passkey. Every page and procedure except sign-in needs a session. To add a passkey, run this from `packages/web` on the server:
+
+```sh
+vp run passkey:add
+```
+
+It prints a setup link that works once, for 15 minutes. Open it on the device that should hold the passkey. Run it again for each further passkey; register at least two, so losing one device does not lock you out.
+
+Passkeys belong to the domain in `VITE_ORIGIN`. Always open the app through that domain: passkeys do not work on a LAN IP address, and changing the domain means adding new passkeys.
+
+A sign-in lasts 30 days and is renewed while you use the app. `vp run passkey:revoke` signs out every browser and cancels every setup link that was not used yet. After losing a device, run `vp run passkey:revoke --passkeys` instead: the lost device still holds a passkey otherwise. Then add new passkeys on your other devices with `passkey:add`. Shell access to the server is the recovery path.
 
 ## Development
 
@@ -98,11 +110,14 @@ The app has no authentication yet. Anyone who can reach the server can chat with
 
 Clients call procedures through oRPC at `/api/rpc`. The server rejects a procedure call without the header `x-csrf-token: orpc` as a CSRF protection. The oRPC client in `src/lib/orpc.ts` sends it. Other callers, such as `curl`, must send it too.
 
+Procedures other than sign-in need the `session` cookie of a signed-in browser.
+
 `chat.send` needs a `clientKey` (a UUID made by the client). A resend with the same key stores the message once:
 
 ```sh
 curl -X POST http://localhost:3000/api/rpc/chat/send \
   -H 'content-type: application/json' -H 'x-csrf-token: orpc' \
+  -H "cookie: session=$SESSION" \
   -d "{\"json\":{\"text\":\"Hello\",\"clientKey\":\"$(uuidgen | tr A-Z a-z)\"}}"
 ```
 

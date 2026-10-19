@@ -1,14 +1,13 @@
 import test from "@playwright/test";
 
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { signedOut } from "./helpers/passkey";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
 
-const publicRoutes = [{ name: "home", path: "/" }];
-
-test.describe("Accessibility", () => {
-  for (const route of publicRoutes) {
+function checkRoutes(routes: { name: string; path: string }[]) {
+  for (const route of routes) {
     test(`${route.name} page has no WCAG AA violations`, async ({ page }) => {
       await page.goto(route.path);
       await waitForHydration(page);
@@ -16,4 +15,17 @@ test.describe("Accessibility", () => {
       expect(summarizeViolations(violations)).toEqual([]);
     });
   }
+}
+
+test.describe("Accessibility", () => {
+  checkRoutes([{ name: "home", path: "/" }]);
+});
+
+test.describe("Accessibility when signed out", () => {
+  test.use({ storageState: signedOut });
+
+  checkRoutes([
+    { name: "sign-in", path: "/login" },
+    { name: "setup", path: "/setup" },
+  ]);
 });

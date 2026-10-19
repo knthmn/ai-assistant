@@ -1,9 +1,14 @@
 import { ORPCError } from "@orpc/client";
 import { os, ValidationError } from "@orpc/server";
+import type { ResponseHeadersPluginContext } from "@orpc/server/plugins";
 
+import { readSessionToken, sessionCookie } from "@/server/auth/sessionCookie";
 import type { Cradle } from "@/server/cradle";
+import type { Session } from "@/server/services/AuthService";
 
-const baseProcedure = os.$context<{ headers: Headers; cradle: Cradle }>();
+const baseProcedure = os.$context<
+  { headers: Headers; cradle: Cradle } & ResponseHeadersPluginContext
+>();
 
 const loggingMiddleware = baseProcedure.middleware(
   async ({ next, context }) => {
@@ -37,3 +42,26 @@ const loggingMiddleware = baseProcedure.middleware(
 );
 
 export const commonProcedure = baseProcedure.use(loggingMiddleware);
+
+export function resolveSession(context: {
+  headers: Headers;
+  cradle: Cradle;
+  resHeaders?: Headers;
+}): Session | null {
+  const token = readSessionToken(context.headers);
+  const session = token === null ? null : context.cradle.auth.getSession(token);
+  if (session?.renewed === true) {
+    context.resHeaders?.append("Set-Cookie", sessionCookie(session.token));
+  }
+  return session;
+}
+
+const sessionMiddleware = baseProcedure.middleware(({ context, next }) => {
+  const session = resolveSession(context);
+  if (session === null) {
+    throw new ORPCError("UNAUTHORIZED");
+  }
+  return next({ context: { session } });
+});
+
+export const authedProcedure = commonProcedure.use(sessionMiddleware);

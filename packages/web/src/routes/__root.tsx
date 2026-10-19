@@ -7,6 +7,7 @@ import {
   createRootRouteWithContext,
   HeadContent,
   Outlet,
+  redirect,
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
@@ -14,6 +15,7 @@ import { useEffect } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { getI18n } from "@/lib/lingui";
+import { orpc } from "@/lib/orpc";
 
 import appCss from "../globals.css?url";
 
@@ -33,8 +35,22 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { rel: "icon", href: "/favicon.ico" },
     ],
   }),
+  beforeLoad: async ({ context, location }) => {
+    const { signedIn } = await context.queryClient.query(
+      orpc.auth.status.queryOptions(),
+    );
+    const isPublic = publicPaths.has(location.pathname);
+    if (!signedIn && !isPublic) {
+      redirect({ to: "/login", throw: true });
+    }
+    if (signedIn && location.pathname === "/login") {
+      redirect({ to: "/", throw: true });
+    }
+  },
   shellComponent: RootDocument,
 });
+
+const publicPaths = new Set(["/login", "/setup"]);
 
 function RootDocument() {
   useEffect(() => {

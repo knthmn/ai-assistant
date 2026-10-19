@@ -2,7 +2,11 @@ import process from "process";
 
 import { defineConfig, devices } from "@playwright/test";
 
-import { PLAYWRIGHT_OUTPUT_DIR, SERVER_URL } from "./e2e/serverEnv";
+import {
+  AUTH_STATE_FILE,
+  PLAYWRIGHT_OUTPUT_DIR,
+  SERVER_URL,
+} from "./e2e/serverEnv";
 
 const isCI = process.env["CI"] === "true";
 
@@ -38,12 +42,19 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "Desktop Chrome",
+      name: "setup",
+      testMatch: /auth\.setup\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
+      name: "Desktop Chrome",
+      dependencies: ["setup"],
+      use: { ...devices["Desktop Chrome"], storageState: AUTH_STATE_FILE },
+    },
+    {
       name: "Mobile Chrome",
-      use: { ...devices["Pixel 5"] },
+      dependencies: ["setup"],
+      use: { ...devices["Pixel 5"], storageState: AUTH_STATE_FILE },
     },
   ],
 });
