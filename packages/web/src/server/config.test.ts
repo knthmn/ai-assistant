@@ -19,15 +19,41 @@ describe("loadConfig", () => {
     await rm(paths.root, { recursive: true, force: true });
   });
 
+  const defaults = {
+    sandbox: {
+      memory: "2G",
+      cpus: 2,
+      diskSize: "16G",
+      idleStopSeconds: 60,
+      allowSoftwareEmulation: false,
+    },
+  };
+
   it("writes the defaults when the file is missing", async () => {
-    expect(loadConfig(paths)).toEqual({});
-    expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual({});
+    expect(loadConfig(paths)).toEqual(defaults);
+    expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual(
+      defaults,
+    );
   });
 
-  it("reads an existing file", async () => {
-    await writeFile(paths.configFile, "{}");
+  it("reads an existing file and fills in the defaults", async () => {
+    await writeFile(
+      paths.configFile,
+      JSON.stringify({ sandbox: { idleStopSeconds: 300 } }),
+    );
 
-    expect(loadConfig(paths)).toEqual({});
+    expect(loadConfig(paths)).toEqual({
+      sandbox: { ...defaults.sandbox, idleStopSeconds: 300 },
+    });
+  });
+
+  it("rejects unknown sandbox keys", async () => {
+    await writeFile(
+      paths.configFile,
+      JSON.stringify({ sandbox: { unknownKey: true } }),
+    );
+
+    expect(() => loadConfig(paths)).toThrow("unknownKey");
   });
 
   it("rejects invalid JSON with the file path", async () => {

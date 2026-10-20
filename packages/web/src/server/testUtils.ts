@@ -54,6 +54,10 @@ export function useTestDependencies(
       config: asValue(configSchema.parse({})),
       database: asValue(database),
       agent: asValue(agent),
+      sandbox: asValue({
+        hold: () => () => undefined,
+        close: () => Promise.resolve(),
+      }),
       chatEvents: asValue(new EventPublisher()),
     });
   });

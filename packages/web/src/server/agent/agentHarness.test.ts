@@ -35,8 +35,8 @@ describe("createAgentHarness", () => {
         : Promise.resolve(new MemoryStorage());
     });
 
-    await expect(harness.start(extension)).rejects.toThrow("locked");
-    await harness.start(extension);
+    await expect(harness.start([extension])).rejects.toThrow("locked");
+    await harness.start([extension]);
     await harness.close();
 
     expect(opens).toBe(2);
@@ -59,10 +59,10 @@ describe("createAgentHarness", () => {
     });
 
     try {
-      await harness.start(extension);
+      await harness.start([extension]);
       await opened[0]?.close(BACKGROUND_CONTEXT);
       await opened[0]?.closed;
-      await harness.start(extension);
+      await harness.start([extension]);
       await harness.close();
     } finally {
       spy.mockRestore();

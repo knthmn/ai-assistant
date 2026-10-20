@@ -11,6 +11,7 @@ import {
   type Storage,
   type SubmissionId,
 } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Logger } from "pino";
 
@@ -23,7 +24,7 @@ export type AgentReply =
   | { status: "unanswered"; reason: string; detail: string | undefined };
 
 export type AgentHarness = {
-  start(extension: Extension): Promise<void>;
+  start(extensions: readonly Extension[]): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   close(): Promise<void>;
 };
@@ -35,6 +36,7 @@ export function createAgentHarness(options: {
   models: Models;
   model: ModelRef;
   logger: Logger;
+  env?: ExecutionEnv;
 }): AgentHarness {
   const context = BACKGROUND_CONTEXT;
   const registry = createRegistry();
@@ -46,6 +48,7 @@ export function createAgentHarness(options: {
       {
         models: options.models,
         registry,
+        env: () => options.env,
         onReport: (error) => {
           options.logger.error(
             { err: error },
@@ -99,8 +102,10 @@ export function createAgentHarness(options: {
   }
 
   return {
-    async start(extension) {
-      registry.install(extension);
+    async start(extensions) {
+      for (const extension of extensions) {
+        registry.install(extension);
+      }
       await getOpened();
     },
     async submit(draft) {
@@ -137,6 +142,7 @@ declare global {
 export function getSharedAgentHarness(
   deps: { logger: Logger; claudeCommand: string },
   paths: Pick<Paths, "agentDatabaseFile" | "authFile" | "claudeConfig">,
+  env: ExecutionEnv,
 ): AgentHarness {
   globalThis.sharedAgentHarnesses ??= new Map();
   let harness = globalThis.sharedAgentHarnesses.get(paths.agentDatabaseFile);
@@ -149,6 +155,7 @@ export function getSharedAgentHarness(
       }),
       model: AGENT_MODEL,
       logger: deps.logger,
+      env,
     });
     globalThis.sharedAgentHarnesses.set(paths.agentDatabaseFile, harness);
   }

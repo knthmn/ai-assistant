@@ -6,6 +6,7 @@ import type { AgentHarness } from "@/server/agent/agentHarness";
 import type { Config } from "@/server/config";
 import type { Drizzle } from "@/server/database/database";
 import type { Paths } from "@/server/paths";
+import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { MessageService } from "@/server/services/MessageService";
@@ -20,6 +21,7 @@ export type Cradle = {
   config: Config;
   database: Drizzle;
   agent: AgentHarness;
+  sandbox: Pick<Sandbox, "hold" | "close">;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   message: MessageService;
   assistant: AssistantService;

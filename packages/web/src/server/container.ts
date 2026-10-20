@@ -9,6 +9,8 @@ import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
+import { createSandboxEnv } from "@/server/sandbox/env";
+import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
 import { serviceRegistrations } from "@/server/services/registrations";
 
 export function prepareDataDirectory(env: Pick<ServerEnv, "DATA_DIR">) {
@@ -31,6 +33,7 @@ export function createAppContainer(env: ServerEnv) {
   );
 
   const { paths, config } = prepareDataDirectory(env);
+  const sandbox = getSharedSandbox({ logger }, paths, config.sandbox);
 
   container.register({
     ...serviceRegistrations,
@@ -42,8 +45,10 @@ export function createAppContainer(env: ServerEnv) {
       getSharedAgentHarness(
         { logger, claudeCommand: env.CLAUDE_PATH ?? "claude" },
         paths,
+        createSandboxEnv(sandbox),
       ),
     ),
+    sandbox: asValue(sandbox),
     chatEvents: asValue(new EventPublisher()),
   });
 

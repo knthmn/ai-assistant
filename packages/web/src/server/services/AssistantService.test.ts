@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createModels,
@@ -12,6 +14,7 @@ import {
   MemoryStorage,
   ROOT_CONVERSATION_ID,
 } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import {
   afterEach,
   beforeAll,
@@ -51,6 +54,7 @@ describe("AssistantService", () => {
         models,
         model: { provider: model.provider, modelId: model.id },
         logger,
+        env: new NodeExecutionEnv({ cwd: tmpdir() }),
       });
     },
   });
@@ -85,6 +89,53 @@ describe("AssistantService", () => {
 
     expect(chat()).toEqual(["user: Hello", "assistant: Hi there"]);
     expect(faux.getPendingResponseCount()).toBe(0);
+  });
+
+  it("runs bash on the agent's machine and sees the output", async () => {
+    let transcript = "";
+    faux.setResponses([
+      fauxAssistantMessage(
+        fauxToolCall("bash", { command: "echo $((6 * 7))-from-the-machine" }),
+        { stopReason: "toolUse" },
+      ),
+      (context) => {
+        transcript = JSON.stringify(context.messages);
+        return addMessage("Done");
+      },
+    ]);
+
+    await sendUserMessage("Run something");
+
+    expect(transcript).toContain("42-from-the-machine");
+    expect(transcript).toContain("You have your own Linux machine");
+    expect(transcript).toContain("stops after a minute");
+    expect(chat()).toEqual(["user: Run something", "assistant: Done"]);
+  });
+
+  it("keeps the sandbox running while it replies", async () => {
+    const release = vi.fn();
+    const hold = vi
+      .spyOn(getContainer().cradle.sandbox, "hold")
+      .mockReturnValue(release);
+    let duringReply = { holds: 0, releases: 0 };
+    faux.setResponses([
+      () => {
+        duringReply = {
+          holds: hold.mock.calls.length,
+          releases: release.mock.calls.length,
+        };
+        return addMessage("ok");
+      },
+    ]);
+
+    try {
+      await sendUserMessage("Hello");
+    } finally {
+      hold.mockRestore();
+    }
+
+    expect(duringReply).toEqual({ holds: 1, releases: 0 });
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it("gives the model the local time and the text of the message", async () => {

@@ -5,10 +5,12 @@ saveExact: true
 allowBuilds:
   "@google/genai": false
   "@parcel/watcher": true
+  cpu-features: false
   esbuild: true
   msw: true
   protobufjs: false
   sharp: true
+  ssh2: false
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.1.0
   vitest@*: 5.0.3

@@ -1,0 +1,125 @@
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import {
+  readQcow2BackingFile,
+  removeOrphanedFiles,
+  stopOrphanedVms,
+} from "@/server/sandbox/leftovers";
+
+function qcow2(backing: string | undefined): Buffer {
+  const header = Buffer.alloc(72);
+  header.writeUInt32BE(0x514649fb, 0);
+  header.writeUInt32BE(3, 4);
+  if (backing === undefined) {
+    return header;
+  }
+  const name = Buffer.from(backing, "utf8");
+  header.writeBigUInt64BE(BigInt(header.length), 8);
+  header.writeUInt32BE(name.length, 16);
+  return Buffer.concat([header, name]);
+}
+
+describe("leftovers", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ai-assistant-leftovers-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("reads the backing file of a qcow2 overlay", async () => {
+    await writeFile(
+      join(dir, "a.qcow2"),
+      qcow2("/data/cache/sandbox/root.qcow2"),
+    );
+    await writeFile(join(dir, "b.qcow2"), qcow2(undefined));
+    await writeFile(join(dir, "c.qcow2"), "not a disk");
+
+    expect(readQcow2BackingFile(join(dir, "a.qcow2"))).toBe(
+      "/data/cache/sandbox/root.qcow2",
+    );
+    expect(readQcow2BackingFile(join(dir, "b.qcow2"))).toBeUndefined();
+    expect(readQcow2BackingFile(join(dir, "c.qcow2"))).toBeUndefined();
+  });
+
+  it("removes this data directory's temp files and overlays", async () => {
+    const cache = "/data/cache/sandbox";
+    const own = join(dir, "own");
+    const shared = join(dir, "shared");
+    await mkdir(join(own, "gondolin-ssh-1234"), { recursive: true });
+    await writeFile(join(own, "gondolin-ssh-1234", "id_ed25519"), "key");
+    await writeFile(join(own, "gondolin-disk-0000aaaa.qcow2"), "disk");
+    await writeFile(join(own, "spill.txt"), "keep");
+    await mkdir(shared);
+    await writeFile(
+      join(shared, "gondolin-disk-0000aaaa.qcow2"),
+      qcow2(`${cache}/root.qcow2`),
+    );
+    await writeFile(
+      join(shared, "gondolin-disk-0000bbbb.qcow2"),
+      qcow2(`${cache}/images/x/rootfs.ext4`),
+    );
+    await writeFile(
+      join(shared, "gondolin-disk-0000cccc.qcow2"),
+      qcow2("/other/data/cache/sandbox/root.qcow2"),
+    );
+    await writeFile(
+      join(shared, "gondolin-disk-0000dddd.qcow2"),
+      qcow2("/backup/data/cache/sandbox/root.qcow2"),
+    );
+    await writeFile(
+      join(shared, "unrelated.qcow2"),
+      qcow2(`${cache}/root.qcow2`),
+    );
+
+    const removed = removeOrphanedFiles(cache, own, shared);
+
+    expect(removed.sort()).toEqual([
+      join(own, "gondolin-disk-0000aaaa.qcow2"),
+      join(own, "gondolin-ssh-1234"),
+      join(shared, "gondolin-disk-0000aaaa.qcow2"),
+      join(shared, "gondolin-disk-0000bbbb.qcow2"),
+    ]);
+    expect(existsSync(join(own, "spill.txt"))).toBe(true);
+    expect(existsSync(join(shared, "gondolin-disk-0000cccc.qcow2"))).toBe(true);
+    expect(existsSync(join(shared, "gondolin-disk-0000dddd.qcow2"))).toBe(true);
+    expect(existsSync(join(shared, "unrelated.qcow2"))).toBe(true);
+  });
+
+  it("stops only QEMU processes that use this data directory's images", () => {
+    const killed: number[] = [];
+    const images = "/Users/me/Application Support/data/cache/sandbox/images";
+
+    const stopped = stopOrphanedVms(
+      images,
+      [
+        {
+          pid: 11,
+          command: `/opt/homebrew/bin/qemu-system-aarch64 -kernel ${images}/x/vmlinuz-virt`,
+        },
+        {
+          pid: 12,
+          command: `qemu-system-x86_64 -drive file=${images}/x/rootfs.ext4,if=virtio`,
+        },
+        {
+          pid: 13,
+          command: `qemu-system-x86_64 -kernel /backup${images}/x/vmlinuz-virt`,
+        },
+        { pid: 14, command: `vim ${images}/x/manifest.json` },
+        { pid: process.pid, command: `qemu-system-x86_64 ${images}/x/k` },
+      ],
+      (pid) => killed.push(pid),
+    );
+
+    expect(stopped).toEqual([11, 12]);
+    expect(killed).toEqual([11, 12]);
+  });
+});

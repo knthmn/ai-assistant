@@ -1,0 +1,41 @@
+export type SandboxBootSource =
+  | { kind: "image"; imageDir: string }
+  | { kind: "checkpoint"; path: string; imageDir: string };
+
+export type SandboxVmSettings = {
+  memory: string;
+  cpus: number;
+  diskSize: string;
+  accel: string | undefined;
+  persistDir: string;
+  mountsDir: string;
+};
+
+export type ExecResult = { exitCode: number; stdout: string; stderr: string };
+
+export type SshEndpoint = {
+  host: string;
+  port: number;
+  user: string;
+  identityFile: string;
+};
+
+export interface SandboxVm {
+  exec(command: readonly string[]): Promise<ExecResult>;
+  writeFile(path: string, data: Uint8Array): Promise<void>;
+  enableSsh(): Promise<SshEndpoint>;
+  checkpoint(path: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface SandboxDriver {
+  checkpointImage(path: string): Promise<string>;
+  boot(
+    source: SandboxBootSource,
+    settings: SandboxVmSettings,
+  ): Promise<SandboxVm>;
+}
+
+export type Accelerator =
+  | { available: true; accel: string }
+  | { available: false; reason: string };

@@ -1,0 +1,68 @@
+import { pino } from "pino";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { handleShutdownSignals, shutDown } from "@/server/boot";
+
+describe("shutDown", () => {
+  it("closes the sandbox after the agent, also when the agent fails to close", async () => {
+    const order: string[] = [];
+    const agent = {
+      start: vi.fn(),
+      submit: vi.fn(),
+      close: vi.fn(() => {
+        order.push("agent");
+        return Promise.reject(new Error("storage locked"));
+      }),
+    };
+    const sandbox = {
+      hold: vi.fn(),
+      close: vi.fn(() => {
+        order.push("sandbox");
+        return Promise.resolve();
+      }),
+    };
+
+    await shutDown({ agent, sandbox, logger: pino({ level: "silent" }) });
+
+    expect(order).toEqual(["agent", "sandbox"]);
+  });
+
+  it("exits after the shutdown and a grace time, or at once on a second signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const exit = vi.fn();
+      const onSignal = handleShutdownSignals(() => Promise.resolve(), exit);
+
+      onSignal("SIGTERM");
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(exit).toHaveBeenCalledWith(143);
+
+      exit.mockClear();
+      onSignal("SIGINT");
+      expect(exit).toHaveBeenCalledWith(130);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("exits after the limit when the shutdown hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const exit = vi.fn();
+      const onSignal = handleShutdownSignals(
+        () => new Promise<void>(() => undefined),
+        exit,
+      );
+
+      onSignal("SIGTERM");
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(exit).toHaveBeenCalledWith(143);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

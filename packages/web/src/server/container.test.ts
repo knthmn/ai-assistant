@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { configSchema } from "@/server/config";
 import { prepareDataDirectory } from "@/server/container";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 
@@ -21,9 +22,11 @@ describe("prepareDataDirectory", () => {
   it("creates the directories and the default config in an empty data directory", async () => {
     const { paths, config } = prepareDataDirectory({ DATA_DIR: dataDir });
 
-    expect(config).toEqual({});
+    expect(config).toEqual(configSchema.parse({}));
     expect((await stat(paths.scratch)).isDirectory()).toBe(true);
-    expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual({});
+    expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual(
+      config,
+    );
   });
 
   it("throws when the config file is invalid", async () => {

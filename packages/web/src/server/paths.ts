@@ -8,6 +8,11 @@ export function getPaths(dataDir: string) {
   const persist = join(root, "persist");
   const config = join(persist, "config");
   const db = join(persist, "db");
+  const cache = join(root, "cache");
+  const sandboxCache = join(cache, "sandbox");
+  const sandboxImages = join(sandboxCache, "images");
+  const sandboxGondolin = join(sandboxCache, "gondolin");
+  const scratch = join(root, "scratch");
 
   return {
     root,
@@ -19,9 +24,20 @@ export function getPaths(dataDir: string) {
     appDatabaseFile: join(db, "app.sqlite"),
     agentDatabaseFile: join(db, "agent.sqlite"),
     mounts: join(root, "mounts"),
-    cache: join(root, "cache"),
-    claudeConfig: join(root, "cache", "claude"),
-    scratch: join(root, "scratch"),
+    cache,
+    claudeConfig: join(cache, "claude"),
+    scratch,
+    sandboxPersist: join(persist, "sandbox"),
+    sandboxCache,
+    sandboxImages,
+    sandboxCurrentImageFile: join(sandboxImages, "current"),
+    sandboxRootDisk: join(sandboxCache, "root.qcow2"),
+    sandboxOrphanedRootDisk: join(sandboxCache, "root.qcow2.orphaned"),
+    sandboxGondolinImages: join(sandboxGondolin, "images"),
+    sandboxGondolinHelpers: join(sandboxGondolin, "helpers"),
+    sandboxGondolinSessions: join(sandboxGondolin, "sessions"),
+    sandboxGondolinCerts: join(sandboxGondolin, "ssl"),
+    sandboxTemp: join(scratch, "sandbox"),
   };
 }
 
@@ -34,6 +50,9 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.cache,
     paths.claudeConfig,
     paths.scratch,
+    paths.sandboxPersist,
+    paths.sandboxCache,
+    paths.sandboxTemp,
   ];
 
   for (const directory of directories) {

@@ -24,6 +24,14 @@ describe("getPaths", () => {
     expect(paths.appDatabaseFile).toBe("/srv/data/persist/db/app.sqlite");
   });
 
+  it("backs up the sandbox files and keeps its machine state in cache", () => {
+    const paths = getPaths("/srv/data");
+
+    expect(paths.sandboxPersist).toBe("/srv/data/persist/sandbox");
+    expect(paths.sandboxRootDisk).toBe("/srv/data/cache/sandbox/root.qcow2");
+    expect(paths.sandboxImages).toBe("/srv/data/cache/sandbox/images");
+  });
+
   it("keeps every path inside the data directory", () => {
     const paths = getPaths("/srv/data");
 
@@ -70,6 +78,9 @@ describe("ensureDataDirectories", () => {
       paths.mounts,
       paths.cache,
       paths.scratch,
+      paths.sandboxPersist,
+      paths.sandboxCache,
+      paths.sandboxTemp,
     ]) {
       expect((await stat(directory)).isDirectory()).toBe(true);
     }

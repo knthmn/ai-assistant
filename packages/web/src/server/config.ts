@@ -4,7 +4,23 @@ import * as z from "zod";
 
 import type { Paths } from "@/server/paths";
 
-export const configSchema = z.object({}).strict();
+const sandboxConfigSchema = z
+  .object({
+    memory: z.string().min(1).default("2G"),
+    cpus: z.int().min(1).default(2),
+    diskSize: z.string().min(1).default("16G"),
+    idleStopSeconds: z.int().min(1).default(60),
+    allowSoftwareEmulation: z.boolean().default(false),
+  })
+  .strict();
+
+export type SandboxConfig = z.infer<typeof sandboxConfigSchema>;
+
+export const configSchema = z
+  .object({
+    sandbox: sandboxConfigSchema.prefault({}),
+  })
+  .strict();
 
 export type Config = z.infer<typeof configSchema>;
 

@@ -1,29 +1,37 @@
 import type { Extension } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 
 import type { MessageDto } from "@/definitions/message.defn";
 import {
   createAssistantExtension,
   formatUserInput,
 } from "@/server/agent/assistantExtension";
+import { createMachineExtension } from "@/server/agent/machineExtension";
 import type { Cradle } from "@/server/cradle";
 
 export class AssistantService {
-  readonly #extension: Extension;
+  readonly #extensions: readonly Extension[];
   #started: Promise<void> | undefined;
   #inFlight = 0;
 
   constructor(private deps: Cradle) {
-    this.#extension = createAssistantExtension({
-      sendMessage: (input) => {
-        this.deps.message.append({ author: "assistant", ...input });
-      },
-      logger: this.deps.logger,
-    });
+    this.#extensions = [
+      createAssistantExtension({
+        sendMessage: (input) => {
+          this.deps.message.append({ author: "assistant", ...input });
+        },
+        logger: this.deps.logger,
+      }),
+      CodingTools,
+      createMachineExtension({
+        idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
+      }),
+    ];
   }
 
   public start(): Promise<void> {
     this.#started ??= this.deps.agent
-      .start(this.#extension)
+      .start(this.#extensions)
       .catch((error: unknown) => {
         this.#started = undefined;
         this.deps.logger.error({ err: error }, "Could not start the agent");
@@ -37,6 +45,7 @@ export class AssistantService {
 
   public async replyTo(message: MessageDto): Promise<void> {
     this.#setInFlight(this.#inFlight + 1);
+    const release = this.deps.sandbox.hold();
     try {
       await this.start();
       const reply = await this.deps.agent.submit({
@@ -60,6 +69,7 @@ export class AssistantService {
         "Could not submit the message to the agent",
       );
     } finally {
+      release();
       this.#setInFlight(this.#inFlight - 1);
     }
   }
