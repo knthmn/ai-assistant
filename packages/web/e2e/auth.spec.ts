@@ -1,5 +1,6 @@
 import test from "@playwright/test";
 
+import { openNavigation } from "./helpers/navigation";
 import {
   addVirtualAuthenticator,
   createSetupLink,
@@ -33,6 +34,7 @@ test.describe("Authentication", () => {
   test("signs out and in again with the passkey", async ({ page }) => {
     await addVirtualAuthenticator(page);
     await registerPasskey(page);
+    await openNavigation(page);
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL("/login");

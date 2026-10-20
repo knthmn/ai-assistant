@@ -12,6 +12,10 @@ import type { PendingMessage } from "./usePendingMessages";
 
 const NEAR_BOTTOM_PX = 80;
 
+function scrollToDistanceFromBottom(scroller: HTMLElement, distance: number) {
+  scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - distance;
+}
+
 type ScrollState = {
   oldest: string | undefined;
   newest: string | undefined;
@@ -68,15 +72,19 @@ export function Thread({
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
+    const before = previous.current;
+    if (scroller === null || before === undefined) return;
+    scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
+  }, []);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
     if (scroller === null) return;
     const before = previous.current;
     if (before === undefined) {
       scroller.scrollTop = scroller.scrollHeight;
     } else if (before.oldest !== oldest && before.newest === newest) {
-      scroller.scrollTop =
-        scroller.scrollHeight -
-        scroller.clientHeight -
-        before.distanceFromBottom;
+      scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
     } else if (
       nearBottom.current ||
       (lastPending !== undefined && before.lastPending !== lastPending)

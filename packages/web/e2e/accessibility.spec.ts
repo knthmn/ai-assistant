@@ -18,7 +18,23 @@ function checkRoutes(routes: { name: string; path: string }[]) {
 }
 
 test.describe("Accessibility", () => {
-  checkRoutes([{ name: "home", path: "/" }]);
+  checkRoutes([
+    { name: "home", path: "/" },
+    { name: "settings", path: "/settings" },
+  ]);
+});
+
+test.describe("Accessibility on a narrow screen", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("open menu has no WCAG AA violations", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    const violations = await scanForA11yViolations(page);
+    expect(summarizeViolations(violations)).toEqual([]);
+  });
 });
 
 test.describe("Accessibility when signed out", () => {

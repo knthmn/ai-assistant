@@ -1,25 +1,15 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
+import { Trans } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
-import { client, orpc } from "@/lib/orpc";
+import { orpc } from "@/lib/orpc";
 
-import { Composer } from "./-chat/Composer";
-import { Thread } from "./-chat/Thread";
-import { threadMessages, visiblePending } from "./-chat/threadData";
-import { useChatStream } from "./-chat/useChatStream";
-import {
-  type PendingMessage,
-  usePendingMessages,
-} from "./-chat/usePendingMessages";
-
-export const Route = createFileRoute("/")({
-  component: ChatPage,
-});
+import { Composer } from "./Composer";
+import { Thread } from "./Thread";
+import { threadMessages, visiblePending } from "./threadData";
+import { useChatStream } from "./useChatStream";
+import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
 
 const threadOptions = orpc.chat.list.infiniteOptions({
   input: (before: string | undefined) => ({ before }),
@@ -27,14 +17,13 @@ const threadOptions = orpc.chat.list.infiniteOptions({
   getNextPageParam: (page) =>
     page.hasMore ? page.messages.at(-1)?.id : undefined,
   staleTime: Number.POSITIVE_INFINITY,
+  gcTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: false,
 });
 
-function ChatPage() {
+export function ChatPage() {
   const thread = useInfiniteQuery(threadOptions);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const [signingOut, setSigningOut] = useState(false);
-  const { t } = useLingui();
   const { pending, send, retry, discard } = usePendingMessages(
     threadOptions.queryKey,
   );
@@ -51,43 +40,15 @@ function ChatPage() {
 
   const messages = threadMessages(thread.data);
 
-  async function signOut() {
-    setSigningOut(true);
-    try {
-      await client.auth.signOut();
-      window.location.assign("/login");
-    } catch (error) {
-      if (error instanceof ORPCError && error.code === "UNAUTHORIZED") {
-        window.location.assign("/login");
-        return;
-      }
-      setSigningOut(false);
-      toast.error(t`Could not sign out. Try again.`);
-    }
-  }
-
   function focusComposer() {
     composerRef.current?.focus();
   }
 
   return (
-    <main className="flex h-dvh flex-col">
-      <header className="border-b px-4 py-2">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
-          <h1 className="font-semibold">
-            <Trans>AI Assistant</Trans>
-          </h1>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            isPending={signingOut}
-            onClick={() => void signOut()}
-          >
-            <Trans>Sign out</Trans>
-          </Button>
-        </div>
-      </header>
+    <div className="flex h-full flex-col">
+      <h1 tabIndex={-1} className="sr-only">
+        <Trans>Chat</Trans>
+      </h1>
       {!loaded && (
         <div
           role="status"
@@ -138,6 +99,6 @@ function ChatPage() {
         />
       )}
       <Composer ref={composerRef} onSend={send} canSend={loaded} />
-    </main>
+    </div>
   );
 }
