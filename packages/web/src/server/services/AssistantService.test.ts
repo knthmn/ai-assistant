@@ -1,4 +1,8 @@
+import { readdirSync } from "node:fs";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -25,12 +29,37 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import type { AgentReply } from "@/server/agent/agentHarness";
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import type { ChatSignal } from "@/server/cradle";
 import { useTestDependencies } from "@/server/testUtils";
 
 const faux = fauxProvider();
+
+function grayPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const typed = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(typed));
+    return Buffer.concat([length, typed, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 0;
+  const rows = Buffer.alloc((width + 1) * height, 0x80);
+  for (let row = 0; row < height; row++) rows[row * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 describe("AssistantService", () => {
   const harnesses: Harness[] = [];
@@ -76,11 +105,172 @@ describe("AssistantService", () => {
       .reverse();
   }
 
-  function addMessage(text: string) {
-    return fauxAssistantMessage(fauxToolCall("add_message", { text }), {
-      stopReason: "toolUse",
-    });
+  function addMessage(text: string, files?: string[]) {
+    return fauxAssistantMessage(
+      fauxToolCall(
+        "add_message",
+        files === undefined ? { text } : { text, files },
+      ),
+      { stopReason: "toolUse" },
+    );
   }
+
+  async function withMachineDir(test: (dir: string) => Promise<void>) {
+    const dir = await mkdtemp(join(tmpdir(), "ai-assistant-machine-"));
+    try {
+      await test(dir);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("attaches files from the machine to a reply", async () => {
+    await withMachineDir(async (dir) => {
+      await writeFile(join(dir, "report.txt"), "the report");
+      faux.setResponses([addMessage("Here it is", [join(dir, "report.txt")])]);
+
+      await sendUserMessage("Send the report");
+
+      const [reply] = getContainer().cradle.message.list({ limit: 1 }).messages;
+      expect(reply).toMatchObject({
+        author: "assistant",
+        text: "Here it is",
+        files: [{ name: "report.txt", size: 10, mediaType: "text/plain" }],
+      });
+      const [file] = reply?.files ?? [];
+      if (file === undefined) throw new Error("no file");
+      await expect(
+        readFile(getContainer().cradle.upload.filePath(file), "utf8"),
+      ).resolves.toBe("the report");
+    });
+  });
+
+  it("copies a file larger than one read chunk completely", async () => {
+    await withMachineDir(async (dir) => {
+      const content = Buffer.alloc(3 * 1024 * 1024 + 7);
+      for (let index = 0; index < content.length; index++) {
+        content[index] = index % 251;
+      }
+      await writeFile(join(dir, "large.bin"), content);
+      faux.setResponses([addMessage("Large", [join(dir, "large.bin")])]);
+
+      await sendUserMessage("Send the large file");
+
+      const [reply] = getContainer().cradle.message.list({ limit: 1 }).messages;
+      const [file] = reply?.files ?? [];
+      if (file === undefined) throw new Error("no file");
+      expect(file.size).toBe(content.length);
+      expect(
+        (await readFile(getContainer().cradle.upload.filePath(file))).equals(
+          content,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("resizes a large image that the agent reads", async () => {
+    await withMachineDir(async (dir) => {
+      const path = join(dir, "wide.png");
+      await writeFile(path, grayPng(2400, 2));
+      let toolResult = "";
+      faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("read", { path }), {
+          stopReason: "toolUse",
+        }),
+        (context) => {
+          toolResult = JSON.stringify(context.messages.at(-1));
+          return addMessage("Seen");
+        },
+      ]);
+
+      await sendUserMessage("Look at the image");
+
+      expect(toolResult).toContain('"type":"image"');
+      expect(toolResult).not.toContain("no image processor");
+    });
+  });
+
+  it.each([
+    [
+      "a missing file",
+      (dir: string) => Promise.resolve(join(dir, "missing.txt")),
+      "Could not open",
+    ],
+    [
+      "a file above the limit",
+      async (dir: string) => {
+        const path = join(dir, "big.bin");
+        await writeFile(path, "");
+        await truncate(path, FILE_MAX_BYTES + 1);
+        return path;
+      },
+      "larger than the limit of 100.0 MB",
+    ],
+    ["a directory", (dir: string) => Promise.resolve(dir), "Could not open"],
+  ])("tells the agent when it attaches %s", async (_, makePath, error) => {
+    await withMachineDir(async (dir) => {
+      const path = await makePath(dir);
+      let toolResult = "";
+      faux.setResponses([
+        addMessage("Here", [path]),
+        (context) => {
+          toolResult = JSON.stringify(context.messages.at(-1));
+          return addMessage("Sorry, no file");
+        },
+      ]);
+
+      await sendUserMessage("Send it");
+
+      expect(toolResult).toContain("The message was not sent.");
+      expect(toolResult).toContain(error);
+      expect(chat()).toEqual(["user: Send it", "assistant: Sorry, no file"]);
+      expect(readdirSync(getContainer().cradle.paths.uploads)).toEqual([]);
+    });
+  });
+
+  it("copies the files of a replayed reply only once", async () => {
+    await withMachineDir(async (dir) => {
+      const path = join(dir, "a.txt");
+      await writeFile(path, "a");
+      const { assistant, paths } = getContainer().cradle;
+      const env = new NodeExecutionEnv({ cwd: dir });
+      const reply = { text: "Here", sourceId: "s:tool:1", files: [path] };
+
+      await assistant.sendReply(reply, env, BACKGROUND_CONTEXT);
+      await assistant.sendReply(reply, env, BACKGROUND_CONTEXT);
+
+      expect(chat()).toEqual(["assistant: Here"]);
+      expect(readdirSync(paths.uploads)).toHaveLength(1);
+    });
+  });
+
+  it("lists the files of a user message in the model input", async () => {
+    let userText = "";
+    faux.setResponses([
+      (context) => {
+        userText = JSON.stringify(context.messages.at(-1)?.content);
+        return addMessage("ok");
+      },
+    ]);
+    const { message, assistant, upload } = getContainer().cradle;
+    const staged = await upload.stage([
+      {
+        name: "notes.txt",
+        chunks: (async function* () {
+          await Promise.resolve();
+          yield new TextEncoder().encode("hi");
+        })(),
+      },
+    ]);
+    const files = staged._unsafeUnwrap();
+    const sent = message.append({ author: "user", text: "Read this", files });
+
+    await assistant.replyTo(sent);
+
+    expect(userText).toContain(
+      `[file] /uploads/${files[0]?.id ?? ""}/notes.txt (text/plain, 2 B)`,
+    );
+  });
 
   it("replies through add_message", async () => {
     faux.setResponses([addMessage("Hi there")]);

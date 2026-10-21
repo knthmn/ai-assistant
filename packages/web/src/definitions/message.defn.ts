@@ -1,5 +1,11 @@
 import * as z from "zod";
 
+import {
+  AttachmentDto,
+  FILE_MAX_BYTES,
+  FILES_PER_MESSAGE_MAX,
+} from "./attachment.defn";
+
 export const messageAuthors = ["user", "assistant"] as const;
 
 export const MessageAuthor = z.enum(messageAuthors);
@@ -12,14 +18,24 @@ export const MessageDto = z.object({
   author: MessageAuthor,
   text: z.string(),
   clientKey: z.uuid().nullable(),
+  files: z.array(AttachmentDto),
   createdAt: z.date(),
 });
 export type MessageDto = z.infer<typeof MessageDto>;
 
-export const MessageCreateInput = z.object({
-  text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX_LENGTH),
-  clientKey: z.uuid().toLowerCase(),
-});
+export const MessageCreateInput = z
+  .object({
+    text: z.string().trim().max(MESSAGE_TEXT_MAX_LENGTH),
+    clientKey: z.uuid().toLowerCase(),
+    files: z
+      .array(z.file().max(FILE_MAX_BYTES))
+      .max(FILES_PER_MESSAGE_MAX)
+      .default([]),
+  })
+  .refine((input) => input.text !== "" || input.files.length > 0, {
+    message: "A message needs text or files",
+    path: ["text"],
+  });
 export type MessageCreateInput = z.infer<typeof MessageCreateInput>;
 
 export const MessageQuery = z.object({

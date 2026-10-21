@@ -1,4 +1,5 @@
 import { EventPublisher, eventIterator } from "@orpc/server";
+import * as z from "zod";
 
 import {
   CHAT_STREAM_HEARTBEAT_MS,
@@ -11,8 +12,13 @@ import {
 } from "@/definitions/message.defn";
 import type { ChatSignal } from "@/server/cradle";
 import { authedProcedure } from "@/server/endpoints/procedure";
+import { unwrapOrThrowORPC } from "@/server/resultUtils";
 
 const STREAM_BATCH_SIZE = 100;
+const FILE_TOO_LARGE = {
+  status: 413,
+  data: z.object({ name: z.string() }),
+};
 
 export const chatRouter = {
   list: authedProcedure
@@ -20,15 +26,34 @@ export const chatRouter = {
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
   send: authedProcedure
+    .errors({ FILE_TOO_LARGE })
     .input(MessageCreateInput)
     .output(MessageDto)
-    .handler(({ context, input }) => {
-      const message = context.cradle.message.append({
-        author: "user",
-        text: input.text,
-        clientKey: input.clientKey,
-      });
-      void context.cradle.assistant.replyTo(message);
+    .handler(async ({ context, input, errors }) => {
+      const { upload, message: messages, assistant } = context.cradle;
+      const files = unwrapOrThrowORPC(
+        await upload.stage(
+          input.files.map((file) => ({
+            name: file.name,
+            type: file.type,
+            chunks: file.stream(),
+          })),
+        ),
+        errors,
+      );
+      let message;
+      try {
+        message = messages.append({
+          author: "user",
+          text: input.text,
+          clientKey: input.clientKey,
+          files,
+        });
+      } catch (error) {
+        await upload.discard(files);
+        throw error;
+      }
+      void assistant.replyTo(message);
       return message;
     }),
   stream: authedProcedure

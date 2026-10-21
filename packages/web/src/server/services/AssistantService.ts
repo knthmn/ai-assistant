@@ -1,42 +1,96 @@
+import type { Context } from "@earendil-works/chord";
 import type { Extension } from "@earendil-works/pi-durable";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import { err, ok, type Result } from "neverthrow";
 
 import type { MessageDto } from "@/definitions/message.defn";
 import {
+  type AssistantReply,
   createAssistantExtension,
   formatUserInput,
 } from "@/server/agent/assistantExtension";
+import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
+import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createMachineExtension } from "@/server/agent/machineExtension";
 import type { Cradle } from "@/server/cradle";
 
 export class AssistantService {
-  readonly #extensions: readonly Extension[];
   #started: Promise<void> | undefined;
   #inFlight = 0;
 
-  constructor(private deps: Cradle) {
-    this.#extensions = [
+  constructor(private deps: Cradle) {}
+
+  public start(): Promise<void> {
+    this.#started ??= this.#extensions()
+      .then((extensions) => this.deps.agent.start(extensions))
+      .catch((error: unknown) => {
+        this.#started = undefined;
+        this.deps.logger.error({ err: error }, "Could not start the agent");
+      });
+    return this.#started;
+  }
+
+  async #extensions(): Promise<Extension[]> {
+    const images = await createImageProcessor().catch((error: unknown) => {
+      this.deps.logger.warn(
+        { err: error },
+        "Could not load the image processor; large images are not resized",
+      );
+      return undefined;
+    });
+    return [
       createAssistantExtension({
-        sendMessage: (input) => {
-          this.deps.message.append({ author: "assistant", ...input });
-        },
+        sendMessage: (reply, env, context) =>
+          this.sendReply(reply, env, context),
         logger: this.deps.logger,
       }),
-      CodingTools,
+      createCodingTools(images === undefined ? {} : { images }),
       createMachineExtension({
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
       }),
     ];
   }
 
-  public start(): Promise<void> {
-    this.#started ??= this.deps.agent
-      .start(this.#extensions)
-      .catch((error: unknown) => {
-        this.#started = undefined;
-        this.deps.logger.error({ err: error }, "Could not start the agent");
+  public async sendReply(
+    reply: AssistantReply,
+    env: ExecutionEnv | undefined,
+    context: Context,
+  ): Promise<Result<void, EnvFileError>> {
+    const { message, upload } = this.deps;
+    if (reply.files.length === 0) {
+      message.append({
+        author: "assistant",
+        text: reply.text,
+        sourceId: reply.sourceId,
       });
-    return this.#started;
+      return ok(undefined);
+    }
+    if (message.findBySourceId(reply.sourceId) !== undefined) {
+      return ok(undefined);
+    }
+    if (env === undefined) {
+      return err({
+        type: "FILE_UNAVAILABLE",
+        data: { message: "Files cannot be sent without a machine." },
+      });
+    }
+
+    const staged = await stageEnvFiles(upload, env, reply.files, context);
+    if (staged.isErr()) return err(staged.error);
+    const files = staged.value;
+    try {
+      message.append({
+        author: "assistant",
+        text: reply.text,
+        sourceId: reply.sourceId,
+        files,
+      });
+    } catch (error) {
+      await upload.discard(files);
+      throw error;
+    }
+    return ok(undefined);
   }
 
   public isWorking(): boolean {

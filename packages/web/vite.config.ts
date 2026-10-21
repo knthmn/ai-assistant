@@ -75,6 +75,7 @@ export default defineConfig({
       "@simplewebauthn/server",
       "@earendil-works/gondolin",
       "@earendil-works/pi-env*",
+      "@silvia-odwyer/photon",
     ],
   },
   resolve: { tsconfigPaths: true },

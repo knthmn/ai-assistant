@@ -9,6 +9,7 @@ import {
   threadMessages,
   visiblePending,
 } from "./threadData";
+import type { PendingMessage } from "./usePendingMessages";
 
 function message(id: string): MessageDto {
   return {
@@ -16,6 +17,7 @@ function message(id: string): MessageDto {
     author: "user",
     text: id,
     clientKey: null,
+    files: [],
     createdAt: new Date(0),
   };
 }
@@ -64,16 +66,18 @@ describe("dayKey", () => {
 describe("visiblePending", () => {
   it("hides a pending message whose stored row is in the thread", () => {
     const stored = { ...message("1"), clientKey: "stored-key" };
-    const sent = {
+    const sent: PendingMessage = {
       clientKey: "stored-key",
       text: "1",
+      files: [],
       state: "failed",
-    } as const;
-    const waiting = {
+    };
+    const waiting: PendingMessage = {
       clientKey: "other-key",
       text: "2",
+      files: [],
       state: "sending",
-    } as const;
+    };
 
     expect(visiblePending([stored], [sent, waiting])).toEqual([waiting]);
   });

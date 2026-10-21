@@ -9,7 +9,9 @@ import type { ThreadData } from "./threadData";
 import { usePendingMessages } from "./usePendingMessages";
 
 const mocks = vi.hoisted(() => ({
-  send: vi.fn<(input: { text: string; clientKey: string }) => unknown>(),
+  send: vi.fn<
+    (input: { text: string; clientKey: string; files: File[] }) => unknown
+  >(),
 }));
 
 vi.mock("@/lib/orpc", () => ({
@@ -40,7 +42,7 @@ describe("usePendingMessages", () => {
     return { ...hook, queryClient };
   }
 
-  it("retries a failed send with the same client key", async () => {
+  it("retries a failed send with the same client key and files", async () => {
     mocks.send.mockRejectedValueOnce(new Error("offline"));
     mocks.send.mockImplementationOnce(({ text, clientKey }) =>
       Promise.resolve({
@@ -48,13 +50,15 @@ describe("usePendingMessages", () => {
         author: "user",
         text,
         clientKey,
+        files: [],
         createdAt: new Date(0),
       } satisfies MessageDto),
     );
     const { result, queryClient } = render();
+    const photo = new File(["x"], "photo.png", { type: "image/png" });
 
     act(() => {
-      result.current.send("Hello");
+      result.current.send("Hello", [photo]);
     });
     await waitFor(() => {
       expect(result.current.pending[0]?.state).toBe("failed");
@@ -70,7 +74,11 @@ describe("usePendingMessages", () => {
 
     const [first, second] = mocks.send.mock.calls.map(([input]) => input);
     expect(second).toEqual(first);
-    expect(first).toEqual({ text: "Hello", clientKey: failed.clientKey });
+    expect(first).toEqual({
+      text: "Hello",
+      clientKey: failed.clientKey,
+      files: [photo],
+    });
     expect(
       queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
     ).toMatchObject([{ text: "Hello", clientKey: failed.clientKey }]);

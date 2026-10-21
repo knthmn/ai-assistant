@@ -32,7 +32,8 @@ export function createGondolinDriver(
       return VmCheckpoint.load(path).guestAssetBuildId;
     },
     async boot(source, settings) {
-      const { VM, VmCheckpoint, RealFSProvider } = await loadSdk();
+      const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } =
+        await loadSdk();
       const options = {
         sandbox: {
           imagePath: source.imageDir,
@@ -47,6 +48,9 @@ export function createGondolinDriver(
           mounts: {
             "/persist": new RealFSProvider(settings.persistDir),
             "/mounts": new RealFSProvider(settings.mountsDir),
+            "/uploads": new ReadonlyProvider(
+              new RealFSProvider(settings.uploadsDir),
+            ),
           },
         },
         sessionLabel: "ai-assistant",

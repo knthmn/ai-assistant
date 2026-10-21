@@ -10,6 +10,7 @@ import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { MessageService } from "@/server/services/MessageService";
+import type { UploadService } from "@/server/services/UploadService";
 
 export type ChatSignal =
   | { type: "messageAdded" }
@@ -24,6 +25,7 @@ export type Cradle = {
   sandbox: Pick<Sandbox, "hold" | "close">;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   message: MessageService;
+  upload: UploadService;
   assistant: AssistantService;
   auth: AuthService;
 };

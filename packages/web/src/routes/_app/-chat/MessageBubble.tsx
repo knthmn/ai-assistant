@@ -1,9 +1,16 @@
 import { useLingui } from "@lingui/react";
 import { Trans } from "@lingui/react/macro";
 import { cn } from "cn";
+import { FileIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  type AttachmentDto,
+  attachmentUrl,
+  isInlineImage,
+} from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
+import { formatFileSize } from "@/lib/formatFileSize";
 
 import { Markdown } from "./Markdown";
 import type { PendingMessage } from "./usePendingMessages";
@@ -21,6 +28,7 @@ export function MessageBubble({ message }: { message: MessageDto }) {
           <Trans>The assistant said:</Trans>
         </span>
         <Markdown id={message.id} text={message.text} />
+        <StoredAttachments files={message.files} align="start" />
         <time
           dateTime={message.createdAt.toISOString()}
           className="text-xs text-muted-foreground"
@@ -32,7 +40,10 @@ export function MessageBubble({ message }: { message: MessageDto }) {
   }
 
   return (
-    <UserBubble text={message.text}>
+    <UserBubble
+      text={message.text}
+      attachments={<StoredAttachments files={message.files} align="end" />}
+    >
       <time
         dateTime={message.createdAt.toISOString()}
         className="text-xs text-muted-foreground"
@@ -55,7 +66,16 @@ export function PendingBubble({
   const failed = message.state === "failed";
 
   return (
-    <UserBubble text={message.text} className={failed ? "" : "opacity-60"}>
+    <UserBubble
+      text={message.text}
+      className={failed ? "" : "opacity-60"}
+      attachments={
+        <PendingAttachments
+          files={message.files}
+          className={failed ? "" : "opacity-60"}
+        />
+      }
+    >
       <span className="flex items-center gap-2 text-xs">
         <span role="status" className="text-destructive">
           {failed && <Trans>Your message was not sent.</Trans>}
@@ -82,10 +102,12 @@ export function PendingBubble({
 function UserBubble({
   text,
   className,
+  attachments,
   children,
 }: {
   text: string;
   className?: string;
+  attachments: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -93,15 +115,100 @@ function UserBubble({
       <span className="sr-only">
         <Trans>You said:</Trans>
       </span>
-      <p
-        className={cn(
-          "max-w-[85%] rounded-2xl bg-primary px-3 py-2 break-words whitespace-pre-wrap text-primary-foreground",
-          className,
-        )}
-      >
-        {text}
-      </p>
+      {attachments}
+      {text !== "" && (
+        <p
+          className={cn(
+            "max-w-[85%] rounded-2xl bg-primary px-3 py-2 break-words whitespace-pre-wrap text-primary-foreground",
+            className,
+          )}
+        >
+          {text}
+        </p>
+      )}
       {children}
     </article>
+  );
+}
+
+function StoredAttachments({
+  files,
+  align,
+}: {
+  files: AttachmentDto[];
+  align: "start" | "end";
+}) {
+  const { i18n } = useLingui();
+  if (files.length === 0) return null;
+
+  return (
+    <ul
+      className={cn(
+        "flex max-w-[85%] flex-wrap gap-2",
+        align === "end" ? "justify-end" : "justify-start",
+      )}
+    >
+      {files.map((file) => (
+        <li key={file.id} className="max-w-full min-w-0">
+          {isInlineImage(file.mediaType) ? (
+            <a
+              href={attachmentUrl(file.id)}
+              target="_blank"
+              rel="noopener"
+              className="block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <img
+                src={attachmentUrl(file.id)}
+                alt={file.name}
+                loading="lazy"
+                className="max-h-80 max-w-full rounded-lg outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+              />
+            </a>
+          ) : (
+            <a
+              href={attachmentUrl(file.id)}
+              download={file.name}
+              className="flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <FileIcon className="size-5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 break-all">{file.name}</span>
+              <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+                {formatFileSize(file.size, i18n.locale)}
+              </span>
+            </a>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PendingAttachments({
+  files,
+  className,
+}: {
+  files: File[];
+  className: string;
+}) {
+  const { i18n } = useLingui();
+  if (files.length === 0) return null;
+
+  return (
+    <ul
+      className={cn("flex max-w-[85%] flex-wrap justify-end gap-2", className)}
+    >
+      {files.map((file, index) => (
+        <li
+          key={`${String(index)}:${file.name}`}
+          className="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+        >
+          <FileIcon className="size-5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 break-all">{file.name}</span>
+          <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+            {formatFileSize(file.size, i18n.locale)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

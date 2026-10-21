@@ -1,7 +1,14 @@
+import { existsSync } from "node:fs";
+
 import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { useTestDependencies } from "@/server/testUtils";
+
+async function* chunks(text: string) {
+  await Promise.resolve();
+  yield new TextEncoder().encode(text);
+}
 
 describe("MessageService", () => {
   const { getContainer, nukeAppState } = useTestDependencies();
@@ -163,5 +170,72 @@ describe("MessageService", () => {
     expect(message.clientKey).toBe(clientKey);
     expect(again).toEqual(message);
     expect(service().list({ limit: 10 }).messages).toEqual([message]);
+  });
+
+  async function stage(...names: string[]) {
+    const staged = await getContainer().cradle.upload.stage(
+      names.map((name) => ({ name, chunks: chunks(name) })),
+    );
+    return staged._unsafeUnwrap();
+  }
+
+  it("stores files with a message and lists them in order", async () => {
+    const files = await stage("b.txt", "a.txt");
+
+    const message = service().append({ author: "user", text: "", files });
+    const other = service().append({ author: "user", text: "No files" });
+
+    expect(message.files).toEqual(
+      files.map(({ id, name, size, mediaType }) => ({
+        id,
+        name,
+        size,
+        mediaType,
+      })),
+    );
+    expect(message.files.map((file) => file.name)).toEqual(["b.txt", "a.txt"]);
+    expect(service().list({ limit: 10 }).messages).toEqual([other, message]);
+    expect(service().listAfter(undefined, 10)).toEqual([message, other]);
+    expect(service().findAttachment(files[0]?.id ?? "")).toMatchObject({
+      messageId: message.id,
+      name: "b.txt",
+    });
+  });
+
+  it("removes the new files when the client key already exists", async () => {
+    const clientKey = "0d3b4c8e-6f1a-4b2c-9d7e-123456789abc";
+    const { upload } = getContainer().cradle;
+    const first = service().append({
+      author: "user",
+      text: "Hi",
+      clientKey,
+      files: await stage("first.txt"),
+    });
+    const duplicate = await stage("again.txt");
+    const [duplicateFile] = duplicate;
+    if (duplicateFile === undefined) throw new Error("not staged");
+
+    const again = service().append({
+      author: "user",
+      text: "Hi",
+      clientKey,
+      files: duplicate,
+    });
+
+    expect(again).toEqual(first);
+    await expect
+      .poll(() => existsSync(upload.filePath(duplicateFile)))
+      .toBe(false);
+  });
+
+  it("finds a message by its source", () => {
+    const message = service().append({
+      author: "assistant",
+      text: "Hi",
+      sourceId: "tool:9",
+    });
+
+    expect(service().findBySourceId("tool:9")).toEqual(message);
+    expect(service().findBySourceId("tool:10")).toBeUndefined();
   });
 });

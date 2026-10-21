@@ -1,37 +1,20 @@
-import { RPCHandler } from "@orpc/server/fetch";
-import {
-  ResponseHeadersPlugin,
-  SimpleCsrfProtectionHandlerPlugin,
-} from "@orpc/server/plugins";
 import { createFileRoute } from "@tanstack/react-router";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 
-import { appRouter } from "@/server/endpoints/router";
+import { handleRpcRequest } from "@/server/endpoints/rpcHandler";
 import type { AppStartContext } from "@/start";
 
-const handler = new RPCHandler(appRouter, {
-  plugins: [
-    new SimpleCsrfProtectionHandlerPlugin(),
-    new ResponseHeadersPlugin(),
-  ],
-});
-
-async function handle({
+function handle({
   request,
   context,
 }: {
   request: Request;
   context: AppStartContext;
 }) {
-  const { response } = await handler.handle(request, {
-    prefix: "/api/rpc",
-    context: {
-      headers: getRequestHeaders(),
-      cradle: context.container.cradle,
-    },
+  return handleRpcRequest(request, {
+    headers: getRequestHeaders(),
+    cradle: context.container.cradle,
   });
-
-  return response ?? new Response("Not found", { status: 404 });
 }
 
 export const Route = createFileRoute("/api/rpc/$")({

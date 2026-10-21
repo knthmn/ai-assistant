@@ -14,6 +14,7 @@ export function createMachineExtension(options: { idleStopSeconds: number }) {
     "Install what you need with apt, uv, mise or npm.",
     "Software and files outside /persist survive restarts but can be lost when the machine is reset. Keep anything that matters in /persist.",
     "/mounts holds the user's files: change them only when the user asks.",
+    "/uploads holds the files from the chat and is read-only. Open images with read to see them.",
     `The machine stops after ${describeDuration(options.idleStopSeconds)} without use, so background processes do not keep running.`,
   ].join("\n");
 

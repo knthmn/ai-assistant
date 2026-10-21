@@ -9,6 +9,7 @@ export type SandboxVmSettings = {
   accel: string | undefined;
   persistDir: string;
   mountsDir: string;
+  uploadsDir: string;
 };
 
 export type ExecResult = { exitCode: number; stdout: string; stderr: string };

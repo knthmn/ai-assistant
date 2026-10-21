@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
 
 import { Composer } from "./Composer";
+import { FileDropZone } from "./FileDropZone";
 import { Thread } from "./Thread";
 import { threadMessages, visiblePending } from "./threadData";
+import { useAttachments } from "./useAttachments";
 import { useChatStream } from "./useChatStream";
 import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
 
@@ -27,6 +29,7 @@ export function ChatPage() {
   const { pending, send, retry, discard } = usePendingMessages(
     threadOptions.queryKey,
   );
+  const attachments = useAttachments();
   const loaded = thread.data !== undefined;
   const { working, failedMessageId } = useChatStream({
     queryKey: threadOptions.queryKey,
@@ -45,7 +48,13 @@ export function ChatPage() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <FileDropZone
+      className="flex h-full flex-col"
+      onFiles={(files) => {
+        attachments.add(files);
+        focusComposer();
+      }}
+    >
       <h1 tabIndex={-1} className="sr-only">
         <Trans>Chat</Trans>
       </h1>
@@ -98,7 +107,12 @@ export function ChatPage() {
           onJumpToLatest={focusComposer}
         />
       )}
-      <Composer ref={composerRef} onSend={send} canSend={loaded} />
-    </div>
+      <Composer
+        ref={composerRef}
+        onSend={send}
+        canSend={loaded}
+        attachments={attachments}
+      />
+    </FileDropZone>
   );
 }

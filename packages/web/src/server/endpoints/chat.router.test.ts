@@ -1,3 +1,7 @@
+// @vitest-environment node
+
+import { readFile } from "node:fs/promises";
+
 import { call } from "@orpc/server";
 import { v4 } from "uuid";
 import {
@@ -9,6 +13,10 @@ import {
   vi,
 } from "vite-plus/test";
 
+import {
+  FILE_MAX_BYTES,
+  FILES_PER_MESSAGE_MAX,
+} from "@/definitions/attachment.defn";
 import { CHAT_STREAM_HEARTBEAT_MS } from "@/definitions/message.defn";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { useTestDependencies } from "@/server/testUtils";
@@ -60,6 +68,55 @@ describe("chatRouter", () => {
     expect(message.author).toBe("user");
   });
 
+  it("stores the files of a sent message", async () => {
+    const message = await call(
+      chatRouter.send,
+      {
+        text: "",
+        clientKey: v4(),
+        files: [new File(["hello"], "notes.txt", { type: "text/plain" })],
+      },
+      context(),
+    );
+
+    expect(message.files).toEqual([
+      {
+        id: expect.any(String) as string,
+        name: "notes.txt",
+        size: 5,
+        mediaType: "text/plain",
+      },
+    ]);
+    const [file] = message.files;
+    if (file === undefined) throw new Error("no file");
+    await expect(
+      readFile(getContainer().cradle.upload.filePath(file), "utf8"),
+    ).resolves.toBe("hello");
+  });
+
+  it("rejects more files than allowed", async () => {
+    const files = Array.from(
+      { length: FILES_PER_MESSAGE_MAX + 1 },
+      (_, index) => new File(["x"], `${String(index)}.txt`),
+    );
+
+    await expect(
+      call(chatRouter.send, { text: "Hi", clientKey: v4(), files }, context()),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("rejects a file above the size limit", async () => {
+    const file = new File([new Uint8Array(FILE_MAX_BYTES + 1)], "big.bin");
+
+    await expect(
+      call(
+        chatRouter.send,
+        { text: "Hi", clientKey: v4(), files: [file] },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it.each(["", "   ", "x".repeat(20_001)])(
     "rejects the text %#",
     async (text) => {
@@ -83,6 +140,7 @@ describe("chatRouter", () => {
       "author",
       "clientKey",
       "createdAt",
+      "files",
       "id",
       "text",
     ]);

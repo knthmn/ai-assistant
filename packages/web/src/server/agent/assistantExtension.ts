@@ -11,22 +11,36 @@ import {
   type DocumentReader,
   type TaskId,
 } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { Result } from "neverthrow";
 import type { Logger } from "pino";
 
+import { FILES_PER_MESSAGE_MAX } from "@/definitions/attachment.defn";
 import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
 import type { MessageDto } from "@/definitions/message.defn";
+import type { EnvFileError } from "@/server/agent/envFiles";
+import { formatSize } from "@/server/uploads/formatSize";
 
 const PROMPT = [
   "You are a personal assistant. You talk with one person in one continuous chat that never resets.",
   "Each user message starts with a line that gives its local time in brackets.",
   "The user only sees what you send with the add_message tool. Reply to every message with add_message.",
   "Keep replies short and plain, like a chat message.",
+  "To send files to the user, put their paths on your machine in the files field of add_message.",
 ].join("\n");
 
-export type AssistantReply = { text: string; sourceId: string };
+export type AssistantReply = {
+  text: string;
+  sourceId: string;
+  files: readonly string[];
+};
 
 export function createAssistantExtension(deps: {
-  sendMessage: (reply: AssistantReply) => void;
+  sendMessage: (
+    reply: AssistantReply,
+    env: ExecutionEnv | undefined,
+    context: Context,
+  ) => Promise<Result<void, EnvFileError>>;
   logger: Logger;
 }) {
   const addMessage = defineTool({
@@ -35,15 +49,47 @@ export function createAssistantExtension(deps: {
       "Send a chat message to the user. This is the only way the user sees your reply.",
     parameters: Type.Object({
       text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
+      files: Type.Optional(
+        Type.Array(Type.String({ minLength: 1 }), {
+          maxItems: FILES_PER_MESSAGE_MAX,
+          description:
+            "Paths of files on your machine to attach to the message.",
+        }),
+      ),
     }),
     replay: "safe",
     execute: async (args, api, context) => {
-      deps.sendMessage({
-        text: args.text,
-        sourceId: await replySourceId(api, "tool", context),
-      });
+      const files = args.files ?? [];
+      const result = await deps.sendMessage(
+        {
+          text: args.text,
+          sourceId: await replySourceId(api, "tool", context),
+          files,
+        },
+        api.env,
+        context,
+      );
+      if (result.isErr()) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: `The message was not sent. ${result.error.data.message}`,
+            },
+          ],
+          isError: true,
+        };
+      }
       return {
-        output: [{ type: "text", text: "Message sent." }],
+        output: [
+          {
+            type: "text",
+            text:
+              files.length === 0
+                ? "Message sent."
+                : `Message sent with ${String(files.length)} files.`,
+          },
+        ],
         control: { terminate: true },
       };
     },
@@ -67,10 +113,21 @@ export function createAssistantExtension(deps: {
             );
             return undefined;
           }
-          deps.sendMessage({
-            text,
-            sourceId: await replySourceId(api, "answer", context),
-          });
+          const result = await deps.sendMessage(
+            {
+              text,
+              sourceId: await replySourceId(api, "answer", context),
+              files: [],
+            },
+            undefined,
+            context,
+          );
+          if (result.isErr()) {
+            deps.logger.error(
+              { error: result.error.data.message },
+              "Could not send the agent answer",
+            );
+          }
           return undefined;
         },
       }),
@@ -90,8 +147,19 @@ async function replySourceId(
   return `${provider?.sessionId ?? "none"}:${kind}:${String(api.taskId)}`;
 }
 
+export const UPLOADS_VM_DIR = "/uploads";
+
 export function formatUserInput(message: MessageDto): string {
-  return `[${formatLocalTime(message.createdAt)}]\n${message.text}`;
+  const lines = [`[${formatLocalTime(message.createdAt)}]`];
+  if (message.text !== "") {
+    lines.push(message.text);
+  }
+  for (const file of message.files) {
+    lines.push(
+      `[file] ${UPLOADS_VM_DIR}/${file.id}/${file.name} (${file.mediaType}, ${formatSize(file.size)})`,
+    );
+  }
+  return lines.join("\n");
 }
 
 function answerText(answer: AssistantMessage): string {

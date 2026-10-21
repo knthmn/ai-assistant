@@ -231,6 +231,7 @@ describe("Sandbox", () => {
       diskSize: "16G",
       persistDir: paths.sandboxPersist,
       mountsDir: paths.mounts,
+      uploadsDir: paths.uploads,
     });
     const vm = driver.vms[0];
     const setup = vm?.commands[0]?.join(" ") ?? "";

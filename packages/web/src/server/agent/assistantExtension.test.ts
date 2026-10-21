@@ -5,6 +5,7 @@ import type {
   HookApi,
   ToolExecutionApi,
 } from "@earendil-works/pi-durable";
+import { ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -36,6 +37,7 @@ describe("formatUserInput", () => {
       author: "user",
       text: "Hello",
       clientKey: null,
+      files: [],
       createdAt: new Date("2026-10-18T03:02:00Z"),
     });
 
@@ -50,10 +52,35 @@ describe("formatUserInput", () => {
       author: "user",
       text: "Hello",
       clientKey: null,
+      files: [],
       createdAt: new Date("2026-01-05T15:07:00Z"),
     });
 
     expect(input).toBe("[2026-01-05 10:07 -05:00]\nHello");
+  });
+
+  it("lists the files of the message by their path on the machine", () => {
+    process.env["TZ"] = "UTC";
+
+    const input = formatUserInput({
+      id: "01900001-0000-7000-8000-00000000004f",
+      author: "user",
+      text: "",
+      clientKey: null,
+      files: [
+        {
+          id: "01900001-0000-7000-8000-000000000050",
+          name: "photo.png",
+          size: 2.5 * 1024 * 1024,
+          mediaType: "image/png",
+        },
+      ],
+      createdAt: new Date("2026-01-05T15:07:00Z"),
+    });
+
+    expect(input).toBe(
+      "[2026-01-05 15:07 +00:00]\n[file] /uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
+    );
   });
 });
 
@@ -68,7 +95,12 @@ describe("assistant replies", () => {
     const { message, logger } = getContainer().cradle;
     const extension = createAssistantExtension({
       sendMessage: (reply) => {
-        message.append({ author: "assistant", ...reply });
+        message.append({
+          author: "assistant",
+          text: reply.text,
+          sourceId: reply.sourceId,
+        });
+        return Promise.resolve(ok(undefined));
       },
       logger,
     });

@@ -44,6 +44,7 @@ function message(id: string): MessageDto {
     author: "assistant",
     text: id,
     clientKey: null,
+    files: [],
     createdAt: new Date(0),
   };
 }

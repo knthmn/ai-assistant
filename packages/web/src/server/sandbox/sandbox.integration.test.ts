@@ -1,6 +1,13 @@
 // @vitest-environment node
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -135,6 +142,17 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       expect(
         await readFile(join(paths.sandboxPersist, "hello.txt"), "utf8"),
       ).toBe("hello\n");
+
+      const uploadDir = join(paths.uploads, "upload-1");
+      await mkdir(uploadDir, { recursive: true });
+      await writeFile(join(uploadDir, "note.txt"), "from the chat");
+      const upload = await run(
+        env,
+        "cat /uploads/upload-1/note.txt && ! touch /uploads/upload-1/new.txt 2>/dev/null && echo read-only",
+      );
+      expect(upload.exitCode, upload.output).toBe(0);
+      expect(upload.output).toContain("from the chat");
+      expect(upload.output).toContain("read-only");
 
       const escape = await run(
         env,

@@ -104,10 +104,11 @@ export function Thread({
       before.newest !== newest &&
       newestMessage?.author === "assistant"
     ) {
-      announce(
+      const text =
         scroller.querySelector(`[data-message-id="${newest}"]`)?.textContent ??
-          "",
-      );
+        "";
+      const names = newestMessage.files.map((file) => file.name).join(", ");
+      announce(names === "" ? text : `${text} ${t`Attached files: ${names}`}`);
     }
     previous.current = {
       oldest,

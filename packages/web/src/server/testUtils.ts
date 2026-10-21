@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync } from "node:fs";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +94,10 @@ export function useTestDependencies(
     } finally {
       database.run(sql.raw("PRAGMA foreign_keys = ON"));
     }
+
+    const { uploads } = getContainer().resolve("paths");
+    rmSync(uploads, { recursive: true, force: true });
+    mkdirSync(uploads, { recursive: true, mode: 0o700 });
   }
 
   function signedInHeaders() {
