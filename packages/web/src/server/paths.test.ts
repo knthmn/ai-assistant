@@ -21,6 +21,7 @@ describe("getPaths", () => {
 
     expect(paths.persist).toBe("/srv/data/persist");
     expect(paths.configFile).toBe("/srv/data/persist/config/config.json");
+    expect(paths.webSettingsFile).toBe("/srv/data/persist/config/web.json");
     expect(paths.appDatabaseFile).toBe("/srv/data/persist/db/app.sqlite");
   });
 

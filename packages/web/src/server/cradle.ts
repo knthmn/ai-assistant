@@ -3,14 +3,21 @@ import type { Logger } from "pino";
 
 import type { ChatEventDto } from "@/definitions/message.defn";
 import type { AgentHarness } from "@/server/agent/agentHarness";
+import type { Redactor } from "@/server/agent/redaction";
 import type { Config } from "@/server/config";
 import type { Drizzle } from "@/server/database/database";
 import type { Paths } from "@/server/paths";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
+import type { SecretCipher } from "@/server/secrets/encryption";
+import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { MessageService } from "@/server/services/MessageService";
+import type { SecretService } from "@/server/services/SecretService";
 import type { UploadService } from "@/server/services/UploadService";
+import type { WebService } from "@/server/services/WebService";
+import type { WebSettingsService } from "@/server/services/WebSettingsService";
+import type { WebTransport } from "@/server/web/transport";
 
 export type ChatSignal =
   | { type: "messageAdded" }
@@ -28,4 +35,11 @@ export type Cradle = {
   upload: UploadService;
   assistant: AssistantService;
   auth: AuthService;
+  webSettings: WebSettingsService;
+  web: WebService;
+  webTransport: WebTransport;
+  secretCipher: SecretCipher;
+  secretRuntime: SecretRuntime;
+  redactor: Redactor;
+  secret: SecretService;
 };

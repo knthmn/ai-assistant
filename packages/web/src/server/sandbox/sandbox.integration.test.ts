@@ -22,17 +22,23 @@ import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
 import { createGondolinSandbox } from "@/server/sandbox/sharedSandbox";
+import { SecretRuntime } from "@/server/secrets/SecretRuntime";
 
 const sourceDataDir = process.env["SANDBOX_IT_DATA_DIR"];
 const enabled = process.env["SANDBOX_IT"] === "1";
 const context = BACKGROUND_CONTEXT;
 const timeout = 300_000;
 
-function createSandbox(paths: Paths, idleStopSeconds = 600) {
+function createSandbox(
+  paths: Paths,
+  idleStopSeconds = 600,
+  secrets = new SecretRuntime(),
+) {
   return createGondolinSandbox(
     { logger: pino({ level: process.env["SANDBOX_IT_LOG"] ?? "silent" }) },
     paths,
     configSchema.parse({ sandbox: { idleStopSeconds } }).sandbox,
+    secrets,
   );
 }
 
@@ -176,6 +182,53 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       const resumed = await run(createSandboxEnv(second), "jq --version");
       expect(resumed.exitCode, resumed.output).toBe(0);
       await second.close();
+    },
+    timeout,
+  );
+
+  it(
+    "injects a secret only into HTTPS requests to its host",
+    async () => {
+      const secrets = new SecretRuntime();
+      const placeholder = `AIA_SECRET_${"a".repeat(32)}`;
+      const publish = (value: string) => {
+        secrets.publish([
+          {
+            key: "echo",
+            mode: "inject",
+            hosts: ["postman-echo.com"],
+            placeholder,
+            value,
+          },
+        ]);
+      };
+      publish("it-secret-value");
+      const sandbox = createSandbox(paths, 600, secrets);
+      const env = createSandboxEnv(sandbox);
+      const request = (url: string, format = "") =>
+        run(
+          env,
+          `curl -sS ${format} -H "Authorization: Bearer ${placeholder}" ${url}`,
+        );
+      const status = '-o /dev/null -w "%{http_code}"';
+      try {
+        const allowed = await request("https://postman-echo.com/headers");
+        expect(allowed.exitCode, allowed.output).toBe(0);
+        expect(allowed.output).toContain("Bearer it-secret-value");
+
+        expect((await request("https://example.com/", status)).output).toBe(
+          "403",
+        );
+        expect(
+          (await request("http://postman-echo.com/headers", status)).output,
+        ).toBe("403");
+
+        publish("it-rotated-value");
+        const rotated = await request("https://postman-echo.com/headers");
+        expect(rotated.output).toContain("Bearer it-rotated-value");
+      } finally {
+        await sandbox.close();
+      }
     },
     timeout,
   );

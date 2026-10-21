@@ -1,0 +1,276 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  createModels,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type Message,
+} from "@earendil-works/pi-ai";
+import { MemoryStorage, type StorageWrite } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { pino } from "pino";
+import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
+
+import { createAgentHarness } from "@/server/agent/agentHarness";
+import { AssistantService } from "@/server/services/AssistantService";
+import { useTestDependencies } from "@/server/testUtils";
+
+const faux = fauxProvider();
+const commits: string[] = [];
+
+class RecordingStorage extends MemoryStorage {
+  override commit(writes: readonly StorageWrite[], context: Context) {
+    commits.push(JSON.stringify(writes));
+    return super.commit(writes, context);
+  }
+}
+
+const machineDir = await mkdtemp(join(tmpdir(), "ai-assistant-secrets-"));
+
+describe("secrets extension", () => {
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: ({ logger, redactor }) => {
+      const models = createModels();
+      models.setProvider(faux.provider);
+      const model = faux.getModel();
+      return createAgentHarness({
+        openStorage: () => Promise.resolve(new RecordingStorage()),
+        models,
+        model: { provider: model.provider, modelId: model.id },
+        logger,
+        redactor,
+        env: new NodeExecutionEnv({ cwd: machineDir }),
+      });
+    },
+  });
+
+  afterEach(() => {
+    nukeAppState();
+    faux.setResponses([]);
+    commits.length = 0;
+  });
+
+  afterAll(async () => {
+    await rm(machineDir, { recursive: true, force: true });
+  });
+
+  function call(name: string, args: Parameters<typeof fauxToolCall>[1]) {
+    return fauxAssistantMessage(fauxToolCall(name, args), {
+      stopReason: "toolUse",
+    });
+  }
+
+  function lastToolText(messages: readonly Message[]): string {
+    return JSON.stringify(messages.at(-1));
+  }
+
+  async function send(text: string) {
+    const { message, assistant } = getContainer().cradle;
+    await assistant.replyTo(message.append({ author: "user", text }));
+  }
+
+  function setValue(name: string, value: string) {
+    const { secret } = getContainer().cradle;
+    const current = secret.list().find((entry) => entry.key === name);
+    if (current === undefined) throw new Error(`no secret ${name}`);
+    secret
+      .setValue({ id: current.id, revision: current.revision, value })
+      ._unsafeUnwrap();
+  }
+
+  function declare(name: string, mode: "inject" | "reveal", hosts: string[]) {
+    getContainer()
+      .cradle.secret.declare({ key: name, mode, hosts })
+      ._unsafeUnwrap();
+  }
+
+  it("declares and lists secrets without values", async () => {
+    const seen: string[] = [];
+    faux.setResponses([
+      call("declare_secret", {
+        key: "notion",
+        mode: "inject",
+        hosts: ["api.notion.com"],
+        group: "Notion",
+      }),
+      (context) => {
+        seen.push(lastToolText(context.messages));
+        return call("list_secrets", {});
+      },
+      (context) => {
+        seen.push(lastToolText(context.messages));
+        return call("add_message", { text: "Enter it in Settings" });
+      },
+    ]);
+
+    await send("Connect Notion");
+
+    expect(seen[0]).toContain(
+      "Declared notion. Ask the user to enter its value in Settings.",
+    );
+    expect(seen[1]).toContain("Hosts: api.notion.com");
+    expect(seen[1]).toContain("Group: Notion");
+    expect(seen[1]).toContain("Value: not set");
+    expect(getContainer().cradle.secret.list()).toMatchObject([
+      { key: "notion", mode: "inject", valueSet: false },
+    ]);
+  });
+
+  it("gives a reveal value to one command and hides it from the model and storage", async () => {
+    declare("anki", "reveal", []);
+    const value = "hunter2-very-secret";
+    setValue("anki", value);
+    let toolText = "";
+    let readText = "";
+    faux.setResponses([
+      call("bash", {
+        command:
+          'printf "pw=%s" "${PASS:0:5}"; sleep 0.2; printf "%s\\n" "${PASS:5}"; printf "%s" "$PASS" > saved.txt',
+        secrets: { PASS: "anki" },
+      }),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("read", { path: join(machineDir, "saved.txt") });
+      },
+      (context) => {
+        readText = lastToolText(context.messages);
+        return call("add_message", { text: "done" });
+      },
+    ]);
+
+    await send("Log in to Anki");
+
+    expect(toolText).toContain("pw=[secret anki]");
+    expect(readText).toContain("[secret anki]");
+    expect(toolText + readText).not.toContain(value);
+    expect(commits.join("\n")).not.toContain(value);
+    expect(commits.join("\n")).not.toContain("hunter");
+  });
+
+  it("hides a secret value in a chat reply", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "hunter2-very-secret");
+
+    await getContainer().cradle.assistant.sendReply(
+      { text: "pw hunter2-very-secret", sourceId: "s:tool:1", files: [] },
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+
+    const [reply] = getContainer().cradle.message.list({ limit: 1 }).messages;
+    expect(reply?.text).toBe("pw [secret anki]");
+  });
+
+  it("gives an inject secret only a placeholder", async () => {
+    declare("notion", "inject", ["api.notion.com"]);
+    setValue("notion", "real-notion-token");
+    let toolText = "";
+    faux.setResponses([
+      call("bash", {
+        command: 'printf "%s" "$NOTION_API_TOKEN"',
+        secrets: { NOTION_API_TOKEN: "notion" },
+      }),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("add_message", { text: "ok" });
+      },
+    ]);
+
+    await send("Check Notion");
+
+    expect(toolText).toMatch(/AIA_SECRET_[0-9a-f]{32}/);
+    expect(toolText).not.toContain("real-notion-token");
+  });
+
+  it("does not run a command whose secret has no value", async () => {
+    declare("anki", "reveal", []);
+    let toolText = "";
+    faux.setResponses([
+      call("bash", {
+        command: "touch ran.txt",
+        secrets: { PASS: "anki" },
+      }),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("add_message", { text: "Please enter it" });
+      },
+    ]);
+
+    await send("Log in");
+
+    expect(toolText).toContain("The secret anki has no value.");
+    expect(toolText).toContain("The command did not run.");
+    expect(existsSync(join(machineDir, "ran.txt"))).toBe(false);
+  });
+
+  it("rejects an invalid environment variable name", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "long-enough");
+    let toolText = "";
+    faux.setResponses([
+      call("bash", { command: "true", secrets: { "BAD-NAME": "anki" } }),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("add_message", { text: "fixed" });
+      },
+    ]);
+
+    await send("Try");
+
+    expect(toolText).toContain("BAD-NAME is not a valid environment variable");
+  });
+
+  it("hides a replaced value in later output", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "old-secret-value");
+    setValue("anki", "new-secret-value");
+    let toolText = "";
+    faux.setResponses([
+      call("bash", { command: "echo old-secret-value new-secret-value" }),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("add_message", { text: "ok" });
+      },
+    ]);
+
+    await send("Echo");
+
+    expect(toolText).toContain("[secret anki] [secret anki]");
+    expect(toolText).not.toContain("secret-value");
+  });
+
+  it("hides secret values in agent error logs", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "hunter2-very-secret");
+    const lines: string[] = [];
+    const logger = pino(
+      { level: "debug" },
+      { write: (line: string) => lines.push(line) },
+    );
+    const cradle = getContainer().cradle;
+    const assistant = new AssistantService({
+      ...cradle,
+      logger,
+      agent: {
+        start: () => Promise.resolve(),
+        submit: () =>
+          Promise.reject(new Error("provider said hunter2-very-secret")),
+        close: () => Promise.resolve(),
+      },
+    });
+
+    await assistant.replyTo(
+      cradle.message.append({ author: "user", text: "hi" }),
+    );
+
+    const logged = lines.join("\n");
+    expect(logged).toContain("provider said [secret anki]");
+    expect(logged).not.toContain("hunter2-very-secret");
+  });
+});

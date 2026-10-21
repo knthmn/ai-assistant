@@ -17,6 +17,7 @@ import type { Logger } from "pino";
 
 import { FileCredentialStore } from "@/server/agent/FileCredentialStore";
 import { AGENT_MODEL, createAgentModels } from "@/server/agent/models";
+import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
 export type AgentReply =
@@ -37,6 +38,7 @@ export function createAgentHarness(options: {
   model: ModelRef;
   logger: Logger;
   env?: ExecutionEnv;
+  redactor: Pick<Redactor, "redact">;
 }): AgentHarness {
   const context = BACKGROUND_CONTEXT;
   const registry = createRegistry();
@@ -51,7 +53,9 @@ export function createAgentHarness(options: {
         env: () => options.env,
         onReport: (error) => {
           options.logger.error(
-            { err: error },
+            {
+              err: redactErrorForLog(options.redactor, error),
+            },
             "Agent harness reported an error",
           );
         },
@@ -143,6 +147,7 @@ export function getSharedAgentHarness(
   deps: { logger: Logger; claudeCommand: string },
   paths: Pick<Paths, "agentDatabaseFile" | "authFile" | "claudeConfig">,
   env: ExecutionEnv,
+  redactor: Pick<Redactor, "redact">,
 ): AgentHarness {
   globalThis.sharedAgentHarnesses ??= new Map();
   let harness = globalThis.sharedAgentHarnesses.get(paths.agentDatabaseFile);
@@ -156,6 +161,7 @@ export function getSharedAgentHarness(
       model: AGENT_MODEL,
       logger: deps.logger,
       env,
+      redactor,
     });
     globalThis.sharedAgentHarnesses.set(paths.agentDatabaseFile, harness);
   }

@@ -76,6 +76,7 @@ export default defineConfig({
       "@earendil-works/gondolin",
       "@earendil-works/pi-env*",
       "@silvia-odwyer/photon",
+      "jsdom",
     ],
   },
   resolve: { tsconfigPaths: true },

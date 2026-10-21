@@ -74,7 +74,7 @@ describe("AssistantService", () => {
   });
 
   const { getContainer, nukeAppState } = useTestDependencies({
-    agent: ({ logger }) => {
+    agent: ({ logger, redactor }) => {
       const models = createModels();
       models.setProvider(faux.provider);
       const model = faux.getModel();
@@ -83,6 +83,7 @@ describe("AssistantService", () => {
         models,
         model: { provider: model.provider, modelId: model.id },
         logger,
+        redactor,
         env: new NodeExecutionEnv({ cwd: tmpdir() }),
       });
     },

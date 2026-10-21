@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,6 +50,7 @@ try {
     PORT: String(SERVER_PORT),
     NITRO_PORT: String(SERVER_PORT),
     VITE_ORIGIN: SERVER_URL,
+    SECRETS_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   };
 
   if (!stopping) {

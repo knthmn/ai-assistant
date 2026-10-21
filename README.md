@@ -67,6 +67,14 @@ The agent runs tools in a sandbox, where the data directory has a different path
 
 `packages/web/.env.development` is committed so a new checkout runs without reconstructing its environment. It contains local-only defaults and must never hold production values or credentials for shared infrastructure.
 
+The server also needs `SECRETS_ENCRYPTION_KEY`, a random 32-byte key in base64. It encrypts the agent's secrets in the database. Keep it out of Git and out of `DATA_DIR`. For development, put it in the ignored `packages/web/.env.development.local`:
+
+```sh
+printf 'SECRETS_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" > packages/web/.env.development.local
+```
+
+The server does not start without a valid key, or with a key that cannot decrypt the stored secrets. Keep a copy of the key apart from the backups of `persist/`, for example in a password manager. A restored database needs the same key, and the stored secret values are lost without it. The key cannot be rotated yet.
+
 ### Agent
 
 The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent on `claude-sonnet-5-5`, through a Claude Pro/Max subscription and the Claude Code CLI. It replies to each chat message with the `add_message` tool.
@@ -119,6 +127,27 @@ The VM needs hardware acceleration: HVF on macOS, `/dev/kvm` on Linux. Without i
 A saved disk keeps the image it was made from. A new image applies after a reset: stop the server and delete `cache/sandbox/root.qcow2`. This removes everything the agent installed outside `/persist`.
 
 The development server does not save the VM when it stops, because its app runs in a worker thread that gets no signals. The next start stops a VM left running and cleans up its files.
+
+### Web search and page reading
+
+The agent has the `web_search` and `web_fetch` tools. Pick the default search provider in Settings: Exa (the default) or Brave. Exa works without a key through its free, rate-limited hosted service; add an Exa key to use your own account's limits. Brave needs an API key. Keys are write-only in Settings, and switching providers keeps each provider's key. A change applies to the next search, without a restart.
+
+The settings and keys are in `persist/config/web.json` (mode `0600`), so they are backed up with `persist/`. Search and page reading run in the server, not the VM, so the keys never enter the VM.
+
+`web_fetch` needs no search key and no VM. It returns the main content of an HTML page as Markdown, and plain text and JSON as they are. A request has a 20 s deadline, a 2 MiB download limit, and a 50 KiB output limit; truncated content says so. It does not run JavaScript or read PDFs. It refuses private, loopback and other non-public addresses, and the host name and addresses of the app (`VITE_ORIGIN`), also after DNS resolution and redirects. Other sites on the app's public IP address are refused too. These limits apply to `web_fetch` only: `bash` in the VM keeps open network access. A search that a restart interrupts can run again and cost a second provider request.
+
+### Agent secrets
+
+The agent declares the secrets an integration needs with the `declare_secret` tool: a key for commands, a description for the user, a mode, and optionally a group, such as AnkiWeb for its username and password. Settings shows the secrets of one group together. The user enters the value in Settings, which never shows a value again. Values are encrypted with AES-256-GCM in `persist/db/app.sqlite` (see `SECRETS_ENCRYPTION_KEY` under [Environment](#environment)).
+
+A `bash` call names the secrets it needs in its `secrets` parameter, as environment variables. Only that command gets them, and the values never appear in the tool arguments.
+
+- **`inject`:** the command gets a placeholder. On HTTPS requests to the declared hosts, the server puts the real value into the headers and query parameters as the request leaves the VM. Requests that carry a placeholder to other hosts or over plain HTTP are blocked. Hosts are exact names, without wildcards. The value never enters the VM, but an allowed host can echo it back in a response, and the agent can still misuse the allowed API.
+- **`reveal`:** the command gets the real value. Use it for request bodies, protocols other than HTTP, and login flows. Commands can copy, encode or send the value anywhere.
+
+Values have 8 characters to 8 KiB. Inject protects only values that are hard to guess, such as API tokens: the agent can test a guess against the redaction or against the host check, so a short password can be found.
+
+The server replaces exact secret values in tool output with `[secret KEY]` before the output reaches the transcript or the model. This prevents accidental leaks only: a changed or encoded value is not detected. New, replaced and deleted values apply to the next command without a VM restart; copies that programs already have stay. If the agent changes the mode or hosts of a secret that has a value, the current use stays until the user approves the change in Settings.
 
 ### Authentication
 

@@ -5,13 +5,22 @@ import pinoPretty from "pino-pretty";
 
 import type { ServerEnv } from "@/env";
 import { getSharedAgentHarness } from "@/server/agent/agentHarness";
+import { createRedactor } from "@/server/agent/redaction";
 import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
+import {
+  createSecretCipher,
+  parseEncryptionKey,
+  SecretDecryptionError,
+} from "@/server/secrets/encryption";
+import { getSharedSecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
+import { createPublicHttp } from "@/server/web/publicHttp";
+import { searchWeb } from "@/server/web/search";
 
 export function prepareDataDirectory(env: Pick<ServerEnv, "DATA_DIR">) {
   const paths = getPaths(env.DATA_DIR);
@@ -33,7 +42,20 @@ export function createAppContainer(env: ServerEnv) {
   );
 
   const { paths, config } = prepareDataDirectory(env);
-  const sandbox = getSharedSandbox({ logger }, paths, config.sandbox);
+  const encryptionKey = parseEncryptionKey(env.SECRETS_ENCRYPTION_KEY);
+  if (encryptionKey === undefined) {
+    throw new Error(
+      "SECRETS_ENCRYPTION_KEY must be a base64-encoded 32-byte key",
+    );
+  }
+  const secretRuntime = getSharedSecretRuntime(paths.root);
+  const redactor = createRedactor(secretRuntime);
+  const sandbox = getSharedSandbox(
+    { logger },
+    paths,
+    config.sandbox,
+    secretRuntime,
+  );
 
   container.register({
     ...serviceRegistrations,
@@ -46,11 +68,31 @@ export function createAppContainer(env: ServerEnv) {
         { logger, claudeCommand: env.CLAUDE_PATH ?? "claude" },
         paths,
         createSandboxEnv(sandbox),
+        redactor,
       ),
     ),
     sandbox: asValue(sandbox),
+    webTransport: asValue({
+      search: searchWeb,
+      fetch: createPublicHttp({ origin: env.ORIGIN }),
+    }),
     chatEvents: asValue(new EventPublisher()),
+    secretCipher: asValue(createSecretCipher(encryptionKey)),
+    secretRuntime: asValue(secretRuntime),
+    redactor: asValue(redactor),
   });
+
+  try {
+    container.cradle.secret.publish();
+  } catch (error) {
+    if (error instanceof SecretDecryptionError) {
+      throw new Error(
+        "Could not decrypt the stored secrets. Check that SECRETS_ENCRYPTION_KEY is the key they were saved with.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 
   return container;
 }

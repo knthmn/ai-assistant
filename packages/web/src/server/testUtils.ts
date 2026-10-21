@@ -14,6 +14,7 @@ import pinoPretty from "pino-pretty";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
 import type { AgentHarness } from "@/server/agent/agentHarness";
+import { createRedactor } from "@/server/agent/redaction";
 import { SESSION_COOKIE } from "@/server/auth/sessionCookie";
 import { createSession } from "@/server/auth/tokens";
 import { configSchema } from "@/server/config";
@@ -21,10 +22,17 @@ import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
 import { schema } from "@/server/database/schema";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
+import { createSecretCipher } from "@/server/secrets/encryption";
+import { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
 
+const TEST_SECRET_KEY = Buffer.alloc(32, 7);
+
 export function useTestDependencies(
-  options: { agent?: (deps: Pick<Cradle, "logger">) => AgentHarness } = {},
+  options: {
+    agent?: (deps: Pick<Cradle, "logger" | "redactor">) => AgentHarness;
+    webTransport?: Cradle["webTransport"];
+  } = {},
 ) {
   let dataDir: string | undefined;
   let database: Drizzle | undefined;
@@ -41,8 +49,11 @@ export function useTestDependencies(
     await copyFile(inject("templateDatabaseFile"), paths.appDatabaseFile);
 
     database = getDatabase({ logger }, paths.appDatabaseFile);
+    const secretRuntime = new SecretRuntime();
+    const redactor = createRedactor(secretRuntime);
     agent =
-      options.agent?.({ logger }) ?? createRecordingAgent(agentSubmissions);
+      options.agent?.({ logger, redactor }) ??
+      createRecordingAgent(agentSubmissions);
     container = createContainer<Cradle>({
       injectionMode: InjectionMode.PROXY,
       strict: true,
@@ -55,11 +66,22 @@ export function useTestDependencies(
       config: asValue(configSchema.parse({})),
       database: asValue(database),
       agent: asValue(agent),
+      webTransport: asValue(
+        options.webTransport ?? {
+          search: () =>
+            Promise.reject(new Error("Unexpected web search in a test")),
+          fetch: () =>
+            Promise.reject(new Error("Unexpected web fetch in a test")),
+        },
+      ),
       sandbox: asValue({
         hold: () => () => undefined,
         close: () => Promise.resolve(),
       }),
       chatEvents: asValue(new EventPublisher()),
+      secretCipher: asValue(createSecretCipher(TEST_SECRET_KEY)),
+      secretRuntime: asValue(secretRuntime),
+      redactor: asValue(redactor),
     });
   });
 
@@ -94,6 +116,8 @@ export function useTestDependencies(
     } finally {
       database.run(sql.raw("PRAGMA foreign_keys = ON"));
     }
+
+    getContainer().cradle.secret.publish();
 
     const { uploads } = getContainer().resolve("paths");
     rmSync(uploads, { recursive: true, force: true });

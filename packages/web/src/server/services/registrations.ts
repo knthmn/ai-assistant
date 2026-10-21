@@ -4,11 +4,17 @@ import type { Cradle } from "@/server/cradle";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { MessageService } from "@/server/services/MessageService";
+import { SecretService } from "@/server/services/SecretService";
 import { UploadService } from "@/server/services/UploadService";
+import { WebService } from "@/server/services/WebService";
+import { WebSettingsService } from "@/server/services/WebSettingsService";
 
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
   upload: asClass(UploadService).singleton(),
   assistant: asClass(AssistantService).singleton(),
   auth: asClass(AuthService).singleton(),
+  webSettings: asClass(WebSettingsService).singleton(),
+  web: asClass(WebService).singleton(),
+  secret: asClass(SecretService).singleton(),
 };

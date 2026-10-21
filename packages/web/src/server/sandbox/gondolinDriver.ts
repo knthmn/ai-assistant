@@ -12,6 +12,7 @@ import {
   configureGondolinState,
   type GondolinStatePaths,
 } from "./gondolinState.ts";
+import { createSecretHttpHooks, type SecretHookSource } from "./secretHooks.ts";
 
 type Gondolin = typeof import("@earendil-works/gondolin");
 type Vm = InstanceType<Gondolin["VM"]>;
@@ -19,12 +20,14 @@ type Vm = InstanceType<Gondolin["VM"]>;
 export function createGondolinDriver(
   paths: GondolinStatePaths &
     Pick<Paths, "sandboxGondolinCerts" | "sandboxTemp">,
+  secrets: SecretHookSource,
 ): SandboxDriver {
   configureGondolinState(paths);
   process.env["TMPDIR"] = paths.sandboxTemp;
   const mitmCertDir = paths.sandboxGondolinCerts;
   let sdk: Promise<Gondolin> | undefined;
   const loadSdk = () => (sdk ??= import("@earendil-works/gondolin"));
+  let httpHooks: ReturnType<typeof createSecretHttpHooks> | undefined;
 
   return {
     async checkpointImage(path) {
@@ -32,8 +35,9 @@ export function createGondolinDriver(
       return VmCheckpoint.load(path).guestAssetBuildId;
     },
     async boot(source, settings) {
-      const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } =
-        await loadSdk();
+      const gondolin = await loadSdk();
+      const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } = gondolin;
+      httpHooks ??= createSecretHttpHooks(gondolin, secrets);
       const options = {
         sandbox: {
           imagePath: source.imageDir,
@@ -54,6 +58,7 @@ export function createGondolinDriver(
           },
         },
         sessionLabel: "ai-assistant",
+        httpHooks,
       };
       const vm: Vm =
         source.kind === "checkpoint"

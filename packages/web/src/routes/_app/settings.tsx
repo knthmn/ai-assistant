@@ -4,6 +4,9 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { getI18n } from "@/lib/lingui";
 
+import { SecretsSection } from "./-settings/SecretsSection";
+import { WebSettingsSection } from "./-settings/WebSettingsSection";
+
 export const Route = createFileRoute("/_app/settings")({
   head: () => ({
     meta: [{ title: getI18n()._(msg`Settings · AI Assistant`) }],
@@ -14,13 +17,12 @@ export const Route = createFileRoute("/_app/settings")({
 function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-3xl flex-col gap-2 px-4 py-6">
+      <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
         <h1 tabIndex={-1} className="text-xl font-semibold outline-none">
           <Trans>Settings</Trans>
         </h1>
-        <p className="text-muted-foreground">
-          <Trans>There are no settings yet.</Trans>
-        </p>
+        <WebSettingsSection />
+        <SecretsSection />
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { parseEncryptionKey } from "@/server/secrets/encryption";
 import { sharedEnv } from "@/shared-env";
 
 const envSchema = z.object({
@@ -8,6 +9,11 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["trace", "debug", "info", "warn", "error", "fatal"])
     .optional(),
+  SECRETS_ENCRYPTION_KEY: z
+    .string({ message: "SECRETS_ENCRYPTION_KEY must be set" })
+    .refine((value) => parseEncryptionKey(value) !== undefined, {
+      message: "SECRETS_ENCRYPTION_KEY must be a base64-encoded 32-byte key",
+    }),
 });
 
 export type ServerEnv = ReturnType<typeof getServerEnv>;

@@ -1,0 +1,269 @@
+// @vitest-environment node
+import {
+  createHttpHooks,
+  HttpRequestBlockedError,
+} from "@earendil-works/gondolin";
+import { describe, expect, it } from "vite-plus/test";
+
+import { type ActiveSecret, SecretRuntime } from "../secrets/SecretRuntime.ts";
+import { createSecretHttpHooks } from "./secretHooks.ts";
+
+const NOTION = `AIA_SECRET_${"1".repeat(32)}`;
+const ANKI = `AIA_SECRET_${"2".repeat(32)}`;
+const UNSET = `AIA_SECRET_${"3".repeat(32)}`;
+
+function secrets(
+  overrides: Partial<Record<string, Partial<ActiveSecret>>> = {},
+) {
+  const base: ActiveSecret[] = [
+    {
+      key: "notion",
+      mode: "inject",
+      hosts: ["api.notion.com"],
+      placeholder: NOTION,
+      value: "real-notion",
+    },
+    {
+      key: "anki",
+      mode: "reveal",
+      hosts: [],
+      placeholder: ANKI,
+      value: "real-anki",
+    },
+    {
+      key: "unset",
+      mode: "inject",
+      hosts: ["api.example.com"],
+      placeholder: UNSET,
+      value: undefined,
+    },
+  ];
+  return base.map((secret) => ({ ...secret, ...overrides[secret.key] }));
+}
+
+function setup() {
+  const runtime = new SecretRuntime();
+  runtime.publish(secrets());
+  const hooks = createSecretHttpHooks(
+    { createHttpHooks, HttpRequestBlockedError },
+    runtime,
+  );
+  async function send(url: string, headers: Record<string, string> = {}) {
+    const result = await hooks.onRequest?.(new Request(url, { headers }));
+    if (result === undefined || result instanceof Response) {
+      throw new Error("expected a request");
+    }
+    return result;
+  }
+  return { runtime, hooks, send };
+}
+
+describe("createSecretHttpHooks", () => {
+  it("injects a value into the header of a request to an allowed host", async () => {
+    const { send } = setup();
+
+    const request = await send("https://api.notion.com/v1/users/me", {
+      authorization: `Bearer ${NOTION}`,
+      "notion-token": NOTION,
+    });
+
+    expect(request.headers.get("authorization")).toBe("Bearer real-notion");
+    expect(request.headers.get("notion-token")).toBe("real-notion");
+  });
+
+  it("injects into query parameters and Basic auth", async () => {
+    const { send } = setup();
+
+    const query = await send(`https://api.notion.com/search?key=${NOTION}`);
+    const basic = await send("https://api.notion.com/", {
+      authorization: `Basic ${Buffer.from(`user:${NOTION}`).toString("base64")}`,
+    });
+
+    expect(new URL(query.url).searchParams.get("key")).toBe("real-notion");
+    expect(basic.headers.get("authorization")).toBe(
+      `Basic ${Buffer.from("user:real-notion").toString("base64")}`,
+    );
+  });
+
+  it.each([
+    ["another host", "https://evil.example.com/", { authorization: NOTION }],
+    [
+      "a look-alike host",
+      "https://api.notion.com.evil.example/",
+      { authorization: NOTION },
+    ],
+    ["a subdomain", "https://x.api.notion.com/", { authorization: NOTION }],
+    ["plain HTTP", "http://api.notion.com/", { authorization: NOTION }],
+    [
+      "Basic auth over plain HTTP",
+      "http://api.notion.com/",
+      {
+        authorization: `Basic ${Buffer.from(`user:${NOTION}`).toString("base64")}`,
+      },
+    ],
+    ["an unset secret", "https://api.example.com/", { authorization: UNSET }],
+    [
+      "a reveal placeholder",
+      "https://api.notion.com/",
+      { authorization: ANKI },
+    ],
+    [
+      "an unknown placeholder",
+      "https://api.notion.com/",
+      { authorization: `AIA_SECRET_${"f".repeat(32)}` },
+    ],
+    [
+      "a real value to another host",
+      "https://evil.example.com/",
+      { authorization: "real-notion" },
+    ],
+    [
+      "a real value over HTTP",
+      "http://api.notion.com/",
+      { authorization: "real-notion" },
+    ],
+  ])("blocks %s", async (_, url, headers) => {
+    const { hooks } = setup();
+
+    await expect(
+      Promise.resolve(hooks.onRequest?.(new Request(url, { headers }))),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+  });
+
+  it("leaves requests without secrets alone", async () => {
+    const { send } = setup();
+
+    const request = await send("http://example.com/?q=1", {
+      accept: "text/html",
+    });
+
+    expect(request.url).toBe("http://example.com/?q=1");
+    expect(request.headers.get("accept")).toBe("text/html");
+  });
+
+  it("applies new values and policies without new hooks", async () => {
+    const { runtime, hooks, send } = setup();
+
+    runtime.publish(
+      secrets({
+        notion: {
+          value: "rotated-notion",
+          hosts: ["api.notion.com", "files.notion.com"],
+        },
+        unset: { value: "now-set" },
+      }),
+    );
+
+    expect(
+      (
+        await send("https://files.notion.com/", { authorization: NOTION })
+      ).headers.get("authorization"),
+    ).toBe("rotated-notion");
+    expect(
+      (
+        await send("https://api.example.com/", { authorization: UNSET })
+      ).headers.get("authorization"),
+    ).toBe("now-set");
+    await expect(
+      Promise.resolve(
+        hooks.onRequest?.(
+          new Request("https://api.notion.com/", {
+            headers: { authorization: "real-notion" },
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+  });
+
+  it("blocks values replaced after the hooks were created", async () => {
+    const runtime = new SecretRuntime();
+    runtime.publish(secrets({ notion: { value: undefined } }));
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks, HttpRequestBlockedError },
+      runtime,
+    );
+    runtime.publish(secrets({ notion: { value: "first-notion" } }));
+    runtime.publish(secrets({ notion: { value: "second-notion" } }));
+
+    for (const url of ["https://api.notion.com/", "https://other.example/"]) {
+      await expect(
+        Promise.resolve(
+          hooks.onRequest?.(
+            new Request(url, { headers: { authorization: "first-notion" } }),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    }
+  });
+
+  it("lets a value move to another inject secret", async () => {
+    const { runtime, hooks } = setup();
+
+    runtime.publish([
+      ...secrets({ notion: { value: undefined } }),
+      {
+        key: "copy",
+        mode: "inject",
+        hosts: ["api.copy.example"],
+        placeholder: `AIA_SECRET_${"4".repeat(32)}`,
+        value: "real-notion",
+      },
+    ]);
+
+    const request = await hooks.onRequest?.(
+      new Request("https://api.copy.example/", {
+        headers: { authorization: "real-notion" },
+      }),
+    );
+    expect(request).toBeInstanceOf(Request);
+  });
+
+  it("stops injecting a value that was deleted or switched to reveal", async () => {
+    const { runtime, hooks } = setup();
+
+    runtime.publish(secrets({ notion: { mode: "reveal", hosts: [] } }));
+
+    await expect(
+      Promise.resolve(
+        hooks.onRequest?.(
+          new Request("https://api.notion.com/", {
+            headers: { authorization: NOTION },
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    const revealed = await hooks.onRequest?.(
+      new Request("https://api.notion.com/", {
+        headers: { authorization: "real-notion" },
+      }),
+    );
+    expect(revealed).toBeInstanceOf(Request);
+  });
+
+  it("keeps the default block of internal addresses", async () => {
+    const { hooks } = setup();
+
+    await expect(
+      Promise.resolve(
+        hooks.isIpAllowed?.({
+          hostname: "metadata",
+          ip: "169.254.169.254",
+          family: 4,
+          port: 80,
+          protocol: "http",
+        }),
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      Promise.resolve(
+        hooks.isIpAllowed?.({
+          hostname: "example.com",
+          ip: "93.184.216.34",
+          family: 4,
+          port: 443,
+          protocol: "https",
+        }),
+      ),
+    ).resolves.toBe(true);
+  });
+});

@@ -1,7 +1,11 @@
 import type { Context } from "@earendil-works/chord";
-import type { Extension } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import {
+  createEditTool,
+  createReadTool,
+  createWriteTool,
+} from "@earendil-works/pi-durable/tools";
 import { err, ok, type Result } from "neverthrow";
 
 import type { MessageDto } from "@/definitions/message.defn";
@@ -13,12 +17,17 @@ import {
 import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createMachineExtension } from "@/server/agent/machineExtension";
+import { redactErrorForLog, redactExtension } from "@/server/agent/redaction";
+import {
+  createSecretBashTool,
+  createSecretsExtension,
+} from "@/server/agent/secretsExtension";
+import { createWebExtension } from "@/server/agent/webExtension";
 import type { Cradle } from "@/server/cradle";
 
 export class AssistantService {
   #started: Promise<void> | undefined;
   #inFlight = 0;
-
   constructor(private deps: Cradle) {}
 
   public start(): Promise<void> {
@@ -39,17 +48,35 @@ export class AssistantService {
       );
       return undefined;
     });
-    return [
+    const redactor = this.deps.redactor;
+    const extensions = [
       createAssistantExtension({
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
         logger: this.deps.logger,
       }),
-      createCodingTools(images === undefined ? {} : { images }),
+      defineExtension({
+        name: "coding-tools",
+        tools: [
+          createReadTool(images === undefined ? {} : { images }),
+          createWriteTool(),
+          createEditTool(),
+          createSecretBashTool(this.deps.secretRuntime),
+        ],
+      }),
       createMachineExtension({
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
       }),
+      createWebExtension({
+        search: (input, signal) => this.deps.web.search(input, signal),
+        fetch: (url, signal) => this.deps.web.fetch(url, signal),
+      }),
+      createSecretsExtension({
+        secret: this.deps.secret,
+        redactor,
+      }),
     ];
+    return extensions.map((extension) => redactExtension(extension, redactor));
   }
 
   public async sendReply(
@@ -58,6 +85,7 @@ export class AssistantService {
     context: Context,
   ): Promise<Result<void, EnvFileError>> {
     const { message, upload } = this.deps;
+    reply = { ...reply, text: this.deps.redactor.redact(reply.text) };
     if (reply.files.length === 0) {
       message.append({
         author: "assistant",
@@ -112,14 +140,24 @@ export class AssistantService {
       if (reply.status === "unanswered") {
         this.#publishReplyFailed(message.id);
         this.deps.logger.warn(
-          { messageId: message.id, reason: reply.reason, detail: reply.detail },
+          {
+            messageId: message.id,
+            reason: reply.reason,
+            detail:
+              reply.detail === undefined
+                ? undefined
+                : this.deps.redactor.redact(reply.detail),
+          },
           "The agent did not answer the message",
         );
       }
     } catch (error) {
       this.#publishReplyFailed(message.id);
       this.deps.logger.error(
-        { err: error, messageId: message.id },
+        {
+          err: redactErrorForLog(this.deps.redactor, error),
+          messageId: message.id,
+        },
         "Could not submit the message to the agent",
       );
     } finally {

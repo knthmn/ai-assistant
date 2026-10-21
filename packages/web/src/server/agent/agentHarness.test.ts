@@ -20,6 +20,7 @@ function setup(openStorage: () => Promise<MemoryStorage>) {
     models,
     model: { provider: model.provider, modelId: model.id },
     logger: pino({ level: "silent" }),
+    redactor: { redact: (text: string) => text },
   });
 }
 
