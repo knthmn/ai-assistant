@@ -15,7 +15,18 @@ import { formatFileSize } from "@/lib/formatFileSize";
 
 import type { PendingMessage } from "./usePendingMessages";
 
-export function MessageBubble({ message }: { message: MessageDto }) {
+const FOCUS_CLASS =
+  "rounded-lg outline-none focus:outline-2 focus:outline-offset-4 focus:outline-ring";
+const HIGHLIGHT_CLASS =
+  "rounded-lg ring-2 ring-ring/60 ring-offset-4 ring-offset-background";
+
+export function MessageBubble({
+  message,
+  highlighted = false,
+}: {
+  message: MessageDto;
+  highlighted?: boolean;
+}) {
   const { i18n } = useLingui();
   const time = new Intl.DateTimeFormat(i18n.locale, {
     timeStyle: "short",
@@ -23,7 +34,14 @@ export function MessageBubble({ message }: { message: MessageDto }) {
 
   if (message.author === "assistant") {
     return (
-      <article className="flex flex-col gap-1">
+      <article
+        data-message-id={message.id}
+        className={cn(
+          "flex flex-col gap-1",
+          FOCUS_CLASS,
+          highlighted && HIGHLIGHT_CLASS,
+        )}
+      >
         <span className="sr-only">
           <Trans>The assistant said:</Trans>
         </span>
@@ -42,6 +60,8 @@ export function MessageBubble({ message }: { message: MessageDto }) {
   return (
     <UserBubble
       text={message.text}
+      messageId={message.id}
+      highlighted={highlighted}
       attachments={<StoredAttachments files={message.files} align="end" />}
     >
       <time
@@ -101,17 +121,28 @@ export function PendingBubble({
 
 function UserBubble({
   text,
+  messageId,
+  highlighted = false,
   className,
   attachments,
   children,
 }: {
   text: string;
+  messageId?: string;
+  highlighted?: boolean;
   className?: string;
   attachments: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <article className="flex flex-col items-end gap-1">
+    <article
+      data-message-id={messageId}
+      className={cn(
+        "flex flex-col items-end gap-1",
+        FOCUS_CLASS,
+        highlighted && HIGHLIGHT_CLASS,
+      )}
+    >
       <span className="sr-only">
         <Trans>You said:</Trans>
       </span>

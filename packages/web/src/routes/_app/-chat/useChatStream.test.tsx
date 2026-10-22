@@ -10,7 +10,11 @@ import {
   vi,
 } from "vite-plus/test";
 
-import type { ChatEventDto, MessageDto } from "@/definitions/message.defn";
+import {
+  CHAT_STREAM_HEARTBEAT_MS,
+  type ChatEventDto,
+  type MessageDto,
+} from "@/definitions/message.defn";
 
 import type { ThreadData } from "./threadData";
 import {
@@ -160,6 +164,27 @@ describe("useChatStream", () => {
     expect(connections[1]?.input).toEqual({ after: "b" });
   });
 
+  it("reconnects at once after a long stream ends", async () => {
+    render();
+    await flush();
+    await flush(CHAT_STREAM_HEARTBEAT_MS);
+    connections[0]?.end();
+    await flush();
+
+    expect(connections).toHaveLength(2);
+  });
+
+  it("waits before reconnecting after a short stream ends", async () => {
+    render();
+    await flush();
+    connections[0]?.end();
+    await flush();
+    expect(connections).toHaveLength(1);
+
+    await flush(RECONNECT_DELAY_MS);
+    expect(connections).toHaveLength(2);
+  });
+
   it("reconnects after the stream fails", async () => {
     render();
     await flush();
@@ -196,6 +221,44 @@ describe("useChatStream", () => {
 
     expect(connections[0]?.signal.aborted).toBe(true);
     expect(connections).toHaveLength(2);
+  });
+
+  it("closes the stream while the page is hidden", async () => {
+    render();
+    await flush();
+    connections[0]?.push({ type: "message", message: message("b") });
+    await flush();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush(RECONNECT_DELAY_MS * 5);
+    expect(connections[0]?.signal.aborted).toBe(true);
+    expect(connections).toHaveLength(1);
+
+    window.dispatchEvent(new Event("online"));
+    await flush(RECONNECT_DELAY_MS);
+    expect(connections).toHaveLength(1);
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(connections).toHaveLength(2);
+    expect(connections[1]?.input).toEqual({ after: "b" });
+  });
+
+  it("does not connect while the page starts hidden", async () => {
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    render();
+    await flush(RECONNECT_DELAY_MS * 2);
+    expect(connections).toHaveLength(0);
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(connections).toHaveLength(1);
   });
 
   it("keeps the delay for later drops after waking a wait", async () => {

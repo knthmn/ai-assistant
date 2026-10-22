@@ -50,13 +50,22 @@ export function useChatStream(options: {
         wake();
       }
     }
+    function hidden() {
+      return document.visibilityState === "hidden";
+    }
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") reconnectNow();
+      if (hidden()) {
+        attempt.abort();
+      } else {
+        reconnectNow();
+      }
     }
 
     function waitBeforeReconnect() {
       return new Promise<void>((resolve) => {
-        const timer = setTimeout(done, RECONNECT_DELAY_MS);
+        const timer = hidden()
+          ? undefined
+          : setTimeout(done, RECONNECT_DELAY_MS);
         function done() {
           clearTimeout(timer);
           stop.signal.removeEventListener("abort", done);
@@ -71,6 +80,10 @@ export function useChatStream(options: {
     async function listen() {
       let after = initialAfter();
       while (!stop.signal.aborted) {
+        if (hidden()) {
+          await waitBeforeReconnect();
+          continue;
+        }
         attempt = new AbortController();
         const current = attempt;
         const forwardStop = () => {
@@ -94,7 +107,14 @@ export function useChatStream(options: {
             onEvent(event);
           }
         };
-        await consume().catch(() => undefined);
+        const openedAt = Date.now();
+        const ended = await consume().then(
+          () => true,
+          () => false,
+        );
+        if (ended && Date.now() - openedAt >= CHAT_STREAM_HEARTBEAT_MS) {
+          skipWait = true;
+        }
         clearTimeout(watchdog);
         stop.signal.removeEventListener("abort", forwardStop);
         if (stop.signal.aborted) return;

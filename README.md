@@ -181,6 +181,14 @@ A handler can also return `response: { status, headers, body }` to answer the se
 
 Handlers check signatures with the webhook's signing secret. The agent lets the server generate one, or records one that a provider's API returned; the agent can read these secrets. For providers that the user sets up in their website, the user enters the secret in Settings, which never shows it again. The agent's handler still gets this secret, so the agent can read it through a handler. Signing secrets are encrypted like agent secrets, but they are not redacted: a leaked signing secret only lets someone forge requests, which the agent already treats as untrusted.
 
+### Notifications
+
+The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. A tap on a notification opens the chat at that message.
+
+A device belongs to its sign-in: signing out, or 30 days without opening the app, turns its notifications off. On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later): open the app in Safari, use Share, then Add to Home Screen, open it from there and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `VITE_ORIGIN`; `localhost` works for development.
+
+The server makes its VAPID key pair at the first start and keeps it in `persist/config/push.json`. Back it up with the rest of `persist/`: with a new key pair, every device must turn notifications on again. Payloads are encrypted for the device, so the push service of the browser vendor does not see the message text.
+
 ### Authentication
 
 You sign in with a passkey. Every page and procedure except sign-in needs a session. To add a passkey, run this from `packages/web` on the server:

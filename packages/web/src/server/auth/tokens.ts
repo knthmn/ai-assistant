@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { type AnyRelations, lt } from "drizzle-orm";
+import { type AnyRelations, lt, lte } from "drizzle-orm";
 import type { NodeSQLiteDatabase } from "drizzle-orm/node-sqlite";
 
 import {
@@ -66,4 +66,13 @@ export function revokeAll(
       : 0;
     return { sessions, passkeys, setupTokens };
   });
+}
+
+export function deleteExpiredSessions(
+  database: Pick<AuthDatabase, "delete">,
+): void {
+  database
+    .delete(sessionTable)
+    .where(lte(sessionTable.expiresAt, new Date()))
+    .run();
 }

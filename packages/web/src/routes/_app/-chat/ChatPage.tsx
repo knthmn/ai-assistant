@@ -1,14 +1,17 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useMatch, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { orpc } from "@/lib/orpc";
+import { clearShownNotifications } from "@/lib/push";
 
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
 import { Thread } from "./Thread";
-import { threadMessages, visiblePending } from "./threadData";
+import { focusStep, threadMessages, visiblePending } from "./threadData";
 import { useAttachments } from "./useAttachments";
 import { useChatStream } from "./useChatStream";
 import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
@@ -24,6 +27,7 @@ const threadOptions = orpc.chat.list.infiniteOptions({
 });
 
 export function ChatPage() {
+  const { t } = useLingui();
   const thread = useInfiniteQuery(threadOptions);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pending, send, retry, discard } = usePendingMessages(
@@ -42,6 +46,48 @@ export function ChatPage() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const messages = threadMessages(thread.data);
+  const focusMessageId = useMatch({
+    from: "/_app/",
+    shouldThrow: false,
+    select: (match) => match.search.message,
+  });
+  const navigate = useNavigate();
+  const clearFocus = useCallback(() => {
+    void navigate({ to: "/", search: {}, replace: true });
+  }, [navigate]);
+  const step =
+    focusMessageId === undefined || !loaded
+      ? undefined
+      : focusStep({
+          target: focusMessageId,
+          messages,
+          hasOlder: hasNextPage,
+          loadingOlder: isFetchingNextPage,
+          olderFailed: thread.isFetchNextPageError,
+        });
+
+  useEffect(() => {
+    if (step === "giveUp") {
+      toast.error(t`Could not find the message from the notification.`);
+      clearFocus();
+    } else if (step === "loadOlder") {
+      void fetchNextPage();
+    }
+  }, [step, clearFocus, fetchNextPage, t]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    function clear() {
+      if (document.visibilityState === "visible") {
+        void clearShownNotifications().catch(() => undefined);
+      }
+    }
+    clear();
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, []);
 
   function focusComposer() {
     composerRef.current?.focus();
@@ -105,6 +151,8 @@ export function ChatPage() {
             focusComposer();
           }}
           onJumpToLatest={focusComposer}
+          focusMessageId={step === "show" ? focusMessageId : undefined}
+          onMessageFocused={clearFocus}
         />
       )}
       <Composer

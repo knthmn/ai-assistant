@@ -11,6 +11,7 @@ import { dayKey } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
 
 const NEAR_BOTTOM_PX = 80;
+const HIGHLIGHT_MS = 2500;
 
 function scrollToDistanceFromBottom(scroller: HTMLElement, distance: number) {
   scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - distance;
@@ -37,6 +38,8 @@ export function Thread({
   onRetry,
   onDiscard,
   onJumpToLatest,
+  focusMessageId,
+  onMessageFocused,
 }: {
   messages: MessageDto[];
   pending: PendingMessage[];
@@ -49,6 +52,8 @@ export function Thread({
   onRetry: (message: PendingMessage) => void;
   onDiscard: (message: PendingMessage) => void;
   onJumpToLatest: () => void;
+  focusMessageId?: string | undefined;
+  onMessageFocused?: () => void;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -57,6 +62,7 @@ export function Thread({
   const nearBottom = useRef(true);
   const previous = useRef<ScrollState | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string>();
   const [announcement, setAnnouncement] = useState({ key: 0, text: "" });
   function announce(text: string) {
     setAnnouncement((current) => ({ key: current.key + 1, text }));
@@ -121,6 +127,48 @@ export function Thread({
     };
   }, [oldest, newest, newestMessage, lastPending, working, replyFailed, t]);
 
+  function syncScrollState(scroller: HTMLElement) {
+    const distance =
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    nearBottom.current = distance < NEAR_BOTTOM_PX;
+    if (previous.current !== undefined) {
+      previous.current = { ...previous.current, distanceFromBottom: distance };
+    }
+  }
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller === null || focusMessageId === undefined) return;
+    const target = scroller.querySelector(
+      `[data-message-id="${CSS.escape(focusMessageId)}"]`,
+    );
+    if (!(target instanceof HTMLElement)) return;
+    target.scrollIntoView({ block: "center" });
+    target.tabIndex = -1;
+    target.addEventListener(
+      "blur",
+      () => {
+        target.removeAttribute("tabindex");
+      },
+      { once: true },
+    );
+    target.focus({ preventScroll: true });
+    syncScrollState(scroller);
+    setShowJump(!nearBottom.current);
+    setHighlightedId(focusMessageId);
+    onMessageFocused?.();
+  }, [focusMessageId, messages, onMessageFocused]);
+
+  useEffect(() => {
+    if (highlightedId === undefined) return;
+    const timer = setTimeout(() => {
+      setHighlightedId(undefined);
+    }, HIGHLIGHT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [highlightedId]);
+
   useEffect(() => {
     const top = topRef.current;
     if (top === null || !hasOlder || olderFailed) return;
@@ -136,10 +184,7 @@ export function Thread({
   function handleScroll() {
     const scroller = scrollRef.current;
     if (scroller === null || previous.current === undefined) return;
-    const distance =
-      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    nearBottom.current = distance < NEAR_BOTTOM_PX;
-    previous.current = { ...previous.current, distanceFromBottom: distance };
+    syncScrollState(scroller);
     if (nearBottom.current) setShowJump(false);
   }
 
@@ -210,7 +255,10 @@ export function Thread({
                     {dateFormat.format(message.createdAt)}
                   </p>
                 )}
-                <MessageBubble message={message} />
+                <MessageBubble
+                  message={message}
+                  highlighted={message.id === highlightedId}
+                />
               </Fragment>
             );
           })}

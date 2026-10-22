@@ -1,0 +1,70 @@
+import type { Logger } from "pino";
+import webpush, { WebPushError } from "web-push";
+
+import type { PushTransport } from "@/definitions/push.defn";
+import type { VapidKeys } from "@/server/push/vapid";
+
+const PUSH_TTL_SECONDS = 24 * 60 * 60;
+const PUSH_TIMEOUT_MS = 10_000;
+
+export type PushTarget = {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+};
+
+export type PushSendResult = "sent" | "gone" | "failed";
+
+export type PushSender = (
+  target: PushTarget,
+  payload: string,
+) => Promise<PushSendResult>;
+
+export type PushSenders = Record<PushTransport, PushSender>;
+
+export function createWebPushSender(options: {
+  keys: VapidKeys;
+  subject: string;
+  logger: Logger;
+}): PushSender {
+  return async (target, payload) => {
+    try {
+      await webpush.sendNotification(target, payload, {
+        vapidDetails: {
+          subject: options.subject,
+          publicKey: options.keys.publicKey,
+          privateKey: options.keys.privateKey,
+        },
+        TTL: PUSH_TTL_SECONDS,
+        urgency: "high",
+        timeout: PUSH_TIMEOUT_MS,
+      });
+      return "sent";
+    } catch (error) {
+      const host = endpointHost(target.endpoint);
+      if (
+        error instanceof WebPushError &&
+        (error.statusCode === 404 || error.statusCode === 410)
+      ) {
+        options.logger.info({ host }, "The push subscription is gone");
+        return "gone";
+      }
+      options.logger.warn(
+        {
+          host,
+          status: error instanceof WebPushError ? error.statusCode : undefined,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "Could not send a push notification",
+      );
+      return "failed";
+    }
+  };
+}
+
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "invalid";
+  }
+}

@@ -23,6 +23,8 @@ import { type Drizzle, getDatabase } from "@/server/database/database";
 import { schema } from "@/server/database/schema";
 import { OAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
+import { createChatPresence } from "@/server/push/chatPresence";
+import { loadVapidKeys } from "@/server/push/vapid";
 import { createSecretCipher } from "@/server/secrets/encryption";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
@@ -45,6 +47,7 @@ export function useTestDependencies(
     oauthHttp?: Cradle["oauthHttp"];
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
+    pushSenders?: Cradle["pushSenders"];
   } = {},
 ) {
   let dataDir: string | undefined;
@@ -102,6 +105,13 @@ export function useTestDependencies(
       ),
       sandbox: asValue(options.sandbox ?? stoppedSandbox),
       chatEvents: asValue(new EventPublisher()),
+      chatPresence: asValue(createChatPresence()),
+      vapidKeys: asValue(loadVapidKeys(paths)),
+      pushSenders: asValue(
+        options.pushSenders ?? {
+          webpush: () => Promise.resolve("sent"),
+        },
+      ),
       appOrigin: asValue("https://test.local"),
       oauthRuntime: asValue(oauthRuntime),
       oauthHttp: asValue(oauthHttp),

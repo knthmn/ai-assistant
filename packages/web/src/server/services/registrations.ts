@@ -6,6 +6,7 @@ import { AuthService } from "@/server/services/AuthService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { OAuthService } from "@/server/services/OAuthService";
+import { PushService } from "@/server/services/PushService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
@@ -18,6 +19,7 @@ import { WebSettingsService } from "@/server/services/WebSettingsService";
 
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
+  push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),
   skill: asClass(SkillService).singleton(),
   webhook: asClass(WebhookService).singleton(),

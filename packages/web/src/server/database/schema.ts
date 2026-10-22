@@ -9,6 +9,7 @@ import {
   oauthFlowTable,
   oauthIntegrationTable,
 } from "./oauth.schema";
+import { pushDeviceTable } from "./push.schema";
 import { secretTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
 import { webhookRequestTable, webhookTable } from "./webhook.schema";
@@ -21,6 +22,7 @@ export const schema = {
   oauthFlow: oauthFlowTable,
   oauthIntegration: oauthIntegrationTable,
   passkey: passkeyTable,
+  pushDevice: pushDeviceTable,
   secret: secretTable,
   session: sessionTable,
   setupToken: setupTokenTable,

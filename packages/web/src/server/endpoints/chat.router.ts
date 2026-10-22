@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import {
   CHAT_STREAM_HEARTBEAT_MS,
+  CHAT_STREAM_LIFETIME_MS,
   ChatEventDto,
   ChatStreamInput,
   MessageCreateInput,
@@ -15,6 +16,7 @@ import { authedProcedure } from "@/server/endpoints/procedure";
 import { unwrapOrThrowORPC } from "@/server/resultUtils";
 
 const STREAM_BATCH_SIZE = 100;
+const CHAT_PRESENCE_GRACE_MS = 10_000;
 const FILE_TOO_LARGE = {
   status: 413,
   data: z.object({ name: z.string() }),
@@ -60,7 +62,11 @@ export const chatRouter = {
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))
     .handler(async function* ({ context, input, signal }) {
-      const { chatEvents, message, assistant, auth } = context.cradle;
+      const { chatEvents, chatPresence, message, assistant, auth } =
+        context.cradle;
+      const leave = chatPresence.enter();
+      const openedAt = Date.now();
+      let expired = false;
       const local = new EventPublisher<{ signal: ChatSignal | "heartbeat" }>();
       const live = local.subscribe("signal", { signal });
       const unsubscribe = chatEvents.subscribe("chat", (event) => {
@@ -90,6 +96,10 @@ export const chatRouter = {
         for await (const event of live) {
           if (event === "heartbeat") {
             if (!auth.hasSession(context.session.token)) return;
+            if (Date.now() - openedAt >= CHAT_STREAM_LIFETIME_MS) {
+              expired = true;
+              return;
+            }
             yield status();
           } else if (event.type === "messageAdded") {
             yield* newMessages();
@@ -98,6 +108,11 @@ export const chatRouter = {
           }
         }
       } finally {
+        if (expired) {
+          setTimeout(leave, CHAT_PRESENCE_GRACE_MS).unref();
+        } else {
+          leave();
+        }
         clearInterval(heartbeat);
         unsubscribe();
         await live.return(undefined);

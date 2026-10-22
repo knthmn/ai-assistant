@@ -7,7 +7,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticatorTransport } from "@simplewebauthn/server";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 
 import type {
@@ -19,6 +19,7 @@ import type {
 import {
   createSession,
   createToken,
+  deleteExpiredSessions,
   hashToken,
   SESSION_LIFETIME_MS,
 } from "@/server/auth/tokens";
@@ -204,11 +205,13 @@ export class AuthService {
         })
         .where(eq(passkeyTable.id, passkey.id))
         .run();
-      tx.delete(sessionTable)
-        .where(lt(sessionTable.expiresAt, new Date()))
-        .run();
+      deleteExpiredSessions(tx);
       return ok(createSession(tx));
     });
+  }
+
+  public deleteExpiredSessions(): void {
+    deleteExpiredSessions(this.deps.database);
   }
 
   public hasSession(token: string): boolean {

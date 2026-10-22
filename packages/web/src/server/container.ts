@@ -13,6 +13,9 @@ import { ensureSearchIndexes } from "@/server/database/searchIndex";
 import { createOAuthHttp } from "@/server/oauth/oauthHttp";
 import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
+import { getSharedChatPresence } from "@/server/push/chatPresence";
+import { createWebPushSender } from "@/server/push/PushSender";
+import { loadVapidKeys, vapidSubject } from "@/server/push/vapid";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
 import {
@@ -68,6 +71,7 @@ export function createAppContainer(env: ServerEnv) {
   const redactor = createRedactor(secretRuntime);
   const secretCipher = createSecretCipher(encryptionKey);
   const oauthHttp = createOAuthHttp({ origin: env.ORIGIN });
+  const vapidKeys = loadVapidKeys(paths);
   const oauthRuntime = getSharedOAuthRuntime(paths.root, {
     database,
     secretCipher,
@@ -102,6 +106,15 @@ export function createAppContainer(env: ServerEnv) {
       fetch: createPublicHttp({ origin: env.ORIGIN }),
     }),
     chatEvents: asValue(new EventPublisher()),
+    chatPresence: asValue(getSharedChatPresence(paths.root)),
+    vapidKeys: asValue(vapidKeys),
+    pushSenders: asValue({
+      webpush: createWebPushSender({
+        keys: vapidKeys,
+        subject: vapidSubject(env.ORIGIN),
+        logger,
+      }),
+    }),
     appOrigin: asValue(env.ORIGIN),
     oauthHttp: asValue(oauthHttp),
     oauthRuntime: asValue(oauthRuntime),

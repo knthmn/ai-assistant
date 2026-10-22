@@ -43,3 +43,25 @@ export function visiblePending(
   const storedKeys = new Set(messages.map((message) => message.clientKey));
   return pending.filter((entry) => !storedKeys.has(entry.clientKey));
 }
+
+export const FOCUS_SEARCH_MAX_MESSAGES = 1000;
+
+export type FocusStep = "show" | "wait" | "loadOlder" | "giveUp";
+
+export function focusStep(input: {
+  target: string;
+  messages: readonly MessageDto[];
+  hasOlder: boolean;
+  loadingOlder: boolean;
+  olderFailed: boolean;
+}): FocusStep {
+  const { target, messages } = input;
+  if (messages.some((message) => message.id === target)) return "show";
+  const newest = messages.at(-1)?.id;
+  if (newest !== undefined && target > newest) return "wait";
+  if (!input.hasOlder || messages.length >= FOCUS_SEARCH_MAX_MESSAGES) {
+    return "giveUp";
+  }
+  if (input.loadingOlder || input.olderFailed) return "wait";
+  return "loadOlder";
+}

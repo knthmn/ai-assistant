@@ -40,6 +40,7 @@ export default createServerEntry({
           `script-src 'nonce-${nonce}' 'strict-dynamic'`,
           "style-src 'self' 'unsafe-inline'",
           "font-src 'self'",
+          "worker-src 'self'",
           "base-uri 'self'",
           "form-action 'self'",
           "frame-ancestors 'none'",

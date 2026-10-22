@@ -7,6 +7,7 @@ import * as z from "zod";
 import { getI18n } from "@/lib/lingui";
 
 import { MemorySection } from "./-settings/MemorySection";
+import { NotificationsSection } from "./-settings/NotificationsSection";
 import { OAuthSection } from "./-settings/OAuthSection";
 import { SecretsSection } from "./-settings/SecretsSection";
 import { SkillsSection } from "./-settings/SkillsSection";
@@ -56,6 +57,7 @@ function SettingsPage() {
           <Trans>Settings</Trans>
         </h1>
         <WebSettingsSection />
+        <NotificationsSection />
         <SecretsSection />
         <OAuthSection
           connectedIntegrationId={connectedIntegrationId}

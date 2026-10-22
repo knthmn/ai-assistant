@@ -32,7 +32,10 @@ export default defineConfig({
     ],
   },
   lint: {
-    ignorePatterns: ["packages/*/src/server/vendor/**"],
+    ignorePatterns: [
+      "packages/*/src/server/vendor/**",
+      "packages/web/public/sw.js",
+    ],
     plugins: ["typescript", "import", "unicorn", "react", "jsx-a11y"],
     jsPlugins: [
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },

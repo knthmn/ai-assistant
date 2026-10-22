@@ -51,6 +51,7 @@ export const MessagePageDto = z.object({
 export type MessagePageDto = z.infer<typeof MessagePageDto>;
 
 export const CHAT_STREAM_HEARTBEAT_MS = 15_000;
+export const CHAT_STREAM_LIFETIME_MS = CHAT_STREAM_HEARTBEAT_MS * 3;
 
 export const ChatStreamInput = z.object({
   after: z.uuid().toLowerCase().optional(),

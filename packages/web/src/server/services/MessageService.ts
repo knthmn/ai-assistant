@@ -87,8 +87,17 @@ export class MessageService {
       return row;
     });
     if (inserted !== undefined) {
+      const message = this.#toDto(inserted);
       this.deps.chatEvents.publish("chat", { type: "messageAdded" });
-      return this.#toDto(inserted);
+      if (message.author === "assistant") {
+        this.deps.push.notifyMessage(message).catch((error: unknown) => {
+          this.deps.logger.error(
+            { err: error, messageId: message.id },
+            "Could not send the push notifications",
+          );
+        });
+      }
+      return message;
     }
     if (sourceId === undefined) {
       throw new Error("Message insert returned no row");

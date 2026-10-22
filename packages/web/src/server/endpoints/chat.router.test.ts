@@ -17,7 +17,10 @@ import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
 } from "@/definitions/attachment.defn";
-import { CHAT_STREAM_HEARTBEAT_MS } from "@/definitions/message.defn";
+import {
+  CHAT_STREAM_HEARTBEAT_MS,
+  CHAT_STREAM_LIFETIME_MS,
+} from "@/definitions/message.defn";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { useTestDependencies } from "@/server/testUtils";
 
@@ -348,6 +351,46 @@ describe("chatRouter.stream", () => {
 
     await expect(pending).rejects.toThrow();
     await expect.poll(() => chatEvents.size).toBe(0);
+  });
+
+  it("ends the stream after its lifetime and keeps the chat open briefly", async () => {
+    vi.useFakeTimers();
+    try {
+      const { chatPresence } = getContainer().cradle;
+      const next = await open();
+      await next();
+      const heartbeats = CHAT_STREAM_LIFETIME_MS / CHAT_STREAM_HEARTBEAT_MS;
+      for (let index = 1; index < heartbeats; index++) {
+        await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+        await expect(next()).resolves.toMatchObject({ type: "status" });
+      }
+
+      await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+
+      await expect(next()).rejects.toThrow("stream ended");
+      expect(chatPresence.isOpen()).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(chatPresence.isOpen()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks the chat as open while a stream runs", async () => {
+    const { chatPresence } = getContainer().cradle;
+    const first = await open();
+    await first();
+    const second = await open();
+    await second();
+
+    expect(chatPresence.isOpen()).toBe(true);
+    await opened[0]?.return(undefined);
+    expect(chatPresence.isOpen()).toBe(true);
+    const pending = second();
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+
+    await expect.poll(() => chatPresence.isOpen()).toBe(false);
   });
 
   it("stops the heartbeat when the request ends", async () => {

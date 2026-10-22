@@ -4,6 +4,8 @@ import type { MessageDto } from "@/definitions/message.defn";
 
 import {
   dayKey,
+  FOCUS_SEARCH_MAX_MESSAGES,
+  focusStep,
   insertMessage,
   type ThreadData,
   threadMessages,
@@ -80,5 +82,56 @@ describe("visiblePending", () => {
     };
 
     expect(visiblePending([stored], [sent, waiting])).toEqual([waiting]);
+  });
+});
+
+describe("focusStep", () => {
+  const base = { hasOlder: true, loadingOlder: false, olderFailed: false };
+  const loaded = ["0002", "0003"].map(message);
+
+  it("shows a loaded message", () => {
+    expect(focusStep({ ...base, target: "0002", messages: loaded })).toBe(
+      "show",
+    );
+  });
+
+  it("waits for a message newer than the thread", () => {
+    expect(focusStep({ ...base, target: "0009", messages: loaded })).toBe(
+      "wait",
+    );
+  });
+
+  it("loads older messages until it finds the message", () => {
+    expect(focusStep({ ...base, target: "0001", messages: loaded })).toBe(
+      "loadOlder",
+    );
+    expect(
+      focusStep({
+        ...base,
+        target: "0001",
+        messages: loaded,
+        loadingOlder: true,
+      }),
+    ).toBe("wait");
+    expect(
+      focusStep({
+        ...base,
+        target: "0001",
+        messages: loaded,
+        olderFailed: true,
+      }),
+    ).toBe("wait");
+  });
+
+  it("gives up without older messages or after the search limit", () => {
+    expect(
+      focusStep({ ...base, target: "0001", messages: loaded, hasOlder: false }),
+    ).toBe("giveUp");
+    const many = Array.from({ length: FOCUS_SEARCH_MAX_MESSAGES }, (_, index) =>
+      message(String(index + 10).padStart(5, "0")),
+    );
+    expect(focusStep({ ...base, target: "00001", messages: many })).toBe(
+      "giveUp",
+    );
   });
 });

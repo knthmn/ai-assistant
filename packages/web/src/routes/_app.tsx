@@ -3,9 +3,12 @@ import {
   createFileRoute,
   Outlet,
   useMatch,
+  useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
 import { Activity, useEffect, useRef, useState } from "react";
+
+import { registerServiceWorker } from "@/lib/push";
 
 import { ChatPage } from "./_app/-chat/ChatPage";
 import { MobileBar } from "./_app/-frame/MobileBar";
@@ -24,10 +27,33 @@ function AppFrame() {
     select: (state) => state.resolvedLocation?.pathname,
   });
   const previousPathname = useRef(pathname);
+  const openingMessage = useRef(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    void registerServiceWorker().catch(() => undefined);
+    function handleMessage(event: MessageEvent<unknown>) {
+      const url = openMessageUrl(event.data);
+      if (url === undefined) return;
+      openingMessage.current =
+        new URL(url, window.location.origin).pathname !==
+        window.location.pathname;
+      void navigate({ href: url });
+    }
+    navigator.serviceWorker.addEventListener("message", handleMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleMessage);
+    };
+  }, [navigate]);
 
   useEffect(() => {
     if (previousPathname.current === pathname) return;
     previousPathname.current = pathname;
+    if (openingMessage.current) {
+      openingMessage.current = false;
+      return;
+    }
     visiblePageHeading()?.focus();
   }, [pathname]);
 
@@ -52,4 +78,11 @@ function AppFrame() {
       </div>
     </div>
   );
+}
+
+function openMessageUrl(data: unknown): string | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { type, url } = data as { type?: unknown; url?: unknown };
+  if (type !== "openMessage" || typeof url !== "string") return undefined;
+  return url.startsWith("/") && !url.startsWith("//") ? url : undefined;
 }
