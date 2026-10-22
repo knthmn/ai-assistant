@@ -20,6 +20,17 @@ import { AGENT_MODEL, createAgentModels } from "@/server/agent/models";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
+export function failedReplyNotice(failed: SubmissionId): InputSubmissionDraft {
+  return {
+    type: "input",
+    content:
+      "[notice] Your last reply failed. Answer the messages that are still open.",
+    requestId: `notice:${failed}`,
+    whenBusy: "followUp",
+    entry: { kind: "chat.notice", data: { failedSubmission: failed } },
+  };
+}
+
 export type AgentReply =
   | { status: "done" }
   | { status: "unanswered"; reason: string; detail: string | undefined };
@@ -93,16 +104,7 @@ export function createAgentHarness(options: {
   ) {
     const inbox = await harness.snapshot(InboxDoc, root.id, context);
     if (inbox === undefined || inbox.items.length === 0) return;
-    await root.submit(
-      {
-        type: "input",
-        content:
-          "[notice] Your last reply failed. Answer the messages that are still open.",
-        requestId: `notice:${failed}`,
-        entry: { kind: "chat.notice", data: { failedSubmission: failed } },
-      },
-      context,
-    );
+    await root.submit(failedReplyNotice(failed), context);
   }
 
   return {

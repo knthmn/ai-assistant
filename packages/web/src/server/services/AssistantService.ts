@@ -24,6 +24,7 @@ import {
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
+import { createSubagentExtension } from "@/server/agent/subagentExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import type { Cradle } from "@/server/cradle";
 
@@ -55,6 +56,11 @@ export class AssistantService {
       createAssistantExtension({
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
+        logger: this.deps.logger,
+      }),
+      createSubagentExtension({
+        hold: () => this.deps.sandbox.hold(),
+        redactor,
         logger: this.deps.logger,
       }),
       defineExtension({

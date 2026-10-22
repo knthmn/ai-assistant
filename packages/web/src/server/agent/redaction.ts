@@ -159,7 +159,7 @@ function isHighSurrogate(text: string, index: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
 
-function redactJson<T extends JsonValue | undefined>(
+export function redactJson<T extends JsonValue | undefined>(
   redactor: Pick<Redactor, "redact">,
   value: T,
 ): T {

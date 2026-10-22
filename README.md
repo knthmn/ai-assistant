@@ -97,6 +97,8 @@ Each model request runs `claude -p` with code adapted from [pi-claude-code](http
 - `claude` runs in an empty folder, `cache/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
 - A turn that Claude Code bills to usage credits instead of the plan fails with an error.
 
+The agent can hand long work to subagents with the `subagent` tool and keep answering in the chat. A subagent starts with only its task, uses the same model, the same VM and the same tools, but cannot write to the chat or start subagents. Its report goes to the main agent, which decides what to tell the user. The main agent can list subagents, send them new instructions, resume them, and cancel their current work, which stops their running commands. Subagents are stored in `persist/db/agent.sqlite` and continue after a restart. The app sets no limit on their number, and the chat does not show them.
+
 The time header of each message uses the time zone of the server process. Set `TZ` (for example `TZ=Australia/Melbourne`) where the server runs in UTC.
 
 ### Agent sandbox

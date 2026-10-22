@@ -9,6 +9,7 @@ import {
   createModels,
   fauxAssistantMessage,
   fauxProvider,
+  type FauxResponseFactory,
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
@@ -441,6 +442,55 @@ describe("AssistantService", () => {
       "chat.notice",
     );
     view.dispose();
+  });
+
+  it("relays a subagent report to the chat only through the main agent", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const route: FauxResponseFactory = async (transcript) => {
+      const messages = transcript.messages;
+      const isMain = JSON.stringify(messages).includes('"name":"add_message"');
+      const last = messages.findLast((message) => message.role !== "system");
+      const text =
+        typeof last?.content === "string"
+          ? last.content
+          : JSON.stringify(last?.content);
+      if (!isMain) {
+        await gate.promise;
+        return fauxAssistantMessage(fauxText("child result"));
+      }
+      if (last?.role === "toolResult") {
+        return text.includes("Started") ? addMessage("On it") : addMessage("?");
+      }
+      if (text.includes("Research")) {
+        return fauxAssistantMessage(
+          fauxToolCall("subagent", {
+            action: "start",
+            name: "research",
+            message: "Find it",
+          }),
+          { stopReason: "toolUse" },
+        );
+      }
+      if (text.includes('name="research" status="finished"')) {
+        return addMessage("The research is done");
+      }
+      return addMessage("Still here");
+    };
+    faux.setResponses(Array.from({ length: 20 }, () => route));
+
+    await sendUserMessage("Research something");
+    await sendUserMessage("Hello?");
+    expect(chat()).toEqual([
+      "user: Research something",
+      "assistant: On it",
+      "user: Hello?",
+      "assistant: Still here",
+    ]);
+
+    gate.resolve(undefined);
+
+    await expect.poll(() => chat()).toHaveLength(5);
+    expect(chat().at(-1)).toBe("assistant: The research is done");
   });
 
   it("answers both messages when the second arrives while the agent is busy", async () => {

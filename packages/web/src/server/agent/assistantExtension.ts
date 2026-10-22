@@ -30,6 +30,8 @@ const PROMPT = [
   "To send files to the user, put their paths on your machine in the files field of add_message.",
 ].join("\n");
 
+export const ASSISTANT_EXTENSION_NAME = "assistant";
+
 export type AssistantReply = {
   text: string;
   sourceId: string;
@@ -97,7 +99,7 @@ export function createAssistantExtension(deps: {
   });
 
   return defineExtension({
-    name: "assistant",
+    name: ASSISTANT_EXTENSION_NAME,
     sections: [section("identity", () => PROMPT, { tag: false })],
     tools: [addMessage],
     hooks: [
@@ -163,7 +165,7 @@ export function formatUserInput(message: MessageDto): string {
   return lines.join("\n");
 }
 
-function answerText(answer: AssistantMessage): string {
+export function answerText(answer: AssistantMessage): string {
   return answer.content
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("\n")
