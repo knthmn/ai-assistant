@@ -34,6 +34,7 @@ import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import type { AgentReply } from "@/server/agent/agentHarness";
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import type { ChatSignal } from "@/server/cradle";
+import { AssistantService } from "@/server/services/AssistantService";
 import { useTestDependencies } from "@/server/testUtils";
 
 const faux = fauxProvider();
@@ -517,6 +518,7 @@ describe("AssistantService status", () => {
         replies.push(reply);
         return reply.promise;
       },
+      enqueue: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });
@@ -589,5 +591,40 @@ describe("AssistantService status", () => {
       { type: "replyFailed", messageId: expect.any(String) as string },
       { type: "status", working: false },
     ]);
+  });
+});
+
+describe("AssistantService timers", () => {
+  const starts: unknown[] = [];
+  let failStart = false;
+  const { getContainer } = useTestDependencies({
+    agent: () => ({
+      start: () =>
+        failStart
+          ? Promise.reject(new Error("storage locked"))
+          : Promise.resolve(),
+      submit: () => Promise.resolve({ status: "done" }),
+      enqueue: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    }),
+    timerScheduler: {
+      start: (timers) => {
+        starts.push(timers);
+      },
+      poke: () => undefined,
+      close: () => Promise.resolve(),
+    },
+  });
+
+  it("starts the timers only after the agent started", async () => {
+    const cradle = getContainer().cradle;
+    failStart = true;
+    const failing = new AssistantService(cradle);
+    await failing.start();
+    expect(starts).toEqual([]);
+
+    failStart = false;
+    await failing.start();
+    expect(starts).toEqual([cradle.timer]);
   });
 });

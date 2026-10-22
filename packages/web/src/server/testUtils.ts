@@ -25,6 +25,7 @@ import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createSecretCipher } from "@/server/secrets/encryption";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
+import { TimerScheduler } from "@/server/timers/TimerScheduler";
 
 const TEST_SECRET_KEY = Buffer.alloc(32, 7);
 
@@ -41,11 +42,13 @@ export function useTestDependencies(
     agent?: (deps: Pick<Cradle, "logger" | "redactor">) => AgentHarness;
     webTransport?: Cradle["webTransport"];
     sandbox?: Cradle["sandbox"];
+    timerScheduler?: Cradle["timerScheduler"];
   } = {},
 ) {
   let dataDir: string | undefined;
   let database: Drizzle | undefined;
   let agent: AgentHarness | undefined;
+  let timerScheduler: Cradle["timerScheduler"] | undefined;
   let container: AwilixContainer<Cradle>;
   const agentSubmissions: InputSubmissionDraft[] = [];
 
@@ -63,6 +66,8 @@ export function useTestDependencies(
     agent =
       options.agent?.({ logger, redactor }) ??
       createRecordingAgent(agentSubmissions);
+    timerScheduler =
+      options.timerScheduler ?? new TimerScheduler({ logger, redactor });
     container = createContainer<Cradle>({
       injectionMode: InjectionMode.PROXY,
       strict: true,
@@ -88,11 +93,13 @@ export function useTestDependencies(
       secretCipher: asValue(createSecretCipher(TEST_SECRET_KEY)),
       secretRuntime: asValue(secretRuntime),
       redactor: asValue(redactor),
+      timerScheduler: asValue(timerScheduler),
     });
   });
 
   afterAll(async () => {
     try {
+      await timerScheduler?.close();
       await agent?.close();
       database?.$client.close();
     } finally {
@@ -146,6 +153,10 @@ function createRecordingAgent(
     submit: (draft) => {
       submissions.push(draft);
       return Promise.resolve({ status: "done" });
+    },
+    enqueue: (draft) => {
+      submissions.push(draft);
+      return Promise.resolve();
     },
     close: () => Promise.resolve(),
   };

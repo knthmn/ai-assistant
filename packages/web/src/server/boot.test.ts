@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { handleShutdownSignals, shutDown } from "@/server/boot";
 
 describe("shutDown", () => {
-  it("closes the sandbox after the agent, also when the agent fails to close", async () => {
+  it("stops the timers, then closes the agent and the sandbox, also when the agent fails to close", async () => {
     const order: string[] = [];
     const agent = {
       start: vi.fn(),
       submit: vi.fn(),
+      enqueue: vi.fn(),
       close: vi.fn(() => {
         order.push("agent");
         return Promise.reject(new Error("storage locked"));
@@ -22,9 +23,23 @@ describe("shutDown", () => {
       }),
     };
 
-    await shutDown({ agent, sandbox, logger: pino({ level: "silent" }) });
+    const timerScheduler = {
+      start: vi.fn(),
+      poke: vi.fn(),
+      close: vi.fn(() => {
+        order.push("timers");
+        return Promise.resolve();
+      }),
+    };
 
-    expect(order).toEqual(["agent", "sandbox"]);
+    await shutDown({
+      agent,
+      sandbox,
+      timerScheduler,
+      logger: pino({ level: "silent" }),
+    });
+
+    expect(order).toEqual(["timers", "agent", "sandbox"]);
   });
 
   it("exits after the shutdown and a grace time, or at once on a second signal", async () => {

@@ -8,6 +8,7 @@ import { MessageService } from "@/server/services/MessageService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
+import { TimerService } from "@/server/services/TimerService";
 import { UploadService } from "@/server/services/UploadService";
 import { WebService } from "@/server/services/WebService";
 import { WebSettingsService } from "@/server/services/WebSettingsService";
@@ -23,4 +24,5 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   web: asClass(WebService).singleton(),
   secret: asClass(SecretService).singleton(),
   browser: asClass(SandboxBrowserService).singleton(),
+  timer: asClass(TimerService).singleton(),
 };

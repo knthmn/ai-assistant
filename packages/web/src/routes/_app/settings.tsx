@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/lingui";
 import { MemorySection } from "./-settings/MemorySection";
 import { SecretsSection } from "./-settings/SecretsSection";
 import { SkillsSection } from "./-settings/SkillsSection";
+import { TimersSection } from "./-settings/TimersSection";
 import { WebSettingsSection } from "./-settings/WebSettingsSection";
 
 export const Route = createFileRoute("/_app/settings")({
@@ -36,6 +37,7 @@ function SettingsPage() {
         </h1>
         <WebSettingsSection />
         <SecretsSection />
+        <TimersSection />
         <MemorySection />
         <SkillsSection />
       </div>

@@ -25,6 +25,7 @@ import {
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
 import { createSubagentExtension } from "@/server/agent/subagentExtension";
+import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import type { Cradle } from "@/server/cradle";
 
@@ -36,6 +37,9 @@ export class AssistantService {
   public start(): Promise<void> {
     this.#started ??= this.#extensions()
       .then((extensions) => this.deps.agent.start(extensions))
+      .then(() => {
+        this.deps.timerScheduler.start(this.deps.timer);
+      })
       .catch((error: unknown) => {
         this.#started = undefined;
         this.deps.logger.error({ err: error }, "Could not start the agent");
@@ -89,6 +93,7 @@ export class AssistantService {
         message: this.deps.message,
       }),
       createSkillsExtension({ skill: this.deps.skill }),
+      createTimersExtension({ timer: this.deps.timer }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));
   }

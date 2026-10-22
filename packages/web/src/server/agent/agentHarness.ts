@@ -38,6 +38,7 @@ export type AgentReply =
 export type AgentHarness = {
   start(extensions: readonly Extension[]): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
+  enqueue(draft: InputSubmissionDraft): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -130,6 +131,33 @@ export function createAgentHarness(options: {
             ? undefined
             : JSON.stringify(settled.detail),
       };
+    },
+    async enqueue(draft) {
+      const current = await getOpened();
+      const submission = await current.root.submit(draft, context);
+      void submission
+        .wait(context)
+        .then(async (settled) => {
+          if (settled.status === "done") return;
+          options.logger.warn(
+            {
+              requestId: draft.requestId,
+              reason: settled.reason,
+              detail:
+                settled.detail === undefined
+                  ? undefined
+                  : options.redactor.redact(JSON.stringify(settled.detail)),
+            },
+            "The agent did not handle the input",
+          );
+          await placeQueuedInputs(current, submission.id);
+        })
+        .catch((error: unknown) => {
+          options.logger.error(
+            { err: redactErrorForLog(options.redactor, error) },
+            "Could not follow the input to the agent",
+          );
+        });
     },
     async close() {
       const current = opened;

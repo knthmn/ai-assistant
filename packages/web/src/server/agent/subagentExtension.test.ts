@@ -37,6 +37,7 @@ import {
   createSubagentExtension,
   SUBAGENT_REPORT_KIND,
 } from "@/server/agent/subagentExtension";
+import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -147,6 +148,19 @@ describe("subagent extension", () => {
       defineExtension({ name: "coding-tools", tools: [createBashTool()] }),
     );
     registry.install(
+      defineExtension({
+        name: TIMERS_EXTENSION_NAME,
+        tools: [
+          defineTool({
+            name: "set_timer",
+            description: "Set a timer.",
+            parameters: Type.Object({}),
+            execute: () => Promise.resolve({ output: [] }),
+          }),
+        ],
+      }),
+    );
+    registry.install(
       createSubagentExtension({
         hold: () => {
           holds.active++;
@@ -255,7 +269,7 @@ describe("subagent extension", () => {
     expect(holds).toEqual({ active: 0, total: 2 });
   });
 
-  it("gives the subagent only its task, the same model and no chat or subagent tools", async () => {
+  it("gives the subagent only its task, the same model and no chat, subagent or timer tools", async () => {
     scriptMain({
       go: { action: "start", name: "worker", message: "Count the files" },
     });

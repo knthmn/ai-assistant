@@ -17,9 +17,11 @@ import type { MessageService } from "@/server/services/MessageService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import type { SecretService } from "@/server/services/SecretService";
 import type { SkillService } from "@/server/services/SkillService";
+import type { TimerService } from "@/server/services/TimerService";
 import type { UploadService } from "@/server/services/UploadService";
 import type { WebService } from "@/server/services/WebService";
 import type { WebSettingsService } from "@/server/services/WebSettingsService";
+import type { TimerScheduler } from "@/server/timers/TimerScheduler";
 import type { WebTransport } from "@/server/web/transport";
 
 export type ChatSignal =
@@ -48,4 +50,6 @@ export type Cradle = {
   redactor: Redactor;
   secret: SecretService;
   browser: SandboxBrowserService;
+  timer: TimerService;
+  timerScheduler: Pick<TimerScheduler, "start" | "poke" | "close">;
 };

@@ -21,6 +21,7 @@ import {
 import { getSharedSecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
 import { APP_SKILL_FILES, installAppSkills } from "@/server/skills/appSkills";
+import { getSharedTimerScheduler } from "@/server/timers/TimerScheduler";
 import { createPublicHttp } from "@/server/web/publicHttp";
 import { searchWeb } from "@/server/web/search";
 
@@ -94,6 +95,9 @@ export function createAppContainer(env: ServerEnv) {
     secretCipher: asValue(createSecretCipher(encryptionKey)),
     secretRuntime: asValue(secretRuntime),
     redactor: asValue(redactor),
+    timerScheduler: asValue(
+      getSharedTimerScheduler(paths.appDatabaseFile, { logger, redactor }),
+    ),
   });
 
   try {

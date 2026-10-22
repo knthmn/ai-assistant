@@ -23,13 +23,18 @@ import {
   answerText,
 } from "@/server/agent/assistantExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
+import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 
 const SUBAGENT_EXTENSION_NAME = "subagents";
 export const SUBAGENT_REPORT_KIND = "subagent.report";
 const SUBAGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const INSTRUCTION_MAX_LENGTH = 20_000;
 const FAILURE_DETAIL_MAX_LENGTH = 1000;
-const EXCLUDED_EXTENSIONS = [ASSISTANT_EXTENSION_NAME, SUBAGENT_EXTENSION_NAME];
+const EXCLUDED_EXTENSIONS = [
+  ASSISTANT_EXTENSION_NAME,
+  SUBAGENT_EXTENSION_NAME,
+  TIMERS_EXTENSION_NAME,
+];
 const REPORT_TAG = "subagent_report";
 
 const PROMPT = [
