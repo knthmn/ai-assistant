@@ -181,6 +181,65 @@ Passkeys belong to the domain in `VITE_ORIGIN`. Always open the app through that
 
 A sign-in lasts 30 days and is renewed while you use the app. `vp run passkey:revoke` signs out every browser and cancels every setup link that was not used yet. After losing a device, run `vp run passkey:revoke --passkeys` instead: the lost device still holds a passkey otherwise. Then add new passkeys on your other devices with `passkey:add`. Shell access to the server is the recovery path.
 
+### Docker
+
+The `Dockerfile` at the repository root builds the app image for amd64 and arm64. The build needs BuildKit (Docker Buildx). Build it on a host with the target architecture, again for each update:
+
+```sh
+docker build --build-arg VITE_ORIGIN=https://assistant.example.com -t ai-assistant .
+```
+
+`VITE_ORIGIN` is built into the image, so each domain needs its own build.
+
+The image runs the production server on port 3000 as the `node` user (UID 1000), with `DATA_DIR=/data`. It also holds the workspace and its dependencies, so the scripts of `packages/web` run with `pnpm run` in the container.
+
+The image does not contain Claude Code. Build your own image from it that installs Claude Code, and set `CLAUDE_PATH` if `claude` is not on `PATH`:
+
+```dockerfile
+FROM ai-assistant
+USER root
+RUN npm install -g @anthropic-ai/claude-code@<version> && npm cache clean --force
+ENV DISABLE_AUTOUPDATER=1
+USER node
+```
+
+The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first deployment, with the data in `/srv/ai-assistant` owned by UID 1000:
+
+1. Push the schema. Run this again after each update. If drizzle-kit warns about data loss, check the schema change before you confirm.
+
+   ```sh
+   docker run --rm -it -v /srv/ai-assistant:/data ai-assistant pnpm run db:push
+   ```
+
+2. Build the guest image into `/data` with the `sandbox-builder` target. This is the only step that needs the Docker socket. Run it again only to update the guest; a new guest image applies after a reset.
+
+   ```sh
+   docker build --build-arg VITE_ORIGIN=https://assistant.example.com \
+     --target sandbox-builder -t ai-assistant-sandbox-builder .
+   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+     --group-add "$(stat -c %g /var/run/docker.sock)" \
+     -v /srv/ai-assistant:/data ai-assistant-sandbox-builder
+   ```
+
+3. Start the server. It needs no privileged mode and no capabilities. The stop timeout gives it time to save the VM disk.
+
+   ```sh
+   docker run -d --name ai-assistant --restart unless-stopped \
+     --device /dev/kvm --cap-drop ALL --security-opt no-new-privileges \
+     --stop-timeout 90 -p 127.0.0.1:3000:3000 \
+     -e SECRETS_ENCRYPTION_KEY=... -e TZ=Australia/Melbourne \
+     -v /srv/ai-assistant:/data ai-assistant
+   ```
+
+4. Log the agent in and add a passkey (see [Agent](#agent) and [Authentication](#authentication)):
+
+   ```sh
+   docker exec -it ai-assistant pnpm run auth:login
+   docker exec -it ai-assistant pnpm run passkey:add
+   ```
+
+A reverse proxy in front of the app must serve HTTPS on `VITE_ORIGIN`, pass WebSocket upgrades on `/api/browser/viewer/websockify`, and not buffer server-sent events (see [Chat page](#chat-page)).
+
 ## Development
 
 ### API

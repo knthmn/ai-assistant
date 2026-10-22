@@ -9,6 +9,7 @@ import {
   type Provider,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 
 import { CLAUDE_CODE_PROVIDER, claudeOAuth } from "@/server/agent/claudeSignIn";
 import {
@@ -72,6 +73,7 @@ export function createAgentModels(
   credentials: CredentialStore,
   claude: ClaudeCodeRuntime,
 ) {
+  registerBunOAuthFlows();
   const models = createModels({
     credentials,
     authContext: storedCredentialsOnly,
