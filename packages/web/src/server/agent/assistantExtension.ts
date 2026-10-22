@@ -19,6 +19,7 @@ import { FILES_PER_MESSAGE_MAX } from "@/definitions/attachment.defn";
 import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 import type { EnvFileError } from "@/server/agent/envFiles";
+import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { formatSize } from "@/server/uploads/formatSize";
 
 const PROMPT = [
@@ -167,14 +168,4 @@ function answerText(answer: AssistantMessage): string {
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("\n")
     .trim();
-}
-
-function formatLocalTime(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  const offset = -date.getTimezoneOffset();
-  const sign = offset >= 0 ? "+" : "-";
-  const offsetHours = pad(Math.floor(Math.abs(offset) / 60));
-  const offsetMinutes = pad(Math.abs(offset) % 60);
-
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())} ${sign}${offsetHours}:${offsetMinutes}`;
 }

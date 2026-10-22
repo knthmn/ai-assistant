@@ -9,7 +9,8 @@ import { createRedactor } from "@/server/agent/redaction";
 import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
-import { ensureDataDirectories, getPaths } from "@/server/paths";
+import { ensureSearchIndexes } from "@/server/database/searchIndex";
+import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
 import {
@@ -30,6 +31,15 @@ export function prepareDataDirectory(env: Pick<ServerEnv, "DATA_DIR">) {
   return { paths, config };
 }
 
+export function openAppDatabase(
+  deps: Pick<Cradle, "logger">,
+  paths: Pick<Paths, "appDatabaseFile">,
+) {
+  const database = getSharedDatabase(deps, paths.appDatabaseFile);
+  ensureSearchIndexes(database.$client);
+  return database;
+}
+
 export function createAppContainer(env: ServerEnv) {
   const container = createContainer<Cradle>({
     injectionMode: InjectionMode.PROXY,
@@ -48,6 +58,7 @@ export function createAppContainer(env: ServerEnv) {
       "SECRETS_ENCRYPTION_KEY must be a base64-encoded 32-byte key",
     );
   }
+  const database = openAppDatabase({ logger }, paths);
   const secretRuntime = getSharedSecretRuntime(paths.root);
   const redactor = createRedactor(secretRuntime);
   const sandbox = getSharedSandbox(
@@ -63,7 +74,7 @@ export function createAppContainer(env: ServerEnv) {
     logger: asValue(logger),
     paths: asValue(paths),
     config: asValue(config),
-    database: asValue(getSharedDatabase({ logger }, paths.appDatabaseFile)),
+    database: asValue(database),
     agent: asValue(
       getSharedAgentHarness(
         { logger, claudeCommand: env.CLAUDE_PATH ?? "claude" },

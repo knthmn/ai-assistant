@@ -1,18 +1,10 @@
-import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
-import {
-  type ReactElement,
-  type ReactNode,
-  type RefObject,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -34,6 +26,8 @@ import {
   secretValueProblems,
 } from "@/definitions/secret.defn";
 import { client } from "@/lib/orpc";
+
+import { ConfirmDialog } from "./ConfirmDialog";
 
 const queryKey = ["secrets"] as const;
 
@@ -739,71 +733,5 @@ function PendingChange({
         </Button>
       </div>
     </section>
-  );
-}
-
-function ConfirmDialog({
-  trigger,
-  triggerLabel,
-  open,
-  onOpenChange,
-  finalFocus,
-  title,
-  confirmLabel,
-  onConfirm,
-  children,
-}: {
-  trigger?: ReactElement;
-  triggerLabel?: string;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-  finalFocus?: RefObject<HTMLElement | null>;
-  title: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <AlertDialog.Root
-      {...(open === undefined ? {} : { open })}
-      {...(onOpenChange === undefined
-        ? {}
-        : {
-            onOpenChange: (next: boolean) => {
-              onOpenChange(next);
-            },
-          })}
-    >
-      {trigger === undefined ? null : (
-        <AlertDialog.Trigger render={trigger}>
-          {triggerLabel}
-        </AlertDialog.Trigger>
-      )}
-      <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 min-h-dvh bg-black/40" />
-        <AlertDialog.Popup
-          {...(finalFocus === undefined ? {} : { finalFocus })}
-          className="fixed top-1/2 left-1/2 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border bg-background p-6 text-foreground shadow-lg outline-none"
-        >
-          <AlertDialog.Title className="text-lg font-semibold">
-            {title}
-          </AlertDialog.Title>
-          <AlertDialog.Description className="text-sm text-muted-foreground">
-            {children}
-          </AlertDialog.Description>
-          <div className="flex flex-wrap justify-end gap-3">
-            <AlertDialog.Close render={<Button variant="outline" />}>
-              <Trans>Cancel</Trans>
-            </AlertDialog.Close>
-            <AlertDialog.Close
-              render={<Button variant="destructive" />}
-              onClick={onConfirm}
-            >
-              {confirmLabel}
-            </AlertDialog.Close>
-          </div>
-        </AlertDialog.Popup>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
   );
 }

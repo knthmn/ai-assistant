@@ -1,4 +1,4 @@
-import { asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import { asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { v7 } from "uuid";
 
 import type { AttachmentDto } from "@/definitions/attachment.defn";
@@ -10,7 +10,9 @@ import type {
 } from "@/definitions/message.defn";
 import type { Cradle } from "@/server/cradle";
 import { attachmentTable } from "@/server/database/attachment.schema";
+import { inOrder, searchIds } from "@/server/database/ftsQuery";
 import { messageTable } from "@/server/database/message.schema";
+import { messageSearchIndex } from "@/server/database/searchIndex";
 import type { StagedFile } from "@/server/services/UploadService";
 
 const CLIENT_SOURCE_PREFIX = "client:";
@@ -152,6 +154,42 @@ export class MessageService {
         .orderBy(asc(messageTable.id))
         .limit(limit)
         .all(),
+    );
+  }
+
+  public search(query: {
+    text: string;
+    after?: Date | undefined;
+    before?: Date | undefined;
+    limit: number;
+  }): MessageDto[] {
+    const { database } = this.deps;
+    const ids = searchIds(database, messageSearchIndex, {
+      filter: sql.join(
+        [
+          sql`1`,
+          ...(query.after === undefined
+            ? []
+            : [sql`message.created_at >= ${query.after.getTime()}`]),
+          ...(query.before === undefined
+            ? []
+            : [sql`message.created_at < ${query.before.getTime()}`]),
+        ],
+        sql` AND `,
+      ),
+      query: query.text,
+      limit: query.limit,
+    });
+    if (ids.length === 0) return [];
+    return inOrder(
+      ids,
+      this.#withFiles(
+        database
+          .select(messageColumns)
+          .from(messageTable)
+          .where(inArray(messageTable.id, ids))
+          .all(),
+      ),
     );
   }
 

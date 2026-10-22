@@ -238,4 +238,90 @@ describe("MessageService", () => {
     expect(service().findBySourceId("tool:9")).toEqual(message);
     expect(service().findBySourceId("tool:10")).toBeUndefined();
   });
+
+  describe("search", () => {
+    function setCreatedAt(id: string, date: Date) {
+      getContainer().cradle.database.run(
+        sql`UPDATE message SET created_at = ${date.getTime()} WHERE id = ${id}`,
+      );
+    }
+
+    it("finds user and assistant messages by any word", () => {
+      const question = service().append({
+        author: "user",
+        text: "When is the dentist?",
+      });
+      const answer = service().append({
+        author: "assistant",
+        text: "Your appointment is on Tuesday",
+      });
+      service().append({ author: "user", text: "Thanks" });
+
+      expect(
+        service()
+          .search({ text: "dentist appointment", limit: 10 })
+          .map((message) => message.id)
+          .sort(),
+      ).toEqual([question.id, answer.id].sort());
+      expect(
+        service()
+          .search({ text: "is", limit: 10 })
+          .map((message) => message.id)
+          .sort(),
+      ).toEqual([question.id, answer.id].sort());
+    });
+
+    it("filters by date", () => {
+      const old = service().append({ author: "user", text: "old dentist" });
+      const recent = service().append({
+        author: "user",
+        text: "recent dentist",
+      });
+      setCreatedAt(old.id, new Date(2026, 0, 1, 12));
+      setCreatedAt(recent.id, new Date(2026, 5, 1, 12));
+
+      expect(
+        service()
+          .search({ text: "dentist", after: new Date(2026, 2, 1), limit: 10 })
+          .map((message) => message.id),
+      ).toEqual([recent.id]);
+      expect(
+        service()
+          .search({ text: "dentist", before: new Date(2026, 2, 1), limit: 10 })
+          .map((message) => message.id),
+      ).toEqual([old.id]);
+    });
+
+    it("applies the dates to short words", () => {
+      const old = service().append({ author: "user", text: "ok then" });
+      const recent = service().append({ author: "user", text: "ok sure" });
+      setCreatedAt(old.id, new Date(2026, 0, 1, 12));
+      setCreatedAt(recent.id, new Date(2026, 5, 1, 12));
+
+      expect(
+        service()
+          .search({ text: "ok", after: new Date(2026, 2, 1), limit: 10 })
+          .map((message) => message.id),
+      ).toEqual([recent.id]);
+    });
+
+    it("puts the newer of two equal matches first", () => {
+      const older = service().append({ author: "user", text: "dentist" });
+      const newer = service().append({ author: "user", text: "dentist" });
+
+      expect(
+        service()
+          .search({ text: "dentist", limit: 10 })
+          .map((message) => message.id),
+      ).toEqual([newer.id, older.id]);
+    });
+
+    it("limits the results", () => {
+      for (let index = 0; index < 4; index++) {
+        service().append({ author: "user", text: `note ${String(index)}` });
+      }
+
+      expect(service().search({ text: "note", limit: 2 })).toHaveLength(2);
+    });
+  });
 });

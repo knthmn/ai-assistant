@@ -1,11 +1,27 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { pino } from "pino";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  inject,
+  it,
+} from "vite-plus/test";
 
 import { configSchema } from "@/server/config";
-import { prepareDataDirectory } from "@/server/container";
+import { openAppDatabase, prepareDataDirectory } from "@/server/container";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 
 describe("prepareDataDirectory", () => {
@@ -37,5 +53,46 @@ describe("prepareDataDirectory", () => {
     expect(() => prepareDataDirectory({ DATA_DIR: dataDir })).toThrow(
       paths.configFile,
     );
+  });
+});
+
+describe("openAppDatabase", () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-container-"));
+  });
+
+  afterEach(async () => {
+    for (const [file, client] of globalThis.sharedDatabaseClients ?? []) {
+      if (file.startsWith(dataDir)) {
+        client.close();
+        globalThis.sharedDatabaseClients?.delete(file);
+      }
+    }
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it("creates the search indexes in a pushed database", async () => {
+    const paths = getPaths(dataDir);
+    ensureDataDirectories(paths);
+    await copyFile(inject("templateDatabaseFile"), paths.appDatabaseFile);
+    const pushed = new DatabaseSync(paths.appDatabaseFile);
+    pushed.exec("DROP TABLE memory_fts; DROP TABLE message_fts;");
+    pushed.close();
+
+    const database = openAppDatabase(
+      { logger: pino({ level: "silent" }) },
+      paths,
+    );
+
+    expect(
+      database.$client
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE name IN ('memory_fts', 'message_fts') ORDER BY name",
+        )
+        .all()
+        .map((row) => row["name"]),
+    ).toEqual(["memory_fts", "message_fts"]);
   });
 });

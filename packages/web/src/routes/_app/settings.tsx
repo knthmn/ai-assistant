@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { getI18n } from "@/lib/lingui";
 
+import { MemorySection } from "./-settings/MemorySection";
 import { SecretsSection } from "./-settings/SecretsSection";
 import { WebSettingsSection } from "./-settings/WebSettingsSection";
 
@@ -23,6 +24,7 @@ function SettingsPage() {
         </h1>
         <WebSettingsSection />
         <SecretsSection />
+        <MemorySection />
       </div>
     </div>
   );

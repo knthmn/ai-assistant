@@ -37,7 +37,7 @@ describe("getDatabase", () => {
   it("lists every pushed table in the schema object", () => {
     const pushedTables = getContainer()
       .cradle.database.all<{ name: string }>(
-        sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%'`,
+        sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%' AND name NOT GLOB '*_fts*'`,
       )
       .map((row) => row.name)
       .sort();

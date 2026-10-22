@@ -12,6 +12,7 @@ import type { SecretCipher } from "@/server/secrets/encryption";
 import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
+import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import type { SecretService } from "@/server/services/SecretService";
@@ -33,6 +34,7 @@ export type Cradle = {
   sandbox: Pick<Sandbox, "hold" | "keepAwake" | "close" | "running" | "onStop">;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   message: MessageService;
+  memory: MemoryService;
   upload: UploadService;
   assistant: AssistantService;
   auth: AuthService;

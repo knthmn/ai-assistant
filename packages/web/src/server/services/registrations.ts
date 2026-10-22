@@ -3,6 +3,7 @@ import { asClass, type NameAndRegistrationPair } from "awilix";
 import type { Cradle } from "@/server/cradle";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
+import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
@@ -12,6 +13,7 @@ import { WebSettingsService } from "@/server/services/WebSettingsService";
 
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
+  memory: asClass(MemoryService).singleton(),
   upload: asClass(UploadService).singleton(),
   assistant: asClass(AssistantService).singleton(),
   auth: asClass(AuthService).singleton(),

@@ -17,6 +17,7 @@ import {
 import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createMachineExtension } from "@/server/agent/machineExtension";
+import { createMemoryExtension } from "@/server/agent/memoryExtension";
 import { redactErrorForLog, redactExtension } from "@/server/agent/redaction";
 import {
   createSecretBashTool,
@@ -75,6 +76,10 @@ export class AssistantService {
       createSecretsExtension({
         secret: this.deps.secret,
         redactor,
+      }),
+      createMemoryExtension({
+        memory: this.deps.memory,
+        message: this.deps.message,
       }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));

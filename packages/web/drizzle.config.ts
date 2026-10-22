@@ -18,6 +18,7 @@ export default defineConfig({
     "./src/server/database/*.schema.ts",
   ],
   dialect: "sqlite",
+  tablesFilter: ["!*_fts", "!*_fts_*"],
   dbCredentials: {
     url: paths.appDatabaseFile,
   },
