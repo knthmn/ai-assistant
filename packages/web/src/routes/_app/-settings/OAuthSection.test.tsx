@@ -1,0 +1,523 @@
+import { ORPCError } from "@orpc/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { Activity, type ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { ComponentTestingProvider } from "@/components/testUtils";
+import type {
+  OAuthAccountDto,
+  OAuthConfiguration,
+  OAuthIntegrationDto,
+} from "@/definitions/oauth.defn";
+
+import { OAuthSection } from "./OAuthSection";
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  approve: vi.fn(),
+  reject: vi.fn(),
+  setClient: vi.fn(),
+  clearClientSecret: vi.fn(),
+  disableReveal: vi.fn(),
+  startConnect: vi.fn(),
+  renameAccount: vi.fn(),
+  disconnectAccount: vi.fn(),
+  removeIntegration: vi.fn(),
+}));
+
+vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks } }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
+}));
+
+const configuration: OAuthConfiguration = {
+  discoveryUrl: null,
+  authorizationEndpoint: "https://identity.example/authorize",
+  tokenEndpoint: "https://identity.example/token",
+  revocationEndpoint: "https://identity.example/revoke",
+  clientAuth: "client_secret_basic",
+  pkce: true,
+  authorizationParams: { audience: "mail" },
+  codeParams: {},
+  refreshParams: {},
+  requestFormat: "form",
+  headers: { Accept: "application/json" },
+  scopeSeparator: "space",
+  protocolScopes: ["offline_access"],
+  scopeResponseSeparator: "space",
+  scopeNormalization: {
+    removePrefix: null,
+    aliases: {},
+    caseSensitive: true,
+  },
+  tokenResponse: {
+    accessTokenPath: ["access_token"],
+    refreshTokenPath: ["refresh_token"],
+    expiresInPath: ["expires_in"],
+    scopesPath: ["scope"],
+    tokenTypePath: ["token_type"],
+    idTokenPath: ["id_token"],
+    success: null,
+  },
+  reconnectErrors: [],
+  lifetime: { mode: "expires_in" },
+  identity: { type: "none" },
+  apiHosts: ["*.example.com"],
+  allowReveal: false,
+};
+
+const integration: OAuthIntegrationDto = {
+  id: "integration-1",
+  key: "example-mail",
+  description: "Example Mail",
+  scopes: ["mail.read", "mail.send"],
+  activeConfiguration: configuration,
+  pendingConfiguration: { ...configuration, allowReveal: true },
+  clientId: "saved-client-id",
+  clientSecretSet: true,
+  revision: 4,
+  accounts: [],
+};
+
+const account: OAuthAccountDto = {
+  id: "account-1",
+  revision: 2,
+  ref: "oauth:example-mail/1",
+  name: "Ada",
+  needsName: false,
+  identityVerified: true,
+  grantedScopes: ["mail.read"],
+  missingScopes: ["mail.send"],
+  status: "connected",
+  lastError: "grant_rejected",
+  lastErrorAt: null,
+  expiresAt: null,
+};
+
+const ready: OAuthIntegrationDto = {
+  ...integration,
+  pendingConfiguration: null,
+  accounts: [account],
+};
+
+function listOnce(...lists: OAuthIntegrationDto[][]) {
+  for (const integrations of lists) {
+    mocks.list.mockResolvedValueOnce({
+      redirectUri: "https://assistant.example/oauth/callback",
+      integrations,
+    });
+  }
+}
+
+function defined(code: string) {
+  return new ORPCError(code, { defined: true, data: { message: "private" } });
+}
+
+let queryClient: QueryClient;
+
+function wrapper({ children }: { children: ReactNode }) {
+  return (
+    <ComponentTestingProvider>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </ComponentTestingProvider>
+  );
+}
+
+describe("OAuthSection", () => {
+  beforeEach(() => {
+    for (const mock of Object.values(mocks)) mock.mockReset();
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    mocks.list.mockResolvedValue({
+      redirectUri: "https://assistant.example/oauth/callback",
+      integrations: [integration],
+    });
+    mocks.approve.mockResolvedValue({
+      ...integration,
+      activeConfiguration: integration.pendingConfiguration,
+      pendingConfiguration: null,
+      revision: 5,
+    });
+    mocks.setClient.mockResolvedValue({ ...integration, revision: 5 });
+    mocks.clearClientSecret.mockResolvedValue({
+      ...integration,
+      clientSecretSet: false,
+      revision: 5,
+    });
+  });
+
+  it("shows the concrete configuration, pending diff, and security warnings", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    const item = within(
+      await screen.findByRole("article", { name: "Example Mail" }),
+    );
+    expect(item.getByText("example-mail")).toBeVisible();
+    expect(item.getByText("mail.read, mail.send")).toBeVisible();
+    expect(
+      item.getByText("https://assistant.example/oauth/callback"),
+    ).toBeVisible();
+    expect(
+      item.getByText(/assistant asks you to approve this OAuth configuration/),
+    ).toBeVisible();
+    expect(item.getByText(/Reveal access lets commands/)).toBeVisible();
+    fireEvent.click(item.getByText("Approved configuration"));
+    expect(item.getByText("https://identity.example/authorize")).toBeVisible();
+    expect(item.getAllByText(/wildcard includes subdomains/)).toHaveLength(2);
+  });
+
+  it("approves the exact displayed revision", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Approve configuration" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.approve).toHaveBeenCalledWith({
+        id: "integration-1",
+        revision: 4,
+      });
+    });
+  });
+
+  it("submits a replacement client secret without retaining it", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    const clientId = await screen.findByLabelText("Client ID");
+    const secret = screen.getByLabelText("Client secret");
+    fireEvent.change(clientId, { target: { value: "new-client-id" } });
+    fireEvent.change(secret, { target: { value: "sensitive-client-secret" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.setClient).toHaveBeenCalledWith({
+        id: "integration-1",
+        revision: 4,
+        clientId: "new-client-id",
+        clientSecret: "sensitive-client-secret",
+      });
+    });
+    expect(secret).toHaveValue("");
+    expect(JSON.stringify(queryClient.getQueryCache().getAll())).not.toContain(
+      "sensitive-client-secret",
+    );
+  });
+
+  it("omits a blank saved secret and clears edits on cancel", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    const secret = await screen.findByLabelText("Client secret");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+    await waitFor(() => {
+      expect(mocks.setClient).toHaveBeenCalledWith({
+        id: "integration-1",
+        revision: 4,
+        clientId: "saved-client-id",
+      });
+    });
+
+    fireEvent.change(secret, { target: { value: "discard-me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(secret).toHaveValue("");
+  });
+
+  it("shows a field error for a client secret that is too long", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    const secret = await screen.findByLabelText("Client secret");
+    fireEvent.change(secret, { target: { value: "x".repeat(16_385) } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+
+    expect(secret).toHaveAttribute("aria-invalid", "true");
+    expect(secret).toHaveAccessibleDescription(
+      /client secret of at most 16,384 characters/,
+    );
+    expect(secret).toHaveFocus();
+    expect(mocks.setClient).not.toHaveBeenCalled();
+  });
+
+  it("clears the client secret when React Activity hides Settings", async () => {
+    const view = render(
+      <Activity mode="visible">
+        <OAuthSection />
+      </Activity>,
+      { wrapper },
+    );
+    const secret = await screen.findByLabelText("Client secret");
+    fireEvent.change(secret, { target: { value: "never-retain-this" } });
+
+    view.rerender(
+      <Activity mode="hidden">
+        <OAuthSection />
+      </Activity>,
+    );
+
+    expect(secret).toHaveValue("");
+  });
+
+  it("keeps the removal outcome after the integration disappears", async () => {
+    listOnce([ready], []);
+    mocks.removeIntegration.mockResolvedValue({ revocationFailed: true });
+    render(<OAuthSection />, { wrapper });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove OAuth integration" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove OAuth integration" }),
+    );
+
+    const status = await screen.findByText(/some provider revocations failed/);
+    await waitFor(() => {
+      expect(screen.queryByRole("article")).toBeNull();
+    });
+    expect(status).toBeVisible();
+    expect(status.parentElement).toHaveFocus();
+  });
+
+  it("keeps the disconnect outcome after the account disappears", async () => {
+    listOnce([ready], [{ ...ready, accounts: [] }]);
+    mocks.disconnectAccount.mockResolvedValue({ revocationFailed: true });
+    render(<OAuthSection />, { wrapper });
+
+    const ada = await screen.findByRole("article", { name: "Ada" });
+    fireEvent.click(
+      within(ada).getByRole("button", { name: "Disconnect account" }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Disconnect account",
+      }),
+    );
+
+    const status = await screen.findByText(/provider revocation failed/);
+    await waitFor(() => {
+      expect(screen.queryByRole("article", { name: "Ada" })).toBeNull();
+    });
+    expect(status).toHaveFocus();
+    expect(mocks.disconnectAccount).toHaveBeenCalledWith({
+      id: "account-1",
+      revision: 2,
+    });
+  });
+
+  it("moves focus to the outcome after approval", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Approve configuration" }),
+    );
+
+    expect(await screen.findByText("Configuration approved.")).toHaveFocus();
+  });
+
+  it("validates an empty client ID and keeps the typed secret", async () => {
+    render(<OAuthSection />, { wrapper });
+
+    const clientId = await screen.findByLabelText("Client ID");
+    const secret = screen.getByLabelText("Client secret");
+    fireEvent.change(clientId, { target: { value: "  " } });
+    fireEvent.change(secret, { target: { value: "keep-me" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+
+    expect(clientId).toHaveAttribute("aria-invalid", "true");
+    expect(clientId).toHaveAccessibleDescription("Enter the client ID.");
+    expect(clientId).toHaveFocus();
+    expect(secret).toHaveValue("keep-me");
+    expect(mocks.setClient).not.toHaveBeenCalled();
+  });
+
+  it("reports a concurrent client change without clearing the secret", async () => {
+    mocks.setClient.mockRejectedValue(defined("OAUTH_CHANGED"));
+    render(<OAuthSection />, { wrapper });
+
+    const secret = await screen.findByLabelText("Client secret");
+    fireEvent.change(secret, { target: { value: "keep-me" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+
+    expect(
+      await screen.findByText(/changed while you were editing it/),
+    ).toHaveFocus();
+    expect(secret).toHaveValue("keep-me");
+  });
+
+  it("asks for confirmation before changing the client ID of linked accounts", async () => {
+    listOnce([ready]);
+    render(<OAuthSection />, { wrapper });
+
+    fireEvent.change(await screen.findByLabelText("Client ID"), {
+      target: { value: "other-client" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save client settings" }),
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Change the client ID?",
+    });
+    expect(dialog.textContent).toMatch(/linked account is disconnected/);
+    expect(mocks.setClient).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Change client ID" }),
+    );
+    await waitFor(() => {
+      expect(mocks.setClient).toHaveBeenCalledWith({
+        id: "integration-1",
+        revision: 4,
+        clientId: "other-client",
+      });
+    });
+  });
+
+  it("warns when approval disconnects accounts or sends the secret to a new host", async () => {
+    listOnce([
+      {
+        ...ready,
+        pendingConfiguration: {
+          ...configuration,
+          tokenEndpoint: "https://tokens.example.net/token",
+        },
+      },
+    ]);
+    render(<OAuthSection />, { wrapper });
+
+    const proposal = await screen.findByRole("region", {
+      name: "The assistant asks you to approve this OAuth configuration",
+    });
+    expect(proposal.textContent).toMatch(
+      /disconnects the linked account\. It must reconnect/,
+    );
+    expect(proposal.textContent).toMatch(
+      /sends the saved client secret to tokens\.example\.net/,
+    );
+  });
+
+  it("does not warn about reconnecting for host-only changes", async () => {
+    listOnce([
+      {
+        ...ready,
+        pendingConfiguration: {
+          ...configuration,
+          apiHosts: ["api.example.com"],
+        },
+      },
+    ]);
+    render(<OAuthSection />, { wrapper });
+
+    const proposal = await screen.findByRole("region", {
+      name: "The assistant asks you to approve this OAuth configuration",
+    });
+    expect(proposal.textContent).not.toMatch(/must reconnect/);
+    expect(proposal.textContent).not.toMatch(/client secret/);
+  });
+
+  it("warns that reconnect cannot verify the identity and shows a localized last error", async () => {
+    listOnce([
+      {
+        ...ready,
+        accounts: ready.accounts.map((account) => ({
+          ...account,
+          identityVerified: false,
+        })),
+      },
+    ]);
+    render(<OAuthSection />, { wrapper });
+
+    const ada = await screen.findByRole("article", { name: "Ada" });
+    expect(
+      within(ada).getByRole("button", { name: "Reconnect account" }),
+    ).toHaveAccessibleDescription(/cannot check that Reconnect account/);
+    expect(ada.textContent).toMatch(/rejected the saved authorization/);
+    expect(ada.querySelector("h5")).toHaveTextContent("Ada");
+  });
+
+  it("validates an empty account name", async () => {
+    listOnce([ready]);
+    render(<OAuthSection />, { wrapper });
+
+    const ada = await screen.findByRole("article", { name: "Ada" });
+    fireEvent.click(
+      within(ada).getByRole("button", { name: "Rename account" }),
+    );
+    const name = within(ada).getByLabelText("Account name");
+    expect(name).toHaveFocus();
+    fireEvent.change(name, { target: { value: " " } });
+    fireEvent.click(
+      within(ada).getByRole("button", { name: "Save account name" }),
+    );
+
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("Enter an account name.");
+    expect(mocks.renameAccount).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed copy with its own message", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+    });
+    render(<OAuthSection />, { wrapper });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Copy redirect URI" }),
+    );
+
+    expect(await screen.findByText(/copy it manually/)).toBeVisible();
+  });
+
+  it("keeps the disabled Connect button focusable and describes the reason", async () => {
+    listOnce([{ ...integration, activeConfiguration: null }]);
+    render(<OAuthSection />, { wrapper });
+
+    const connect = await screen.findByRole("button", {
+      name: "Connect account",
+    });
+    expect(connect).toHaveAttribute("aria-disabled", "true");
+    expect(connect).not.toHaveAttribute("disabled");
+    expect(connect).toHaveAccessibleDescription(
+      "Approve the configuration before connecting an account.",
+    );
+  });
+
+  it("announces and focuses a newly connected account", async () => {
+    const onConnectedShown = vi.fn();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    listOnce([ready]);
+    render(
+      <OAuthSection
+        connectedIntegrationId="integration-1"
+        onConnectedShown={onConnectedShown}
+      />,
+      { wrapper },
+    );
+
+    expect(await screen.findByText("Account connected.")).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(onConnectedShown).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+});

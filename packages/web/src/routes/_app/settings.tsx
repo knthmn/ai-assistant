@@ -1,11 +1,13 @@
 import { msg } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useId } from "react";
+import * as z from "zod";
 
 import { getI18n } from "@/lib/lingui";
 
 import { MemorySection } from "./-settings/MemorySection";
+import { OAuthSection } from "./-settings/OAuthSection";
 import { SecretsSection } from "./-settings/SecretsSection";
 import { SkillsSection } from "./-settings/SkillsSection";
 import { TimersSection } from "./-settings/TimersSection";
@@ -15,11 +17,28 @@ export const Route = createFileRoute("/_app/settings")({
   head: () => ({
     meta: [{ title: getI18n()._(msg`Settings · AI Assistant`) }],
   }),
+  validateSearch: z.object({ oauth: z.enum(["connected"]).optional() }),
   component: SettingsPage,
 });
 
 function SettingsPage() {
   const headingId = useId();
+  const { oauth } = Route.useSearch();
+  const hash = useLocation({ select: (location) => location.hash });
+  const navigate = Route.useNavigate();
+  const connectedIntegrationId =
+    oauth === "connected" && hash.startsWith("oauth-")
+      ? hash.slice("oauth-".length)
+      : undefined;
+  function onConnectedShown() {
+    void navigate({
+      search: {},
+      hash,
+      replace: true,
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
+  }
   return (
     <section
       aria-labelledby={headingId}
@@ -37,6 +56,10 @@ function SettingsPage() {
         </h1>
         <WebSettingsSection />
         <SecretsSection />
+        <OAuthSection
+          connectedIntegrationId={connectedIntegrationId}
+          onConnectedShown={onConnectedShown}
+        />
         <TimersSection />
         <MemorySection />
         <SkillsSection />

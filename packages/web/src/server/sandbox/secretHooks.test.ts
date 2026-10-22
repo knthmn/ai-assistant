@@ -1,9 +1,11 @@
 // @vitest-environment node
 import {
   createHttpHooks,
+  type CreateHttpHooksResult,
   HttpRequestBlockedError,
 } from "@earendil-works/gondolin";
-import { describe, expect, it } from "vite-plus/test";
+import { ok } from "neverthrow";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { type ActiveSecret, SecretRuntime } from "../secrets/SecretRuntime.ts";
 import { createSecretHttpHooks } from "./secretHooks.ts";
@@ -238,6 +240,183 @@ describe("createSecretHttpHooks", () => {
       }),
     );
     expect(revealed).toBeInstanceOf(Request);
+  });
+
+  it("refreshes OAuth placeholders only after validating the destination", async () => {
+    const runtime = new SecretRuntime();
+    const oauth = {
+      key: "oauth:mail/1",
+      mode: "inject" as const,
+      hosts: ["*.example.com"],
+      placeholder: `AIA_SECRET_${"5".repeat(32)}`,
+      value: "old-access-token",
+      oauth: { accountId: "account-1", allowReveal: true },
+    };
+    runtime.publish([oauth], "oauth");
+    const resolver = vi.fn(() => {
+      runtime.publish([{ ...oauth, value: "fresh-access-token" }], "oauth");
+      return Promise.resolve(ok(undefined));
+    });
+    runtime.setOAuthResolver(resolver);
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks, HttpRequestBlockedError },
+      runtime,
+    );
+
+    await expect(
+      Promise.resolve(
+        hooks.onRequest?.(
+          new Request("https://example.com/", {
+            headers: { authorization: oauth.placeholder },
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    await expect(
+      Promise.resolve(
+        hooks.onRequest?.(
+          new Request("http://api.example.com/", {
+            headers: { authorization: oauth.placeholder },
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    expect(resolver).not.toHaveBeenCalled();
+
+    const request = await hooks.onRequest?.(
+      new Request("https://nested.api.example.com/", {
+        headers: { authorization: oauth.placeholder },
+      }),
+    );
+    expect(request).toBeInstanceOf(Request);
+    expect((request as Request).headers.get("authorization")).toBe(
+      "fresh-access-token",
+    );
+    expect(resolver).toHaveBeenCalledWith("oauth:mail/1", false);
+  });
+
+  it("rechecks OAuth destination policy after refresh", async () => {
+    const runtime = new SecretRuntime();
+    const oauth = {
+      key: "oauth:mail/1",
+      mode: "inject" as const,
+      hosts: ["api.example.com"],
+      placeholder: `AIA_SECRET_${"5".repeat(32)}`,
+      value: "access-token",
+      oauth: { accountId: "account-1", allowReveal: true },
+    };
+    runtime.publish([oauth], "oauth");
+    runtime.setOAuthResolver(() => {
+      runtime.publish([{ ...oauth, hosts: ["other.example.com"] }], "oauth");
+      return Promise.resolve(ok(undefined));
+    });
+    const permissive = (): CreateHttpHooksResult => ({
+      httpHooks: { onRequest: (request) => request },
+      env: {},
+      allowedHosts: [],
+      secretManager: {
+        updateSecret: () => {},
+      } as unknown as CreateHttpHooksResult["secretManager"],
+    });
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks: permissive, HttpRequestBlockedError },
+      runtime,
+    );
+
+    await expect(
+      Promise.resolve(
+        hooks.onRequest?.(
+          new Request("https://api.example.com/", {
+            headers: { authorization: oauth.placeholder },
+          }),
+        ),
+      ),
+    ).rejects.toThrow("the OAuth account is not approved for this host");
+  });
+
+  it("keeps reveal-capable OAuth values restricted to their hosts and HTTPS", async () => {
+    const runtime = new SecretRuntime();
+    const oauth = {
+      key: "oauth:mail/1",
+      mode: "inject" as const,
+      hosts: ["api.example.com"],
+      placeholder: `AIA_SECRET_${"5".repeat(32)}`,
+      value: "access-token",
+      oauth: { accountId: "account-1", allowReveal: true },
+    };
+    runtime.publish([oauth], "oauth");
+    runtime.setOAuthResolver(() => Promise.resolve(ok(undefined)));
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks, HttpRequestBlockedError },
+      runtime,
+    );
+    async function blocked(url: string, value: string) {
+      await expect(
+        Promise.resolve(
+          hooks.onRequest?.(
+            new Request(url, { headers: { "x-access-token": value } }),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    }
+
+    const injected = await hooks.onRequest?.(
+      new Request("https://api.example.com/", {
+        headers: { "x-access-token": oauth.placeholder },
+      }),
+    );
+    expect((injected as Request).headers.get("x-access-token")).toBe(
+      "access-token",
+    );
+    await blocked("https://evil.example/", "access-token");
+    await blocked("http://evil.example/", "access-token");
+    await blocked("http://api.example.com/", "access-token");
+
+    runtime.publish([{ ...oauth, value: "rotated-access-token" }], "oauth");
+    await blocked("https://evil.example/", "access-token");
+    await blocked("https://api.example.com/", "access-token");
+    await blocked("https://evil.example/", "rotated-access-token");
+    await blocked("https://evil.example/", oauth.placeholder);
+  });
+
+  it("keeps deleted placeholders and values blocked across source rebuilds", async () => {
+    const runtime = new SecretRuntime();
+    const oauth = {
+      key: "oauth:mail/1",
+      mode: "inject" as const,
+      hosts: ["api.example.com"],
+      placeholder: `AIA_SECRET_${"5".repeat(32)}`,
+      value: "access-token",
+      oauth: { accountId: "account-1", allowReveal: false },
+    };
+    runtime.publish(secrets());
+    runtime.publish([oauth], "oauth");
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks, HttpRequestBlockedError },
+      runtime,
+    );
+    runtime.publish([], "oauth");
+    runtime.publish(secrets({ notion: { value: "rotated-notion" } }));
+
+    for (const authorization of [oauth.placeholder, "access-token"]) {
+      await expect(
+        Promise.resolve(
+          hooks.onRequest?.(
+            new Request("https://api.example.com/", {
+              headers: { authorization },
+            }),
+          ),
+        ),
+      ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    }
+    const ordinary = await hooks.onRequest?.(
+      new Request("https://api.notion.com/", {
+        headers: { authorization: NOTION },
+      }),
+    );
+    expect((ordinary as Request).headers.get("authorization")).toBe(
+      "rotated-notion",
+    );
   });
 
   it("keeps the default block of internal addresses", async () => {

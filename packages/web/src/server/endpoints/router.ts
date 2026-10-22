@@ -2,6 +2,7 @@ import { authRouter } from "@/server/endpoints/auth.router";
 import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { memoryRouter } from "@/server/endpoints/memory.router";
+import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
 import { skillRouter } from "@/server/endpoints/skill.router";
 import { timerRouter } from "@/server/endpoints/timer.router";
@@ -11,6 +12,7 @@ export const appRouter = {
   auth: authRouter,
   chat: chatRouter,
   memory: memoryRouter,
+  oauth: oauthRouter,
   secret: secretRouter,
   skill: skillRouter,
   timer: timerRouter,

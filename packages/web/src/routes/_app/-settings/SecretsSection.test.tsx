@@ -123,6 +123,45 @@ describe("SecretsSection", () => {
     expect(document.body.innerHTML).not.toContain("the-token");
   });
 
+  it("warns for active and proposed wildcard hosts", () => {
+    render(
+      <SecretItem
+        secret={{
+          ...injectSecret,
+          hosts: ["*.example.com"],
+          pending: { mode: "inject", hosts: ["*.tenant.github.io"] },
+        }}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByText("*.example.com")).toBeVisible();
+    expect(screen.getByText("*.tenant.github.io")).toBeVisible();
+    expect(screen.getAllByRole("note")).toHaveLength(2);
+    expect(
+      screen.getAllByText(/Unrelated users may control some subdomains/),
+    ).toHaveLength(2);
+    expect(screen.getAllByText(/not the domain itself/)).toHaveLength(2);
+  });
+
+  it("warns before approving a wildcard when the active hosts are exact", () => {
+    render(
+      <SecretItem
+        secret={{
+          ...injectSecret,
+          pending: { mode: "inject", hosts: ["*.example.com"] },
+        }}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByText("api.notion.com")).toBeVisible();
+    expect(screen.getByText("*.example.com")).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Unrelated users may control some subdomains",
+    );
+  });
+
   it("warns before saving a reveal value", () => {
     render(
       <SecretItem secret={{ ...injectSecret, mode: "reveal", hosts: [] }} />,

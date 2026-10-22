@@ -21,6 +21,7 @@ import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
 import { schema } from "@/server/database/schema";
+import { OAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createSecretCipher } from "@/server/secrets/encryption";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
@@ -41,6 +42,7 @@ export function useTestDependencies(
   options: {
     agent?: (deps: Pick<Cradle, "logger" | "redactor">) => AgentHarness;
     webTransport?: Cradle["webTransport"];
+    oauthHttp?: Cradle["oauthHttp"];
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
   } = {},
@@ -63,6 +65,16 @@ export function useTestDependencies(
     database = getDatabase({ logger }, paths.appDatabaseFile);
     const secretRuntime = new SecretRuntime();
     const redactor = createRedactor(secretRuntime);
+    const secretCipher = createSecretCipher(TEST_SECRET_KEY);
+    const oauthHttp: Cradle["oauthHttp"] =
+      options.oauthHttp ??
+      (() => Promise.reject(new Error("Unexpected OAuth request in a test")));
+    const oauthRuntime = new OAuthRuntime({
+      database,
+      secretCipher,
+      secretRuntime,
+      oauthHttp,
+    });
     agent =
       options.agent?.({ logger, redactor }) ??
       createRecordingAgent(agentSubmissions);
@@ -90,7 +102,10 @@ export function useTestDependencies(
       ),
       sandbox: asValue(options.sandbox ?? stoppedSandbox),
       chatEvents: asValue(new EventPublisher()),
-      secretCipher: asValue(createSecretCipher(TEST_SECRET_KEY)),
+      appOrigin: asValue("https://test.local"),
+      oauthRuntime: asValue(oauthRuntime),
+      oauthHttp: asValue(oauthHttp),
+      secretCipher: asValue(secretCipher),
       secretRuntime: asValue(secretRuntime),
       redactor: asValue(redactor),
       timerScheduler: asValue(timerScheduler),
@@ -131,6 +146,7 @@ export function useTestDependencies(
     }
 
     getContainer().cradle.secret.publish();
+    getContainer().cradle.oauthRuntime.publish();
 
     const { uploads } = getContainer().resolve("paths");
     rmSync(uploads, { recursive: true, force: true });

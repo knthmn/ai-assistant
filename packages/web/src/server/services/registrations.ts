@@ -5,6 +5,7 @@ import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
+import { OAuthService } from "@/server/services/OAuthService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
@@ -23,6 +24,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   webSettings: asClass(WebSettingsService).singleton(),
   web: asClass(WebService).singleton(),
   secret: asClass(SecretService).singleton(),
+  oauth: asClass(OAuthService).singleton(),
   browser: asClass(SandboxBrowserService).singleton(),
   timer: asClass(TimerService).singleton(),
 };

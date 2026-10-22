@@ -6,15 +6,17 @@ import type {
   HttpHooks,
 } from "@earendil-works/gondolin";
 
+import { matchesSecretHost } from "../secrets/hosts.ts";
 import {
   type ActiveSecret,
   SECRET_PLACEHOLDER_PATTERN,
+  secretErrorText,
   type SecretRuntime,
 } from "../secrets/SecretRuntime.ts";
 
 export type SecretHookSource = Pick<
   SecretRuntime,
-  "list" | "revision" | "onChange"
+  "ensureOAuth" | "list" | "revision" | "onChange"
 >;
 
 type SecretHookSdk = {
@@ -29,11 +31,16 @@ export function createSecretHttpHooks(
   secrets: SecretHookSource,
 ): HttpHooks {
   const history = new Map<string, string[]>();
-  let built: { revision: number; hooks: HttpHooks } | undefined;
+  const revealedValues = new Set<string>();
+  let built: HookState | undefined;
 
   function remember() {
     for (const secret of secrets.list()) {
-      if (secret.mode !== "inject" || secret.value === undefined) continue;
+      if (secret.value === undefined) continue;
+      if (secret.mode === "reveal") {
+        revealedValues.add(secret.value);
+        continue;
+      }
       const used = history.get(secret.placeholder) ?? [];
       if (used.at(-1) !== secret.value) {
         history.set(secret.placeholder, [
@@ -46,28 +53,28 @@ export function createSecretHttpHooks(
   remember();
   secrets.onChange(remember);
 
-  function current(): HttpHooks {
+  function current(): HookState {
     const revision = secrets.revision;
     if (built?.revision !== revision) {
-      built = { revision, hooks: build(secrets.list()) };
+      built = build(revision, secrets.list());
     }
-    return built.hooks;
+    return built;
   }
 
-  function build(list: readonly ActiveSecret[]): HttpHooks {
-    const revealValues = new Set(
+  function build(revision: number, list: readonly ActiveSecret[]): HookState {
+    const byPlaceholder = new Map(
+      list.map((secret) => [secret.placeholder, secret]),
+    );
+    const injectValues = new Set(
       list.flatMap((secret) =>
-        secret.mode === "reveal" && secret.value !== undefined
+        secret.mode === "inject" &&
+        secret.value !== undefined &&
+        !revealedValues.has(secret.value)
           ? [secret.value]
           : [],
       ),
     );
-    const known = new Set(list.map((secret) => secret.placeholder));
-    const injectValues = list.flatMap((secret) =>
-      secret.mode === "inject" && secret.value !== undefined
-        ? [secret.value]
-        : [],
-    );
+    const placeholders = new Set([...history.keys(), ...byPlaceholder.keys()]);
     const steps: {
       key: string;
       first: string;
@@ -75,20 +82,18 @@ export function createSecretHttpHooks(
       hosts: string[];
     }[] = [];
 
-    for (const secret of list) {
-      const active =
-        secret.mode === "inject" && secret.value !== undefined
-          ? secret.value
-          : undefined;
-      const revoked = (history.get(secret.placeholder) ?? []).filter(
-        (value) => !revealValues.has(value) && !injectValues.includes(value),
+    for (const placeholder of placeholders) {
+      const secret = byPlaceholder.get(placeholder);
+      const active = secret?.mode === "inject" ? secret.value : undefined;
+      const revoked = (history.get(placeholder) ?? []).filter(
+        (value) => !revealedValues.has(value) && !injectValues.has(value),
       );
       const [first, ...updates] = [...revoked, active ?? disabledValue()];
       steps.push({
-        key: secret.placeholder,
+        key: placeholder,
         first,
         updates,
-        hosts: active === undefined ? [] : [...secret.hosts],
+        hosts: active === undefined ? [] : [...(secret?.hosts ?? [])],
       });
     }
 
@@ -105,25 +110,47 @@ export function createSecretHttpHooks(
           },
         ]),
       ),
-      onRequest: (request) => {
-        checkRequest(request, known, injectValues, sdk);
-      },
     });
     for (const step of steps) {
       for (const value of step.updates) {
         secretManager.updateSecret(step.key, { value });
       }
     }
-    return httpHooks;
+    return {
+      revision,
+      hooks: httpHooks,
+      byPlaceholder,
+      known: new Set(placeholders),
+      injectValues: [...injectValues],
+    };
   }
 
   return {
     isRequestAllowed: (request) =>
-      current().isRequestAllowed?.(request) ?? true,
-    isIpAllowed: (info) => current().isIpAllowed?.(info) ?? true,
-    onRequest: (request) => current().onRequest?.(request),
+      current().hooks.isRequestAllowed?.(request) ?? true,
+    isIpAllowed: (info) => current().hooks.isIpAllowed?.(info) ?? true,
+    onRequest: async (request) => {
+      const refs = checkRequest(request, current(), sdk);
+      for (const ref of refs) {
+        const result = await secrets.ensureOAuth(ref);
+        if (result.isErr()) {
+          throw new sdk.HttpRequestBlockedError(secretErrorText(result.error));
+        }
+      }
+      const state = current();
+      checkRequest(request, state, sdk);
+      return state.hooks.onRequest?.(request);
+    },
   };
 }
+
+type HookState = {
+  readonly revision: number;
+  readonly hooks: HttpHooks;
+  readonly byPlaceholder: ReadonlyMap<string, ActiveSecret>;
+  readonly known: ReadonlySet<string>;
+  readonly injectValues: readonly string[];
+};
 
 function disabledValue(): string {
   return `disabled-${randomBytes(24).toString("hex")}`;
@@ -131,32 +158,59 @@ function disabledValue(): string {
 
 function checkRequest(
   request: Request,
-  known: ReadonlySet<string>,
-  injectValues: readonly string[],
+  state: HookState,
   sdk: SecretHookSdk,
-): void {
+): string[] {
   const texts = requestTexts(request);
-  const placeholders = texts.flatMap((text) =>
-    [...text.matchAll(SECRET_PLACEHOLDER_PATTERN)].map((match) => match[0]),
-  );
+  const placeholders = findPlaceholders(texts);
   for (const placeholder of placeholders) {
-    if (!known.has(placeholder)) {
+    if (!state.known.has(placeholder)) {
       throw new sdk.HttpRequestBlockedError(
         "the request contains an unknown secret placeholder",
       );
     }
   }
-  const secure = SECURE_PROTOCOLS.has(new URL(request.url).protocol);
-  if (secure) return;
+  const url = new URL(request.url);
   if (
-    placeholders.length > 0 ||
-    texts.some((text) => injectValues.some((value) => text.includes(value)))
+    !SECURE_PROTOCOLS.has(url.protocol) &&
+    (placeholders.length > 0 ||
+      texts.some((text) =>
+        state.injectValues.some((value) => text.includes(value)),
+      ))
   ) {
     throw new sdk.HttpRequestBlockedError("secrets are only sent over HTTPS");
   }
+  const oauthRefs = new Set<string>();
+  for (const placeholder of findPlaceholders(injectableRequestTexts(request))) {
+    const secret = state.byPlaceholder.get(placeholder);
+    if (secret?.oauth === undefined) continue;
+    if (!secret.hosts.some((host) => matchesSecretHost(url.hostname, host))) {
+      throw new sdk.HttpRequestBlockedError(
+        "the OAuth account is not approved for this host",
+      );
+    }
+    oauthRefs.add(secret.key);
+  }
+  return [...oauthRefs];
+}
+
+function findPlaceholders(texts: readonly string[]): string[] {
+  return texts.flatMap((text) =>
+    [...text.matchAll(SECRET_PLACEHOLDER_PATTERN)].map((match) => match[0]),
+  );
 }
 
 function requestTexts(request: Request): string[] {
+  const url = new URL(request.url);
+  return [
+    ...injectableRequestTexts(request),
+    url.pathname,
+    url.username,
+    url.password,
+  ];
+}
+
+function injectableRequestTexts(request: Request): string[] {
   const texts: string[] = [];
   request.headers.forEach((value, name) => {
     texts.push(value);
@@ -171,6 +225,5 @@ function requestTexts(request: Request): string[] {
   for (const [name, value] of url.searchParams) {
     texts.push(name, value);
   }
-  texts.push(url.pathname, url.username, url.password);
   return texts;
 }

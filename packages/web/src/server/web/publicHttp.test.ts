@@ -3,7 +3,8 @@ import type { LookupFunction } from "node:net";
 import { Agent, Response } from "undici";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createPinnedLookup, createPublicHttp } from "@/server/web/publicHttp";
+import { createPinnedLookup } from "@/server/net/publicDestination";
+import { createPublicHttp } from "@/server/web/publicHttp";
 
 function setup(
   overrides: Partial<Parameters<typeof createPublicHttp>[0]> = {},

@@ -293,6 +293,9 @@ importers:
       ipaddr.js:
         specifier: 2.5.0
         version: 2.5.0
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       jsdom:
         specifier: 30.0.1
         version: 30.0.1(@noble/hashes@2.4.0)
@@ -326,6 +329,9 @@ importers:
       sonner:
         specifier: 2.0.8
         version: 2.0.8(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      tldts:
+        specifier: 7.4.15
+        version: 7.4.15
       turndown:
         specifier: 7.2.4
         version: 7.2.4

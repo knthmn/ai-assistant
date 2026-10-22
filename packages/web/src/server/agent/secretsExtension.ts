@@ -22,9 +22,9 @@ import {
   SECRET_HOST_MAX_LENGTH,
   SECRET_HOSTS_MAX,
 } from "@/server/secrets/hosts";
-import type {
-  SecretResolveError,
-  SecretRuntime,
+import {
+  secretErrorText,
+  type SecretRuntime,
 } from "@/server/secrets/SecretRuntime";
 import {
   type SecretDeclareOutcome,
@@ -39,7 +39,7 @@ const PROMPT = [
   "Secrets hold API keys, tokens and passwords. Never ask the user to send a secret in the chat. Declare it with declare_secret, ask the user to enter its value in Settings, and wait until they tell you it is done.",
   "Give each secret a short description that the user understands, such as AnkiWeb password. Give the secrets of one integration the same group, such as AnkiWeb.",
   'Give a command secrets through the secrets parameter of bash. It maps environment variable names to secret keys, for example {"NOTION_API_TOKEN": "notion"}. Never put a secret value in a command.',
-  "Prefer inject. With inject, the command gets a placeholder, and the app puts the real value into HTTP headers and query parameters of HTTPS requests to the declared hosts only. Requests that send the placeholder anywhere else are blocked.",
+  "Prefer inject. With inject, the command gets a placeholder, and the app puts the real value into HTTP headers and query parameters of HTTPS requests to the declared hosts only. A leading *. includes subdomains at any depth, but not the domain itself. Subdomains can be controlled by unrelated users. Host restrictions do not authorize API access or guarantee who owns content there. Requests that send the placeholder anywhere else are blocked.",
   "Use reveal only for request bodies, protocols other than HTTP, and login flows. With reveal, the command gets the real value.",
   "Give a CLI its token through an environment variable instead of running its login command.",
   "The app replaces exact secret values in tool output with [secret KEY]. It cannot hide a changed or encoded value, so do not print, encode or store secret values.",
@@ -94,7 +94,7 @@ export function createSecretsExtension(deps: SecretTools) {
               {
                 maxItems: SECRET_HOSTS_MAX,
                 description:
-                  "For inject: the exact HTTPS host names the value may be sent to, such as api.notion.com. Omit for reveal.",
+                  "For inject: HTTPS host names such as api.notion.com, or leading wildcard patterns such as *.example.com for subdomains only. Omit for reveal.",
               },
             ),
           ),
@@ -152,7 +152,7 @@ export function createSecretsExtension(deps: SecretTools) {
 }
 
 export function createSecretBashTool(
-  runtime: Pick<SecretRuntime, "resolve">,
+  runtime: Pick<SecretRuntime, "prepare">,
 ): ToolRegistration {
   const base = createBashTool();
   return defineTool({
@@ -161,11 +161,21 @@ export function createSecretBashTool(
     parameters: Type.Object({
       ...base.parameters.properties,
       secrets: Type.Optional(
-        Type.Record(Type.String(), Type.String(), {
-          maxProperties: BINDINGS_MAX,
-          description:
-            'Environment variables to set from secrets, as {"VARIABLE": "secret-key"}. Inject secrets give a placeholder, reveal secrets the value.',
-        }),
+        Type.Record(
+          Type.String(),
+          Type.Union([
+            Type.String(),
+            Type.Object(
+              { oauth: Type.String(), mode: Type.Literal("reveal") },
+              { additionalProperties: false },
+            ),
+          ]),
+          {
+            maxProperties: BINDINGS_MAX,
+            description:
+              'Environment variables from secret keys or OAuth account refs. Strings use the approved secret mode or OAuth inject. For approved OAuth reveal use {"VARIABLE":{"oauth":"oauth:mail/1","mode":"reveal"}}.',
+          },
+        ),
       ),
     }),
     execute: async (args, api, context) => {
@@ -181,10 +191,10 @@ export function createSecretBashTool(
           `${invalid} is not a valid environment variable name. The command did not run.`,
         );
       }
-      const resolved = runtime.resolve(secrets);
+      const resolved = await runtime.prepare(secrets);
       if (resolved.isErr()) {
         return errorResult(
-          `${resolveErrorText(resolved.error)} The command did not run.`,
+          `${secretErrorText(resolved.error)} The command did not run.`,
         );
       }
       const env = resolved.value;
@@ -195,12 +205,6 @@ export function createSecretBashTool(
       }).execute(bash, api, context);
     },
   });
-}
-
-function resolveErrorText(error: SecretResolveError): string {
-  return error.type === "SECRET_UNKNOWN"
-    ? `There is no secret with the key ${error.data.key}.`
-    : `The secret ${error.data.key} has no value. Ask the user to enter it in Settings.`;
 }
 
 function textResult(text: string): ToolExecutionResult {

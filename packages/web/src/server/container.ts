@@ -10,6 +10,8 @@ import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureSearchIndexes } from "@/server/database/searchIndex";
+import { createOAuthHttp } from "@/server/oauth/oauthHttp";
+import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
@@ -64,6 +66,14 @@ export function createAppContainer(env: ServerEnv) {
   const database = openAppDatabase({ logger }, paths);
   const secretRuntime = getSharedSecretRuntime(paths.root);
   const redactor = createRedactor(secretRuntime);
+  const secretCipher = createSecretCipher(encryptionKey);
+  const oauthHttp = createOAuthHttp({ origin: env.ORIGIN });
+  const oauthRuntime = getSharedOAuthRuntime(paths.root, {
+    database,
+    secretCipher,
+    secretRuntime,
+    oauthHttp,
+  });
   const sandbox = getSharedSandbox(
     { logger },
     paths,
@@ -92,7 +102,10 @@ export function createAppContainer(env: ServerEnv) {
       fetch: createPublicHttp({ origin: env.ORIGIN }),
     }),
     chatEvents: asValue(new EventPublisher()),
-    secretCipher: asValue(createSecretCipher(encryptionKey)),
+    appOrigin: asValue(env.ORIGIN),
+    oauthHttp: asValue(oauthHttp),
+    oauthRuntime: asValue(oauthRuntime),
+    secretCipher: asValue(secretCipher),
     secretRuntime: asValue(secretRuntime),
     redactor: asValue(redactor),
     timerScheduler: asValue(
@@ -102,6 +115,7 @@ export function createAppContainer(env: ServerEnv) {
 
   try {
     container.cradle.secret.publish();
+    oauthRuntime.publish();
   } catch (error) {
     if (error instanceof SecretDecryptionError) {
       throw new Error(

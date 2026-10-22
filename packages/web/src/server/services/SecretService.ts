@@ -328,7 +328,7 @@ function validatePolicy(
     const normalized = normalizeSecretHost(host);
     if (normalized === undefined) {
       return invalid(
-        `${host} is not an exact host name. Use a name such as api.example.com, without a scheme, port, path, wildcard or IP address.`,
+        `${host} is not a supported host pattern. Use api.example.com or *.example.com, without a scheme, port, path or IP address.`,
       );
     }
     hosts.add(normalized);

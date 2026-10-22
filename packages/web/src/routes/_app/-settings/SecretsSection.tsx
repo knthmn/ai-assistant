@@ -3,7 +3,6 @@ import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { TriangleAlertIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -28,6 +27,7 @@ import {
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { WarningNote, WildcardHostWarning } from "./SettingsWarning";
 
 const queryKey = ["secrets"] as const;
 
@@ -385,6 +385,11 @@ export function SecretItem({
         </dd>
       </dl>
 
+      {secret.mode === "inject" &&
+      secret.hosts.some((host) => host.startsWith("*.")) ? (
+        <WildcardHostWarning />
+      ) : null}
+
       {secret.pending === null ? null : (
         <PendingChange
           secret={secret}
@@ -644,19 +649,13 @@ function HostList({ hosts }: { hosts: readonly string[] }) {
 
 function RevealWarning() {
   return (
-    <div
-      role="note"
-      className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-100"
-    >
-      <TriangleAlertIcon className="mt-0.5 size-5 shrink-0" aria-hidden />
-      <p className="text-pretty">
-        <Trans>
-          Commands on the assistant’s machine can read this value and send it
-          anywhere. The app hides the exact value in tool output, but not a
-          changed or encoded form. Use this only when injection cannot work.
-        </Trans>
-      </p>
-    </div>
+    <WarningNote>
+      <Trans>
+        Commands on the assistant’s machine can read this value and send it
+        anywhere. The app hides the exact value in tool output, but not a
+        changed or encoded form. Use this only when injection cannot work.
+      </Trans>
+    </WarningNote>
   );
 }
 
@@ -715,6 +714,10 @@ function PendingChange({
           </>
         ) : null}
       </dl>
+      {pending.mode === "inject" &&
+      pending.hosts.some((host) => host.startsWith("*.")) ? (
+        <WildcardHostWarning />
+      ) : null}
       {pending.mode === "reveal" && secret.mode !== "reveal" ? (
         <RevealWarning />
       ) : null}

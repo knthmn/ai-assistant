@@ -4,6 +4,11 @@ import { attachmentTable } from "./attachment.schema";
 import { passkeyTable, sessionTable, setupTokenTable } from "./auth.schema";
 import { memoryTable } from "./memory.schema";
 import { messageTable } from "./message.schema";
+import {
+  oauthAccountTable,
+  oauthFlowTable,
+  oauthIntegrationTable,
+} from "./oauth.schema";
 import { secretTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
 
@@ -11,6 +16,9 @@ export const schema = {
   attachment: attachmentTable,
   memory: memoryTable,
   message: messageTable,
+  oauthAccount: oauthAccountTable,
+  oauthFlow: oauthFlowTable,
+  oauthIntegration: oauthIntegrationTable,
   passkey: passkeyTable,
   secret: secretTable,
   session: sessionTable,

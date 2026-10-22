@@ -74,7 +74,8 @@ describe("SecretService", () => {
     ["a bad name", "-notion", "inject", ["api.notion.com"]],
     ["inject without hosts", "a", "inject", []],
     ["reveal with hosts", "a", "reveal", ["api.notion.com"]],
-    ["a wildcard host", "a", "inject", ["*.notion.com"]],
+    ["a public suffix wildcard", "a", "inject", ["*.co.uk"]],
+    ["a partial label wildcard", "a", "inject", ["api*.notion.com"]],
     ["a URL", "a", "inject", ["https://api.notion.com"]],
     ["a port", "a", "inject", ["api.notion.com:443"]],
     ["a path", "a", "inject", ["api.notion.com/v1"]],
@@ -172,6 +173,29 @@ describe("SecretService", () => {
 
     expect(again.outcome).toBe("unchanged");
     expect(again.secret.revision).toBe(1);
+  });
+
+  it("keeps populated wildcard host changes pending until approval", () => {
+    declare("a", "inject", ["api.example.com"]);
+    setValue("a", "token-value");
+
+    const proposed = declare("a", "inject", ["*.EXAMPLE.com"]);
+    expect(proposed.outcome).toBe("proposed");
+    expect(proposed.secret).toMatchObject({
+      hosts: ["api.example.com"],
+      pending: { mode: "inject", hosts: ["*.example.com"] },
+    });
+    expect(runtimeSecret("a")?.hosts).toEqual(["api.example.com"]);
+
+    const approved = getContainer().cradle.secret.approve({
+      id: proposed.secret.id,
+      revision: proposed.secret.revision,
+    });
+    expect(approved._unsafeUnwrap()).toMatchObject({
+      hosts: ["*.example.com"],
+      pending: null,
+    });
+    expect(runtimeSecret("a")?.hosts).toEqual(["*.example.com"]);
   });
 
   it("changes the policy of a secret without a value at once", () => {

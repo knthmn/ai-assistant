@@ -14,6 +14,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
+import { OAUTH_CALLBACK_PATH } from "@/definitions/oauth.defn";
 import { getI18n } from "@/lib/lingui";
 import { orpc } from "@/lib/orpc";
 
@@ -36,6 +37,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
   }),
   beforeLoad: async ({ context, location }) => {
+    if (location.pathname === OAUTH_CALLBACK_PATH) return;
     const { signedIn } = await context.queryClient.query(
       orpc.auth.status.queryOptions(),
     );

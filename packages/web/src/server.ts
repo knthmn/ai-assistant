@@ -1,6 +1,7 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
 import { VIEWER_PATH_PREFIX } from "@/definitions/browser.defn";
+import { OAUTH_CALLBACK_PATH } from "@/definitions/oauth.defn";
 import { VIEWER_CONTENT_SECURITY_POLICY } from "@/server/browser/viewerFiles";
 
 export default createServerEntry({
@@ -15,15 +16,21 @@ export default createServerEntry({
       "max-age=31536000; includeSubDomains",
     );
     headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    const pathname = new URL(request.url).pathname;
+    headers.set(
+      "Referrer-Policy",
+      pathname === OAUTH_CALLBACK_PATH
+        ? "no-referrer"
+        : "strict-origin-when-cross-origin",
+    );
     headers.set(
       "Permissions-Policy",
       "camera=(), microphone=(), geolocation=()",
     );
-    if (!headers.has("Cache-Control")) {
+    if (!headers.has("Cache-Control") || pathname === OAUTH_CALLBACK_PATH) {
       headers.set("Cache-Control", "no-store");
     }
-    if (new URL(request.url).pathname.startsWith(VIEWER_PATH_PREFIX)) {
+    if (pathname.startsWith(VIEWER_PATH_PREFIX)) {
       headers.set("Content-Security-Policy", VIEWER_CONTENT_SECURITY_POLICY);
     } else if (headers.get("Content-Type")?.startsWith("text/html")) {
       headers.set(

@@ -1,23 +1,19 @@
-import { lookup, type LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
-import { promisify, types } from "node:util";
+import { types } from "node:util";
 
-import ipaddr from "ipaddr.js";
 import { Agent, fetch as httpFetch, type Dispatcher } from "undici";
 
 import {
-  hostInterfaceAddresses,
-  isLocalName,
-  normalizeAddress,
-  urlHostname,
-} from "@/server/net/addresses";
+  createDestinationGuard,
+  createPinnedLookup,
+  untilAborted,
+  type Resolve,
+} from "@/server/net/publicDestination";
 import { WebError } from "@/server/web/errors";
 
-const resolveAll = promisify(lookup);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-type Resolve = (hostname: string) => Promise<LookupAddress[]>;
 type Response = Pick<
   Awaited<ReturnType<typeof httpFetch>>,
   "status" | "headers" | "body"
@@ -39,41 +35,11 @@ export type PublicPage = {
   inputTruncated: boolean;
 };
 
-function publicAddress(address: string): boolean {
-  try {
-    const parsed = ipaddr.process(address);
-    if (parsed.range() !== "unicast") return false;
-    if (parsed.kind() === "ipv6") {
-      return parsed.match(ipaddr.parse("2000::"), 3);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function blocked(): never {
   throw new WebError(
     "BLOCKED_URL",
     "This URL is not a public web destination. App and private network addresses cannot be fetched.",
   );
-}
-
-export function createPinnedLookup(
-  addresses: readonly LookupAddress[],
-): LookupFunction {
-  return (_host, options, callback) => {
-    if (options.all) {
-      callback(null, [...addresses]);
-    } else {
-      const first = addresses[0];
-      if (first === undefined) {
-        callback(new Error("No public address available"), "", 4);
-      } else {
-        callback(null, first.address, first.family);
-      }
-    }
-  };
 }
 
 async function boundedBody(
@@ -111,31 +77,6 @@ async function boundedBody(
   }
 }
 
-async function untilAborted<T>(
-  work: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  let abort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        abort = () => {
-          reject(
-            signal.reason instanceof Error
-              ? signal.reason
-              : new Error("Request cancelled"),
-          );
-        };
-        if (signal.aborted) abort();
-        else signal.addEventListener("abort", abort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (abort !== undefined) signal.removeEventListener("abort", abort);
-  }
-}
-
 export function createPublicHttp(options: {
   origin: string;
   resolve?: Resolve;
@@ -144,24 +85,9 @@ export function createPublicHttp(options: {
   createDispatcher?: (lookup: LookupFunction) => Dispatcher;
   timeoutMs?: number;
 }) {
-  const originHost = urlHostname(new URL(options.origin));
-  const resolve: Resolve =
-    options.resolve ?? ((host) => resolveAll(host, { all: true }));
+  const guard = createDestinationGuard(options);
   const request: Request =
     options.request ?? ((url, init) => httpFetch(url, init));
-  const interfaces = options.interfaceAddresses ?? hostInterfaceAddresses;
-
-  async function addresses(
-    host: string,
-    signal: AbortSignal,
-  ): Promise<LookupAddress[]> {
-    if (ipaddr.isValid(host)) {
-      return [
-        { address: host, family: ipaddr.parse(host).kind() === "ipv4" ? 4 : 6 },
-      ];
-    }
-    return untilAborted(resolve(host), signal);
-  }
 
   return async (
     rawUrl: string,
@@ -174,17 +100,12 @@ export function createPublicHttp(options: {
         ? deadline
         : AbortSignal.any([callerSignal, deadline]);
     try {
-      const denied = new Set(interfaces().map(normalizeAddress));
-      if (!isLocalName(originHost) || ipaddr.isValid(originHost)) {
-        const appAddresses = await addresses(originHost, signal);
-        if (appAddresses.length === 0) {
-          throw new WebError(
-            "UPSTREAM_FAILED",
-            "The app address could not be checked. Try again later.",
-          );
-        }
-        for (const entry of appAddresses)
-          denied.add(normalizeAddress(entry.address));
+      const denied = await guard.deniedAddresses(signal);
+      if (denied === null) {
+        throw new WebError(
+          "UPSTREAM_FAILED",
+          "The app address could not be checked. Try again later.",
+        );
       }
       let url: URL;
       try {
@@ -194,14 +115,9 @@ export function createPublicHttp(options: {
       }
       const visited = new Set<string>();
       for (let hop = 0; hop <= 5; hop++) {
-        const host = urlHostname(url);
         if (
           !["http:", "https:"].includes(url.protocol) ||
-          url.username !== "" ||
-          url.password !== "" ||
-          host === originHost ||
-          isLocalName(host) ||
-          host.includes("%")
+          guard.hostBlocked(url)
         )
           blocked();
         url.hash = "";
@@ -212,16 +128,8 @@ export function createPublicHttp(options: {
           );
         }
         visited.add(url.href);
-        const resolved = await addresses(host, signal);
-        if (
-          resolved.length === 0 ||
-          resolved.some(
-            (entry) =>
-              !publicAddress(entry.address) ||
-              denied.has(normalizeAddress(entry.address)),
-          )
-        )
-          blocked();
+        const resolved = await guard.publicAddresses(url, denied, signal);
+        if (resolved === null) blocked();
         const pinned = createPinnedLookup(resolved);
         const dispatcher =
           options.createDispatcher?.(pinned) ??

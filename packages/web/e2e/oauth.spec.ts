@@ -1,0 +1,274 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+import test from "@playwright/test";
+
+import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { seedOAuth } from "./helpers/oauthSeed";
+import { waitForHydration } from "./helpers/waitForHydration";
+import { SERVER_URL } from "./serverEnv";
+
+const expect = test.expect;
+
+async function settings(page: Parameters<typeof waitForHydration>[0]) {
+  await page.goto("/settings");
+  await waitForHydration(page);
+}
+
+test.describe("OAuth settings", () => {
+  test("approves a pending configuration, saves credentials without reading back the secret, and scans accessibility", async ({
+    page,
+  }) => {
+    const { description } = seedOAuth({ pending: true });
+    await settings(page);
+    const item = page.getByRole("article", { name: description });
+    const connect = item.getByRole("button", { name: "Connect account" });
+    await expect(connect).toBeDisabled();
+    await expect(connect).toHaveAccessibleDescription(
+      "Approve the configuration before connecting an account.",
+    );
+    const proposal = item.getByRole("region", {
+      name: "The assistant asks you to approve this OAuth configuration",
+    });
+    await expect(
+      proposal.getByText("https://consent.example.com/authorize"),
+    ).toBeVisible();
+    expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
+    await proposal
+      .getByRole("button", { name: "Approve configuration" })
+      .click();
+    await expect(item.getByText("Configuration approved.")).toBeFocused();
+    await expect(
+      item.getByText("Save the client ID before connecting an account."),
+    ).toBeVisible();
+    await item.getByLabel("Client ID").fill(" ");
+    await item.getByLabel("Client secret").fill("e2e-private-client-secret");
+    await item.getByRole("button", { name: "Save client settings" }).click();
+    await expect(item.getByLabel("Client ID")).toBeFocused();
+    await expect(item.getByLabel("Client ID")).toHaveAccessibleDescription(
+      "Enter the client ID.",
+    );
+    await expect(item.getByLabel("Client secret")).toHaveValue(
+      "e2e-private-client-secret",
+    );
+    await item.getByLabel("Client ID").fill("browser-client");
+    await item.getByRole("button", { name: "Save client settings" }).click();
+    await expect(item.getByText("Client settings saved.")).toBeFocused();
+    await expect(
+      item.getByRole("button", { name: "Connect account" }),
+    ).toBeEnabled();
+    await expect(item.getByLabel("Client secret")).toHaveValue("");
+    await page.reload();
+    await waitForHydration(page);
+    await expect(
+      item.getByText("A client secret is saved. Leave this blank to keep it."),
+    ).toBeVisible();
+    await expect(item.getByLabel("Client secret")).toHaveValue("");
+    expect(await page.content()).not.toContain("e2e-private-client-secret");
+    const response = await page.request.post("/api/rpc/oauth/list", {
+      headers: { "x-csrf-token": "orpc" },
+      data: { json: null, meta: [] },
+    });
+    expect(response.status()).toBe(200);
+    expect(await response.text()).not.toContain("e2e-private-client-secret");
+  });
+
+  test("shows separate account grants, missing scopes and stable references after rename and disconnect", async ({
+    page,
+  }) => {
+    const { key, description } = seedOAuth({
+      accounts: [
+        { name: "Ada", granted: ["read"] },
+        { name: "Grace", granted: ["write"] },
+      ],
+    });
+    await settings(page);
+    const integration = page.getByRole("article", { name: description });
+    const ada = integration.getByRole("article", { name: "Ada" });
+    const grace = integration.getByRole("article", { name: "Grace" });
+    await expect(ada).toContainText(`oauth:${key}/1`);
+    await expect(ada).toContainText("read");
+    await expect(ada).toContainText("write");
+    await expect(grace).toContainText(`oauth:${key}/2`);
+    await expect(grace).toContainText("Reconnect required");
+    await ada.getByRole("button", { name: "Rename account" }).click();
+    await ada.getByLabel("Account name").fill("Ada renamed");
+    await ada.getByRole("button", { name: "Save account name" }).click();
+    const renamed = integration.getByRole("article", { name: "Ada renamed" });
+    await expect(renamed.getByText("Account renamed.")).toBeFocused();
+    await expect(renamed).toContainText(`oauth:${key}/1`);
+    await renamed.getByRole("button", { name: "Disconnect account" }).click();
+    const dialog = page.getByRole("alertdialog", {
+      name: "Disconnect Ada renamed?",
+    });
+    await expect(dialog).toContainText("other links");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(renamed).toBeVisible();
+    await renamed.getByRole("button", { name: "Disconnect account" }).click();
+    await dialog.getByRole("button", { name: "Disconnect account" }).click();
+    await expect(
+      integration.getByRole("article", { name: "Ada renamed" }),
+    ).toHaveCount(0);
+    await expect(integration.getByText("Account disconnected.")).toBeFocused();
+    await expect(grace).toContainText(`oauth:${key}/2`);
+    await expect(
+      grace.getByRole("button", { name: "Reconnect account" }),
+    ).toHaveAccessibleDescription(/cannot check that Reconnect account/);
+  });
+
+  test("warns about wildcard hosts and reveal, and confirms removal", async ({
+    page,
+  }) => {
+    const { description } = seedOAuth({
+      pending: true,
+      wildcard: true,
+      reveal: true,
+    });
+    await settings(page);
+    const item = page.getByRole("article", { name: description });
+    const proposal = item.getByRole("region", {
+      name: "The assistant asks you to approve this OAuth configuration",
+    });
+    await expect(proposal.getByText("*.example.com")).toBeVisible();
+    await expect(proposal.getByRole("note")).toHaveCount(2);
+    await expect(proposal).toContainText(
+      "Unrelated users may control some subdomains",
+    );
+    await expect(proposal).toContainText(
+      "read a current access token and send it anywhere",
+    );
+    await proposal
+      .getByRole("button", { name: "Approve configuration" })
+      .click();
+    await expect(item.getByText("Configuration approved.")).toBeFocused();
+    await expect(
+      item.getByText("Unrelated users may control some subdomains"),
+    ).toBeVisible();
+    await expect(
+      item.getByText("read a current access token and send it anywhere"),
+    ).toBeVisible();
+    await item.getByRole("button", { name: "Disable reveal access" }).click();
+    await expect(item.getByText("Reveal access disabled.")).toBeFocused();
+    await item
+      .getByRole("button", { name: "Remove OAuth integration" })
+      .click();
+    const dialog = page.getByRole("alertdialog", {
+      name: `Remove ${description}?`,
+    });
+    await expect(dialog).toContainText("other links");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(item).toBeVisible();
+    await item
+      .getByRole("button", { name: "Remove OAuth integration" })
+      .click();
+    await dialog
+      .getByRole("button", { name: "Remove OAuth integration" })
+      .click();
+    await expect(item).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "OAuth integration removed." }),
+    ).toBeFocused();
+  });
+
+  test("rejects mutations without CSRF and rejects malformed callback state", async ({
+    request,
+    page,
+  }) => {
+    const { id } = seedOAuth({ pending: true });
+    const response = await request.post("/api/rpc/oauth/approve", {
+      data: { json: { id, revision: 1 }, meta: [] },
+    });
+    expect(response.status()).toBe(403);
+    await page.goto("/oauth/callback?state=wrong-state&error=access_denied");
+    await expect(page.getByRole("status")).toContainText(
+      "The service did not authorize the account.",
+    );
+    await expect(page).toHaveURL("/oauth/callback");
+    await page.goto("/oauth/callback?code=private-code");
+    await expect(page.getByRole("status")).toContainText(
+      "This callback is incomplete or malformed.",
+    );
+    await expect(page).toHaveURL("/oauth/callback");
+  });
+
+  test("returns from a cross-site provider with a valid state and reports access_denied, not a lost session", async ({
+    page,
+  }) => {
+    const { description } = seedOAuth();
+    await settings(page);
+    const integration = page.getByRole("article", { name: description });
+    await integration.getByLabel("Client ID").fill("cross-site-client");
+    await integration.getByLabel("Client secret").fill("cross-site-secret");
+    await integration
+      .getByRole("button", { name: "Save client settings" })
+      .click();
+    await expect(
+      integration.getByRole("button", { name: "Connect account" }),
+    ).toBeEnabled();
+
+    const provider = createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/authorize" || !url.searchParams.has("state")) {
+        response.writeHead(400).end();
+        return;
+      }
+      const callback = new URL(
+        url.searchParams.get("redirect_uri") ?? "",
+        SERVER_URL,
+      );
+      callback.searchParams.set("state", url.searchParams.get("state") ?? "");
+      callback.searchParams.set("error", "access_denied");
+      response.writeHead(302, { Location: callback.href }).end();
+    });
+    provider.listen(0, "127.0.0.1");
+    await once(provider, "listening");
+    try {
+      const address = provider.address();
+      if (address === null || typeof address === "string")
+        throw new Error("Missing provider port");
+      const providerUrl = `http://127.0.0.1:${address.port}`;
+      await page.route(
+        "https://consent.example.com/authorize**",
+        async (route) => {
+          const requested = new URL(route.request().url());
+          await route.fulfill({
+            status: 302,
+            headers: {
+              location: `${providerUrl}/authorize${requested.search}`,
+            },
+            body: "",
+          });
+        },
+      );
+      const completion = page.waitForResponse((response) =>
+        response.url().includes("/api/rpc/oauth/completeConnect"),
+      );
+      const callback = page.waitForResponse(
+        (response) =>
+          response.url().includes("/oauth/callback") &&
+          response.request().isNavigationRequest(),
+      );
+      await integration
+        .getByRole("button", { name: "Connect account" })
+        .click();
+      const [completed, landing] = await Promise.all([completion, callback]);
+      expect(completed.status()).not.toBe(401);
+      expect(completed.status()).toBe(400);
+      expect(landing.headers()["cache-control"]).toContain("no-store");
+      expect(landing.headers()["referrer-policy"]).toBe("no-referrer");
+      await expect(page.getByRole("status")).toContainText(
+        "The service did not authorize the account.",
+      );
+      await expect(page).toHaveURL("/oauth/callback");
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        provider.close((error) => {
+          if (error) reject(error);
+          else resolve();
+        }),
+      );
+    }
+  });
+});
