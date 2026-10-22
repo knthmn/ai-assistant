@@ -10,6 +10,7 @@ export type SandboxVmSettings = {
   persistDir: string;
   mountsDir: string;
   uploadsDir: string;
+  appSkillsDir: string;
 };
 
 export type ExecResult = { exitCode: number; stdout: string; stderr: string };

@@ -7,6 +7,7 @@ import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
+import { SkillService } from "@/server/services/SkillService";
 import { UploadService } from "@/server/services/UploadService";
 import { WebService } from "@/server/services/WebService";
 import { WebSettingsService } from "@/server/services/WebSettingsService";
@@ -14,6 +15,7 @@ import { WebSettingsService } from "@/server/services/WebSettingsService";
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
   memory: asClass(MemoryService).singleton(),
+  skill: asClass(SkillService).singleton(),
   upload: asClass(UploadService).singleton(),
   assistant: asClass(AssistantService).singleton(),
   auth: asClass(AuthService).singleton(),

@@ -16,6 +16,7 @@ import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import type { SecretService } from "@/server/services/SecretService";
+import type { SkillService } from "@/server/services/SkillService";
 import type { UploadService } from "@/server/services/UploadService";
 import type { WebService } from "@/server/services/WebService";
 import type { WebSettingsService } from "@/server/services/WebSettingsService";
@@ -35,6 +36,7 @@ export type Cradle = {
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   message: MessageService;
   memory: MemoryService;
+  skill: SkillService;
   upload: UploadService;
   assistant: AssistantService;
   auth: AuthService;

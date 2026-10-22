@@ -22,39 +22,20 @@ import {
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import {
+  type Removal,
+  RemovalStatus,
+  useFormatNumber,
+  useRemovalStatus,
+} from "./settingsShared";
 
 const queryKey = ["memory"] as const;
 
-function useFormatNumber() {
-  const { i18n } = useLingui();
-  const format = new Intl.NumberFormat(i18n.locale);
-  return (value: number) => format.format(value);
-}
-
 const ANNOUNCE_DELAY_MS = 750;
-
-type Removal = "deleted" | "missing";
 
 export function MemorySection() {
   const formatNumber = useFormatNumber();
-  const [removal, setRemoval] = useState<{
-    key: number;
-    kind: Removal | null;
-  }>({ key: 0, kind: null });
-  const removalRef = useRef<HTMLDivElement>(null);
-
-  function announceRemoval(kind: Removal) {
-    flushSync(() => {
-      setRemoval((current) => ({ key: current.key + 1, kind }));
-    });
-    removalRef.current?.focus();
-  }
-
-  function clearRemoval() {
-    setRemoval((current) =>
-      current.kind === null ? current : { key: current.key, kind: null },
-    );
-  }
+  const removal = useRemovalStatus();
   const memory = useQuery({
     queryKey,
     queryFn: () => client.memory.list(),
@@ -81,22 +62,12 @@ export function MemorySection() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div
-          ref={removalRef}
-          tabIndex={-1}
-          role="status"
-          className="text-sm text-muted-foreground outline-none empty:hidden"
-        >
-          {removal.kind === null ? null : (
-            <p key={removal.key}>
-              {removal.kind === "deleted" ? (
-                <Trans>Note deleted.</Trans>
-              ) : (
-                <Trans>This note was deleted in the meantime.</Trans>
-              )}
-            </p>
-          )}
-        </div>
+        <RemovalStatus
+          removal={removal.removal}
+          statusRef={removal.ref}
+          deleted={<Trans>Note deleted.</Trans>}
+          missing={<Trans>This note was deleted in the meantime.</Trans>}
+        />
         {memory.data === undefined ? (
           <div role="status" className="flex flex-col items-start gap-3">
             {memory.isError && !memory.isFetching ? (
@@ -145,8 +116,8 @@ export function MemorySection() {
                 <li key={note.id}>
                   <NoteItem
                     note={note}
-                    onEditStart={clearRemoval}
-                    onRemoved={announceRemoval}
+                    onEditStart={removal.clear}
+                    onRemoved={removal.announce}
                   />
                 </li>
               ))}

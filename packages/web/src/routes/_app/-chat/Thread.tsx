@@ -105,7 +105,7 @@ export function Thread({
       newestMessage?.author === "assistant"
     ) {
       const text =
-        scroller.querySelector(`[data-message-id="${newest}"]`)?.textContent ??
+        scroller.querySelector(`[data-markdown-id="${newest}"]`)?.textContent ??
         "";
       const names = newestMessage.files.map((file) => file.name).join(", ");
       announce(names === "" ? text : `${text} ${t`Attached files: ${names}`}`);

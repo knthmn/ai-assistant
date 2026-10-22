@@ -16,6 +16,7 @@ import {
   type GondolinStatePaths,
 } from "./gondolinState.ts";
 import { createSecretHttpHooks, type SecretHookSource } from "./secretHooks.ts";
+import { APP_SKILLS_VM_DIR } from "./vmPaths.ts";
 
 type Gondolin = typeof import("@earendil-works/gondolin");
 type Vm = InstanceType<Gondolin["VM"]>;
@@ -71,6 +72,9 @@ export function createGondolinDriver(
             "/mounts": new RealFSProvider(settings.mountsDir),
             "/uploads": new ReadonlyProvider(
               new RealFSProvider(settings.uploadsDir),
+            ),
+            [APP_SKILLS_VM_DIR]: new ReadonlyProvider(
+              new RealFSProvider(settings.appSkillsDir),
             ),
           },
         },

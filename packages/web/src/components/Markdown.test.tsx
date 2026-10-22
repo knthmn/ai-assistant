@@ -1,9 +1,8 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 
+import { Markdown } from "@/components/Markdown";
 import { ComponentTestingProvider } from "@/components/testUtils";
-
-import { Markdown } from "./Markdown";
 
 function renderMarkdown(text: string) {
   return render(<Markdown id="message" text={text} />, {
@@ -45,5 +44,48 @@ describe("Markdown", () => {
     const container = renderMarkdown("[x](javascript:alert(1))");
 
     expect(container.querySelector("a")?.getAttribute("href") ?? "").toBe("");
+  });
+
+  it("marks the root with its id", () => {
+    const container = renderMarkdown("text");
+
+    expect(container.firstElementChild).toHaveAttribute(
+      "data-markdown-id",
+      "message",
+    );
+  });
+
+  it("shifts heading levels below the page heading", () => {
+    const chat = renderMarkdown("# Title\n\n###### Small");
+    expect(chat.querySelector("h2")).toHaveTextContent("Title");
+    expect(chat.querySelector("h6")).toHaveTextContent("Small");
+
+    const nested = render(
+      <Markdown id="skill" text={"# Title\n\n## Steps"} headingOffset={3} />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+    expect(nested.querySelector("h4")).toHaveTextContent("Title");
+    expect(nested.querySelector("h5")).toHaveTextContent("Steps");
+  });
+
+  it("can show relative links as text", () => {
+    const container = render(
+      <Markdown
+        id="skill"
+        text={"[guide](references/GUIDE.md) and [site](https://example.com)"}
+        relativeLinks="text"
+      />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+
+    expect(container).toHaveTextContent("guide (references/GUIDE.md)");
+    expect(container.querySelector("code")).toHaveTextContent(
+      "references/GUIDE.md",
+    );
+    expect(container.querySelectorAll("a")).toHaveLength(1);
+    expect(container.querySelector("a")).toHaveAttribute(
+      "href",
+      "https://example.com",
+    );
   });
 });

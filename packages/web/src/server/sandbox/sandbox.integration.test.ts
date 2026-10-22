@@ -164,6 +164,17 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       expect(upload.output).toContain("from the chat");
       expect(upload.output).toContain("read-only");
 
+      const appSkill = join(paths.appSkills, "example");
+      await mkdir(appSkill, { recursive: true });
+      await writeFile(join(appSkill, "SKILL.md"), "app skill");
+      const skills = await run(
+        env,
+        "cat /app/skills/example/SKILL.md && ! touch /app/skills/example/new.txt 2>/dev/null && mkdir -p /persist/skills/mine && echo ok > /persist/skills/mine/SKILL.md && echo writable",
+      );
+      expect(skills.exitCode, skills.output).toBe(0);
+      expect(skills.output).toContain("app skill");
+      expect(skills.output).toContain("writable");
+
       const escape = await run(
         env,
         "ln -s ../config/config.json /persist/escape; cat /persist/escape",

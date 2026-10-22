@@ -3,6 +3,7 @@ import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { memoryRouter } from "@/server/endpoints/memory.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
+import { skillRouter } from "@/server/endpoints/skill.router";
 import { webSettingsRouter } from "@/server/endpoints/webSettings.router";
 
 export const appRouter = {
@@ -10,6 +11,7 @@ export const appRouter = {
   chat: chatRouter,
   memory: memoryRouter,
   secret: secretRouter,
+  skill: skillRouter,
   webSettings: webSettingsRouter,
   browser: browserRouter,
 };

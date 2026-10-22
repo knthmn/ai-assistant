@@ -247,6 +247,7 @@ describe("Sandbox", () => {
       persistDir: paths.sandboxPersist,
       mountsDir: paths.mounts,
       uploadsDir: paths.uploads,
+      appSkillsDir: paths.appSkills,
     });
     const vm = driver.vms[0];
     const setup = vm?.commands[0]?.join(" ") ?? "";

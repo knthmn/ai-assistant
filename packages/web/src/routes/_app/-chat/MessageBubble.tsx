@@ -3,6 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import { cn } from "cn";
 import { FileIcon } from "lucide-react";
 
+import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import {
   type AttachmentDto,
@@ -12,7 +13,6 @@ import {
 import type { MessageDto } from "@/definitions/message.defn";
 import { formatFileSize } from "@/lib/formatFileSize";
 
-import { Markdown } from "./Markdown";
 import type { PendingMessage } from "./usePendingMessages";
 
 export function MessageBubble({ message }: { message: MessageDto }) {

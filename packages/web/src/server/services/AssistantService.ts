@@ -23,6 +23,7 @@ import {
   createSecretBashTool,
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
+import { createSkillsExtension } from "@/server/agent/skillsExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import type { Cradle } from "@/server/cradle";
 
@@ -81,6 +82,7 @@ export class AssistantService {
         memory: this.deps.memory,
         message: this.deps.message,
       }),
+      createSkillsExtension({ skill: this.deps.skill }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));
   }
