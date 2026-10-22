@@ -11,6 +11,7 @@ import {
 } from "./oauth.schema";
 import { secretTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
+import { webhookRequestTable, webhookTable } from "./webhook.schema";
 
 export const schema = {
   attachment: attachmentTable,
@@ -24,6 +25,8 @@ export const schema = {
   session: sessionTable,
   setupToken: setupTokenTable,
   timer: timerTable,
+  webhook: webhookTable,
+  webhookRequest: webhookRequestTable,
 };
 
 export const relations = defineRelations(schema, () => ({}));

@@ -123,6 +123,7 @@ export default defineConfig({
       "@earendil-works/pi-env*",
       "@silvia-odwyer/photon",
       "jsdom",
+      "quickjs-wasi*",
     ],
   },
   resolve: { tsconfigPaths: true },

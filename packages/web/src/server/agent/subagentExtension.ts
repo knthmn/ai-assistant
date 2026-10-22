@@ -24,6 +24,7 @@ import {
 } from "@/server/agent/assistantExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
+import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 
 const SUBAGENT_EXTENSION_NAME = "subagents";
 export const SUBAGENT_REPORT_KIND = "subagent.report";
@@ -34,6 +35,7 @@ const EXCLUDED_EXTENSIONS = [
   ASSISTANT_EXTENSION_NAME,
   SUBAGENT_EXTENSION_NAME,
   TIMERS_EXTENSION_NAME,
+  WEBHOOKS_EXTENSION_NAME,
 ];
 const REPORT_TAG = "subagent_report";
 

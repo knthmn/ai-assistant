@@ -11,6 +11,8 @@ import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
 import { TimerService } from "@/server/services/TimerService";
 import { UploadService } from "@/server/services/UploadService";
+import { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
+import { WebhookService } from "@/server/services/WebhookService";
 import { WebService } from "@/server/services/WebService";
 import { WebSettingsService } from "@/server/services/WebSettingsService";
 
@@ -18,6 +20,8 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
   memory: asClass(MemoryService).singleton(),
   skill: asClass(SkillService).singleton(),
+  webhook: asClass(WebhookService).singleton(),
+  webhookDelivery: asClass(WebhookDeliveryService).singleton(),
   upload: asClass(UploadService).singleton(),
   assistant: asClass(AssistantService).singleton(),
   auth: asClass(AuthService).singleton(),

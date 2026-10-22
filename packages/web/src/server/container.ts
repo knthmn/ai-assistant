@@ -116,10 +116,11 @@ export function createAppContainer(env: ServerEnv) {
   try {
     container.cradle.secret.publish();
     oauthRuntime.publish();
+    container.cradle.webhook.verifySecrets();
   } catch (error) {
     if (error instanceof SecretDecryptionError) {
       throw new Error(
-        "Could not decrypt the stored secrets. Check that SECRETS_ENCRYPTION_KEY is the key they were saved with.",
+        "Could not decrypt the stored secrets or webhook signing secrets. Check that SECRETS_ENCRYPTION_KEY is the key they were saved with.",
         { cause: error },
       );
     }

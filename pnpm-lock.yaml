@@ -314,6 +314,9 @@ importers:
       pino-pretty:
         specifier: 13.1.3
         version: 13.1.3
+      quickjs-wasi:
+        specifier: 3.6.2
+        version: 3.6.2
       react:
         specifier: 19.2.8
         version: 19.2.8

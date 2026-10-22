@@ -38,6 +38,7 @@ import {
   SUBAGENT_REPORT_KIND,
 } from "@/server/agent/subagentExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
+import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -154,6 +155,19 @@ describe("subagent extension", () => {
           defineTool({
             name: "set_timer",
             description: "Set a timer.",
+            parameters: Type.Object({}),
+            execute: () => Promise.resolve({ output: [] }),
+          }),
+        ],
+      }),
+    );
+    registry.install(
+      defineExtension({
+        name: WEBHOOKS_EXTENSION_NAME,
+        tools: [
+          defineTool({
+            name: "webhook",
+            description: "Manage webhooks.",
             parameters: Type.Object({}),
             execute: () => Promise.resolve({ output: [] }),
           }),

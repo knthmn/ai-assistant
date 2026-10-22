@@ -167,6 +167,20 @@ Values have 8 characters to 8 KiB. Inject protects only values that are hard to 
 
 The server replaces exact secret values in tool output with `[secret KEY]` before the output reaches the transcript or the model. This prevents accidental leaks only: a changed or encoded value is not detected. New, replaced and deleted values apply to the next command without a VM restart; copies that programs already have stay. If the agent changes the mode or hosts of a secret that has a value, the current use stays until the user approves the change in Settings.
 
+### Webhooks
+
+The agent creates webhooks with the `webhook` tool: a name, a purpose and an address `ORIGIN/api/webhooks/<token>` with a random 32-byte token. The address works without a session, for `GET`, `POST`, `PUT`, `PATCH` and `DELETE`. Unknown and deleted addresses return 404. Anyone who knows an address can call it, so every request is untrusted input.
+
+The server stores each request in `persist/db/app.sqlite`, runs the webhook's handler if it has one, and responds before the agent sees it. Then it gives the request to the agent as a follow-up input: after the current run if the agent is busy. The input contains the webhook name and purpose, and the method, query, headers and body in a block marked untrusted. Bodies over 8,000 characters are cut; the agent can copy the full request to its VM. A webhook adds nothing to the chat. The agent decides whether to tell the user. Stored requests that the agent did not get yet are delivered after a restart. The server does not store the `Cookie` header.
+
+Each webhook has a body limit (default 1 MiB, at most 10 MiB) and a rate limit (default 60 requests per rolling hour, at most 3,600). Requests above them get 413 or 429, are not stored and do not wake the agent. A reverse proxy in front of the server must allow bodies of 10 MiB on `/api/webhooks/`. If an authenticating proxy (Cloudflare Access, Tailscale, oauth2-proxy and others) protects the app, bypass it on `/api/webhooks/` and do not give providers proxy credentials such as service tokens: the server stores all other headers and shows them to the agent. Delivered and dropped requests are deleted after 30 days. The request count and last request time in Settings stay.
+
+A webhook can have a handler: JavaScript that the agent writes, with an `async function handle(request, webhook)` that returns `{ wake: false }` to drop the request or `{ wake: true, note }` to wake the agent with a short note. Handlers run in a [QuickJS](https://github.com/vercel-labs/quickjs-wasi) WebAssembly sandbox in the server, with `crypto.subtle`, `TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams` and `Headers`, no network, timers or files, 1 second and 64 MiB. A failed handler wakes the agent with the error.
+
+A handler can also return `response: { status, headers, body }` to answer the sender, for example to echo a verification challenge such as the Microsoft Graph `validationToken`. Without one, or when the handler fails, the sender gets `200 ok`. The server owns cookies, redirects and security headers: a handler cannot set `Set-Cookie`, `Location`, `Refresh`, `Clear-Site-Data`, `Content-Security-Policy`, `X-Content-Type-Options` or framing headers. Every webhook response gets `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff`, so content from a handler cannot run script on the app origin.
+
+Handlers check signatures with the webhook's signing secret. The agent lets the server generate one, or records one that a provider's API returned; the agent can read these secrets. For providers that the user sets up in their website, the user enters the secret in Settings, which never shows it again. The agent's handler still gets this secret, so the agent can read it through a handler. Signing secrets are encrypted like agent secrets, but they are not redacted: a leaked signing secret only lets someone forge requests, which the agent already treats as untrusted.
+
 ### Authentication
 
 You sign in with a passkey. Every page and procedure except sign-in needs a session. To add a passkey, run this from `packages/web` on the server:

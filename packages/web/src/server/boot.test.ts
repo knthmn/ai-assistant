@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { handleShutdownSignals, shutDown } from "@/server/boot";
 
 describe("shutDown", () => {
-  it("stops the timers, then closes the agent and the sandbox, also when the agent fails to close", async () => {
+  it("stops the timers and webhook delivery, then closes the agent and the sandbox, also when the agent fails to close", async () => {
     const order: string[] = [];
     const agent = {
       start: vi.fn(),
@@ -32,14 +32,22 @@ describe("shutDown", () => {
       }),
     };
 
+    const webhookDelivery = {
+      stop: vi.fn(() => {
+        order.push("webhooks");
+        return Promise.resolve();
+      }),
+    };
+
     await shutDown({
       agent,
       sandbox,
       timerScheduler,
+      webhookDelivery,
       logger: pino({ level: "silent" }),
     });
 
-    expect(order).toEqual(["timers", "agent", "sandbox"]);
+    expect(order).toEqual(["timers", "webhooks", "agent", "sandbox"]);
   });
 
   it("exits after the shutdown and a grace time, or at once on a second signal", async () => {

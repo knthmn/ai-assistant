@@ -22,6 +22,8 @@ import type { SecretService } from "@/server/services/SecretService";
 import type { SkillService } from "@/server/services/SkillService";
 import type { TimerService } from "@/server/services/TimerService";
 import type { UploadService } from "@/server/services/UploadService";
+import type { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
+import type { WebhookService } from "@/server/services/WebhookService";
 import type { WebService } from "@/server/services/WebService";
 import type { WebSettingsService } from "@/server/services/WebSettingsService";
 import type { TimerScheduler } from "@/server/timers/TimerScheduler";
@@ -42,6 +44,8 @@ export type Cradle = {
   message: MessageService;
   memory: MemoryService;
   skill: SkillService;
+  webhook: WebhookService;
+  webhookDelivery: WebhookDeliveryService;
   upload: UploadService;
   assistant: AssistantService;
   auth: AuthService;

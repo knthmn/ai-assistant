@@ -28,10 +28,12 @@ import { createSkillsExtension } from "@/server/agent/skillsExtension";
 import { createSubagentExtension } from "@/server/agent/subagentExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
+import { createWebhookExtension } from "@/server/agent/webhookExtension";
 import type { Cradle } from "@/server/cradle";
 
 export class AssistantService {
   #started: Promise<void> | undefined;
+  #isStarted = false;
   #inFlight = 0;
   constructor(private deps: Cradle) {}
 
@@ -40,12 +42,18 @@ export class AssistantService {
       .then((extensions) => this.deps.agent.start(extensions))
       .then(() => {
         this.deps.timerScheduler.start(this.deps.timer);
+        this.#isStarted = true;
+        this.deps.webhookDelivery.start();
       })
       .catch((error: unknown) => {
         this.#started = undefined;
         this.deps.logger.error({ err: error }, "Could not start the agent");
       });
     return this.#started;
+  }
+
+  public isStarted(): boolean {
+    return this.#isStarted;
   }
 
   async #extensions(): Promise<Extension[]> {
@@ -96,6 +104,7 @@ export class AssistantService {
       }),
       createSkillsExtension({ skill: this.deps.skill }),
       createTimersExtension({ timer: this.deps.timer }),
+      createWebhookExtension({ webhook: this.deps.webhook }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));
   }

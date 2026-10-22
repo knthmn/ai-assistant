@@ -10,12 +10,18 @@ export async function shutDown(
   cradle: Pick<Cradle, "agent" | "logger"> & {
     sandbox: Pick<Cradle["sandbox"], "close">;
     timerScheduler: Pick<Cradle["timerScheduler"], "close">;
+    webhookDelivery: Pick<Cradle["webhookDelivery"], "stop">;
   },
 ) {
   try {
     await cradle.timerScheduler.close();
   } catch (error) {
     cradle.logger.error({ err: error }, "Could not stop the timers");
+  }
+  try {
+    await cradle.webhookDelivery.stop();
+  } catch (error) {
+    cradle.logger.error({ err: error }, "Could not stop the webhook delivery");
   }
   try {
     await cradle.agent.close();

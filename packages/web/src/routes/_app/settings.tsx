@@ -11,6 +11,7 @@ import { OAuthSection } from "./-settings/OAuthSection";
 import { SecretsSection } from "./-settings/SecretsSection";
 import { SkillsSection } from "./-settings/SkillsSection";
 import { TimersSection } from "./-settings/TimersSection";
+import { WebhooksSection } from "./-settings/WebhooksSection";
 import { WebSettingsSection } from "./-settings/WebSettingsSection";
 
 export const Route = createFileRoute("/_app/settings")({
@@ -61,6 +62,7 @@ function SettingsPage() {
           onConnectedShown={onConnectedShown}
         />
         <TimersSection />
+        <WebhooksSection />
         <MemorySection />
         <SkillsSection />
       </div>

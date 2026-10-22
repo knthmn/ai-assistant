@@ -6,6 +6,7 @@ import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
 import { skillRouter } from "@/server/endpoints/skill.router";
 import { timerRouter } from "@/server/endpoints/timer.router";
+import { webhookRouter } from "@/server/endpoints/webhook.router";
 import { webSettingsRouter } from "@/server/endpoints/webSettings.router";
 
 export const appRouter = {
@@ -18,4 +19,5 @@ export const appRouter = {
   timer: timerRouter,
   webSettings: webSettingsRouter,
   browser: browserRouter,
+  webhook: webhookRouter,
 };
