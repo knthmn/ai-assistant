@@ -1,4 +1,5 @@
 import { authRouter } from "@/server/endpoints/auth.router";
+import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
 import { webSettingsRouter } from "@/server/endpoints/webSettings.router";
@@ -8,4 +9,5 @@ export const appRouter = {
   chat: chatRouter,
   secret: secretRouter,
   webSettings: webSettingsRouter,
+  browser: browserRouter,
 };

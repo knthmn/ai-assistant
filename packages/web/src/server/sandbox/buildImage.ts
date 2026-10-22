@@ -18,9 +18,13 @@ import {
   parseSpecialModes,
   readCurrentImage,
   SPECIAL_MODES_FILE,
+  VIEWER_CLIENT_DIR,
 } from "./images.ts";
 
 const IMAGE_TAG = "ai-assistant-sandbox:latest";
+const VIEWER_CLIENT_STAGE = "kasmvnc";
+const VIEWER_CLIENT_TAG = "ai-assistant-sandbox-viewer:latest";
+const VIEWER_CLIENT_SOURCE = "/viewer-client";
 const dockerContext = fileURLToPath(
   new URL("../../../sandbox", import.meta.url),
 );
@@ -53,6 +57,20 @@ print(`Building ${IMAGE_TAG} for ${platform}`);
 execFileSync(
   "docker",
   ["build", "--platform", platform, "-t", IMAGE_TAG, dockerContext],
+  { stdio: "inherit" },
+);
+execFileSync(
+  "docker",
+  [
+    "build",
+    "--platform",
+    platform,
+    "--target",
+    VIEWER_CLIENT_STAGE,
+    "-t",
+    VIEWER_CLIENT_TAG,
+    dockerContext,
+  ],
   { stdio: "inherit" },
 );
 
@@ -98,6 +116,25 @@ if (buildId === undefined) {
   throw new Error("The guest image has no build ID");
 }
 writeFileSync(join(outputDir, SPECIAL_MODES_FILE), specialModes);
+
+const container = execFileSync(
+  "docker",
+  ["create", "--platform", platform, VIEWER_CLIENT_TAG],
+  { encoding: "utf8" },
+).trim();
+try {
+  execFileSync(
+    "docker",
+    [
+      "cp",
+      `${container}:${VIEWER_CLIENT_SOURCE}`,
+      join(outputDir, VIEWER_CLIENT_DIR),
+    ],
+    { stdio: "inherit" },
+  );
+} finally {
+  execFileSync("docker", ["rm", container], { stdio: "ignore" });
+}
 
 const target = imageDirectory(paths, buildId);
 if (existsSync(target)) {

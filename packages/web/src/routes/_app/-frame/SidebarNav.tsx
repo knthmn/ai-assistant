@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { MessageSquareIcon, SettingsIcon } from "lucide-react";
+import { GlobeIcon, MessageSquareIcon, SettingsIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -34,6 +34,12 @@ export function SidebarNav({
             >
               <MessageSquareIcon aria-hidden />
               <Trans>Chat</Trans>
+            </Link>
+          </li>
+          <li>
+            <Link to="/browser" className={linkClassName} onClick={onNavigate}>
+              <GlobeIcon aria-hidden />
+              <Trans>Browser</Trans>
             </Link>
           </li>
           <li>

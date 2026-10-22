@@ -1,0 +1,183 @@
+#!/bin/sh
+set -eu
+
+. /etc/environment
+export PATH
+export DISPLAY=:1
+
+PROFILE=/persist/browser/profile
+DOWNLOADS=/root/Downloads
+CDP_PORT=9222
+VNC_PORT=6901
+WIDTH=1280
+HEIGHT=800
+LOG_DIR=/var/log/browser-desktop
+STATE_DIR=/run/browser-desktop
+EMPTY_WWW=$STATE_DIR/www
+VIEWER_SECRET=$STATE_DIR/viewer-secret
+VIEWER_PASSWORDS=$STATE_DIR/viewer-passwords
+LAST_USE=$STATE_DIR/last-use
+CA_FILE=/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
+NSS_DB=/root/.pki/nssdb
+LIB=/usr/local/lib/browser-desktop
+
+alive() {
+  ps -eo stat=,comm= | awk -v name="$1" '$1 !~ /^Z/ && $2 == name { found = 1 } END { exit !found }'
+}
+
+cdp_ready() {
+  curl -fsS -m 2 "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null 2>&1
+}
+
+wait_for() {
+  tries=$1
+  shift
+  while [ "$tries" -gt 0 ]; do
+    if "$@"; then
+      return 0
+    fi
+    tries=$((tries - 1))
+    sleep 0.5
+  done
+  return 1
+}
+
+chromium_gone() {
+  ! alive chromium
+}
+
+display_ready() {
+  [ -S /tmp/.X11-unix/X1 ]
+}
+
+trust_gondolin_ca() {
+  mkdir -p "$NSS_DB"
+  if [ ! -f "$NSS_DB/cert9.db" ]; then
+    certutil -d "sql:$NSS_DB" -N --empty-password
+  fi
+  certutil -d "sql:$NSS_DB" -D -n gondolin-mitm-ca >/dev/null 2>&1 || true
+  if [ -f "$CA_FILE" ]; then
+    certutil -d "sql:$NSS_DB" -A -t "C,," -n gondolin-mitm-ca -i "$CA_FILE"
+  fi
+}
+
+create_viewer_secret() {
+  umask 077
+  rm -f "$VIEWER_PASSWORDS"
+  head -c 32 /dev/urandom | base64 | tr -d '\n/+=' >"$VIEWER_SECRET"
+  secret=$(cat "$VIEWER_SECRET")
+  printf '%s\n%s\n' "$secret" "$secret" | kasmvncpasswd -u viewer -wo "$VIEWER_PASSWORDS" >/dev/null
+}
+
+start() {
+  mkdir -p "$LOG_DIR" "$DOWNLOADS" "$PROFILE" "$EMPTY_WWW" /tmp/.X11-unix
+  chmod 700 "$STATE_DIR"
+  chmod 1777 /tmp/.X11-unix
+  if ! alive Xvnc; then
+    create_viewer_secret
+    rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
+    mkdir -p /root/.vnc
+    touch /root/.Xauthority
+    setsid Xvnc :1 -geometry "${WIDTH}x${HEIGHT}" -depth 24 \
+      -interface 127.0.0.1 -websocketPort "$VNC_PORT" \
+      -httpd "$EMPTY_WWW" -KasmPasswordFile "$VIEWER_PASSWORDS" \
+      -SecurityTypes None -sslOnly 0 -BlacklistThreshold 1000000 \
+      -AlwaysShared -publicIP 127.0.0.1 \
+      >"$LOG_DIR/xvnc.log" 2>&1 </dev/null 9>&- &
+    if ! wait_for 20 display_ready; then
+      echo "The browser display did not start. See $LOG_DIR/xvnc.log." >&2
+      exit 1
+    fi
+  fi
+  if ! alive openbox; then
+    setsid openbox >"$LOG_DIR/openbox.log" 2>&1 </dev/null 9>&- &
+  fi
+  if ! cdp_ready; then
+    pkill -x chromium 2>/dev/null || true
+    trust_gondolin_ca
+    rm -f "$PROFILE"/Singleton*
+    setsid chromium \
+      --no-sandbox \
+      --user-data-dir="$PROFILE" \
+      --remote-debugging-address=127.0.0.1 \
+      --remote-debugging-port="$CDP_PORT" \
+      --start-maximized \
+      --no-first-run \
+      --no-default-browser-check \
+      --hide-crash-restore-bubble \
+      --password-store=basic \
+      >"$LOG_DIR/chromium.log" 2>&1 </dev/null 9>&- &
+    if ! wait_for 60 cdp_ready; then
+      echo "The browser did not start. See $LOG_DIR/chromium.log." >&2
+      exit 1
+    fi
+  fi
+  touch "$LAST_USE"
+}
+
+stop() {
+  if cdp_ready; then
+    node "$LIB/close.mjs" "$CDP_PORT" || true
+    wait_for 20 chromium_gone || true
+  fi
+  pkill -x chromium 2>/dev/null || true
+  pkill -x openbox 2>/dev/null || true
+  pkill -x Xvnc 2>/dev/null || true
+  rm -f "$LAST_USE"
+}
+
+reset_screen() {
+  if alive Xvnc; then
+    xrandr -s "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || xrandr --fb "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || true
+  fi
+}
+
+viewer_closed() {
+  if alive Xvnc; then
+    reset_screen
+    touch "$LAST_USE"
+  fi
+}
+
+viewer_secret() {
+  if alive Xvnc && [ -s "$VIEWER_SECRET" ]; then
+    cat "$VIEWER_SECRET"
+  else
+    exit 3
+  fi
+}
+
+awake_seconds() {
+  limit=$1
+  if ! alive Xvnc || [ ! -f "$LAST_USE" ]; then
+    echo 0
+    return
+  fi
+  idle=$(($(date +%s) - $(stat -c %Y "$LAST_USE")))
+  remaining=$((limit - idle))
+  if [ "$remaining" -lt 0 ]; then
+    remaining=0
+  fi
+  echo "$remaining"
+}
+
+command=${1:-}
+case "$command" in
+  start | stop | viewer-closed)
+    mkdir -p /run/lock
+    exec 9>/run/lock/browser-desktop.lock
+    flock 9
+    ;;
+esac
+
+case "$command" in
+  start) start ;;
+  stop) stop ;;
+  viewer-closed) viewer_closed ;;
+  viewer-secret) viewer_secret ;;
+  awake-seconds) awake_seconds "${2:?Usage: browser-desktop awake-seconds SECONDS}" ;;
+  *)
+    echo "Usage: browser-desktop start|stop|viewer-closed|viewer-secret|awake-seconds SECONDS" >&2
+    exit 2
+    ;;
+esac

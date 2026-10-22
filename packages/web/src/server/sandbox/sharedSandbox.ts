@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import type { SandboxConfig } from "../config.ts";
 import type { Paths } from "../paths.ts";
 import type { SecretRuntime } from "../secrets/SecretRuntime.ts";
+import { browserSandboxOptions } from "./browserDesktop.ts";
 import { createGondolinDriver, detectAccelerator } from "./gondolinDriver.ts";
 import { Sandbox } from "./Sandbox.ts";
 
@@ -16,9 +17,11 @@ export function createGondolinSandbox(
   paths: Paths,
   config: SandboxConfig,
   secrets: SecretRuntime,
+  appOrigin: string,
 ): Sandbox {
   return new Sandbox({
-    driver: createGondolinDriver(paths, secrets),
+    driver: createGondolinDriver(paths, secrets, appOrigin, deps.logger),
+    ...browserSandboxOptions(config),
     paths,
     config,
     logger: deps.logger,
@@ -35,11 +38,12 @@ export function getSharedSandbox(
   paths: Paths,
   config: SandboxConfig,
   secrets: SecretRuntime,
+  appOrigin: string,
 ): Sandbox {
   globalThis.sharedSandboxes ??= new Map();
   let sandbox = globalThis.sharedSandboxes.get(paths.root);
   if (sandbox === undefined) {
-    sandbox = createGondolinSandbox(deps, paths, config, secrets);
+    sandbox = createGondolinSandbox(deps, paths, config, secrets, appOrigin);
     globalThis.sharedSandboxes.set(paths.root, sandbox);
   }
   return sandbox;

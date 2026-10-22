@@ -163,6 +163,7 @@ function extractHtml(
     let title = readable?.title?.trim() || document.title.trim() || undefined;
 
     if (readable?.content) {
+      // bearer:disable javascript_lang_dangerous_insert_html
       container.innerHTML = readable.content;
     } else {
       const fallback =

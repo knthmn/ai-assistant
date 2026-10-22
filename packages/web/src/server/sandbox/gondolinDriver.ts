@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 
+import type { Logger } from "pino";
+
 import type { Paths } from "../paths.ts";
+import { createAppBlockingHooks } from "./appBlockHooks.ts";
 import type {
   Accelerator,
   ExecResult,
@@ -21,13 +24,15 @@ export function createGondolinDriver(
   paths: GondolinStatePaths &
     Pick<Paths, "sandboxGondolinCerts" | "sandboxTemp">,
   secrets: SecretHookSource,
+  appOrigin: string,
+  logger: Pick<Logger, "warn">,
 ): SandboxDriver {
   configureGondolinState(paths);
   process.env["TMPDIR"] = paths.sandboxTemp;
   const mitmCertDir = paths.sandboxGondolinCerts;
   let sdk: Promise<Gondolin> | undefined;
   const loadSdk = () => (sdk ??= import("@earendil-works/gondolin"));
-  let httpHooks: ReturnType<typeof createSecretHttpHooks> | undefined;
+  let httpHooks: ReturnType<typeof createAppBlockingHooks> | undefined;
 
   return {
     async checkpointImage(path) {
@@ -37,7 +42,19 @@ export function createGondolinDriver(
     async boot(source, settings) {
       const gondolin = await loadSdk();
       const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } = gondolin;
-      httpHooks ??= createSecretHttpHooks(gondolin, secrets);
+      httpHooks ??= createAppBlockingHooks(
+        createSecretHttpHooks(gondolin, secrets),
+        {
+          origin: appOrigin,
+          onLookupError: (error) => {
+            // bearer:disable javascript_lang_logger_leak
+            logger.warn(
+              { err: error },
+              "Could not resolve the app host name; the sandbox may block network access until it resolves",
+            );
+          },
+        },
+      );
       const options = {
         sandbox: {
           imagePath: source.imageDir,
@@ -71,9 +88,15 @@ export function createGondolinDriver(
 
 function wrapVm(vm: Vm): SandboxVm {
   let closeSsh: (() => Promise<void>) | undefined;
+  let closeIngress: (() => Promise<void>) | undefined;
   const releaseSsh = async () => {
     const close = closeSsh;
     closeSsh = undefined;
+    await close?.();
+  };
+  const releaseIngress = async () => {
+    const close = closeIngress;
+    closeIngress = undefined;
     await close?.();
   };
   return {
@@ -98,11 +121,21 @@ function wrapVm(vm: Vm): SandboxVm {
         identityFile: access.identityFile,
       };
     },
+    async enableIngress(guestPort) {
+      vm.setIngressRoutes([
+        { prefix: "/", port: guestPort, stripPrefix: true },
+      ]);
+      const access = await vm.enableIngress({ listenHost: "127.0.0.1" });
+      closeIngress = () => access.close();
+      return { host: access.host, port: access.port };
+    },
     async checkpoint(path) {
+      await releaseIngress();
       await releaseSsh();
       await vm.checkpoint(path);
     },
     async close() {
+      await releaseIngress().catch(() => undefined);
       await releaseSsh().catch(() => undefined);
       await vm.close();
     },

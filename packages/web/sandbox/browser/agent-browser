@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+REAL=/opt/agent-browser/node_modules/.bin/agent-browser
+
+case "${1:-}" in
+  "" | -h | --help | help | -V | --version | skills | doctor) ;;
+  *) /usr/local/bin/browser-desktop start ;;
+esac
+
+export AGENT_BROWSER_CDP="${AGENT_BROWSER_CDP:-9222}"
+exec "$REAL" "$@"

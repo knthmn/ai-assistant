@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Paths } from "../paths.ts";
 
 export const SPECIAL_MODES_FILE = "special-modes.txt";
+export const VIEWER_CLIENT_DIR = "viewer-client";
 
 type SpecialMode = { mode: string; path: string };
 
@@ -15,6 +16,10 @@ export function imageDirectory(paths: ImagePaths, buildId: string): string {
 
 export function imageExists(paths: ImagePaths, buildId: string): boolean {
   return existsSync(join(imageDirectory(paths, buildId), "manifest.json"));
+}
+
+export function viewerClientDirectory(imageDir: string): string {
+  return join(imageDir, VIEWER_CLIENT_DIR);
 }
 
 export function readCurrentImage(paths: ImagePaths): string | undefined {

@@ -1,0 +1,9 @@
+{
+  "RestoreOnStartup": 1,
+  "PasswordManagerEnabled": false,
+  "DownloadDirectory": "/root/Downloads",
+  "PromptForDownloadLocation": false,
+  "BrowserSignin": 0,
+  "MetricsReportingEnabled": false,
+  "DefaultBrowserSettingEnabled": false
+}

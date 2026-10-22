@@ -13,6 +13,7 @@ import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { MessageService } from "@/server/services/MessageService";
+import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import type { SecretService } from "@/server/services/SecretService";
 import type { UploadService } from "@/server/services/UploadService";
 import type { WebService } from "@/server/services/WebService";
@@ -29,7 +30,7 @@ export type Cradle = {
   config: Config;
   database: Drizzle;
   agent: AgentHarness;
-  sandbox: Pick<Sandbox, "hold" | "close">;
+  sandbox: Pick<Sandbox, "hold" | "keepAwake" | "close" | "running" | "onStop">;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   message: MessageService;
   upload: UploadService;
@@ -42,4 +43,5 @@ export type Cradle = {
   secretRuntime: SecretRuntime;
   redactor: Redactor;
   secret: SecretService;
+  browser: SandboxBrowserService;
 };

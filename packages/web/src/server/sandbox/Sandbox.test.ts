@@ -59,6 +59,13 @@ class FakeVm implements SandboxVm {
     });
   }
 
+  readonly ingressPorts: number[] = [];
+
+  enableIngress(guestPort: number) {
+    this.ingressPorts.push(guestPort);
+    return Promise.resolve({ host: "127.0.0.1", port: 7000 + guestPort });
+  }
+
   checkpoint(path: string) {
     this.checkpoints++;
     writeFileSync(path, this.buildId);
@@ -125,7 +132,15 @@ describe("Sandbox", () => {
   }
 
   function createSandbox(
-    options: { closeTimeoutMs?: number; platform?: NodeJS.Platform } = {},
+    options: {
+      closeTimeoutMs?: number;
+      platform?: NodeJS.Platform;
+      ingressPort?: number;
+      beforeStop?: (vm: SandboxVm) => Promise<void>;
+      beforeStopTimeoutMs?: number;
+      stayAwake?: (vm: SandboxVm) => Promise<number>;
+      stayAwakeLimitSeconds?: number;
+    } = {},
   ) {
     const sandbox = new Sandbox({
       ...options,
@@ -294,6 +309,187 @@ describe("Sandbox", () => {
     expect(driver.vms[0]?.checkpoints).toBe(1);
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(existsSync(paths.sandboxRootDisk)).toBe(true);
+  });
+
+  it("opens the ingress and reports the running machine", async () => {
+    await addImage("image-a");
+    const sandbox = createSandbox({ ingressPort: 6901 });
+
+    expect(sandbox.running()).toBeUndefined();
+    await sandbox.ensureRunning();
+
+    const running = sandbox.running();
+    expect(driver.vms[0]?.ingressPorts).toEqual([6901]);
+    expect(running?.ingress).toEqual({ host: "127.0.0.1", port: 13901 });
+    expect(running?.imageDir).toBe(join(paths.sandboxImages, "image-a"));
+    await running?.exec(["echo", "hello"]);
+    expect(driver.vms[0]?.commands.at(-1)).toEqual(["echo", "hello"]);
+  });
+
+  it("does not open an ingress without a port", async () => {
+    await addImage("image-a");
+    const sandbox = createSandbox();
+    await sandbox.ensureRunning();
+
+    expect(driver.vms[0]?.ingressPorts).toEqual([]);
+    expect(sandbox.running()?.ingress).toBeUndefined();
+  });
+
+  it("prepares the machine before each save", async () => {
+    await addImage("image-a");
+    const order: string[] = [];
+    const sandbox = createSandbox({
+      beforeStop: (vm) => {
+        expect(vm).toBe(driver.vms[0]);
+        order.push(`before:${String(driver.vms[0]?.checkpoints)}`);
+        return Promise.resolve();
+      },
+    });
+    await sandbox.ensureRunning();
+
+    await sandbox.close();
+
+    expect(order).toEqual(["before:0"]);
+    expect(driver.vms[0]?.checkpoints).toBe(1);
+    expect(sandbox.running()).toBeUndefined();
+  });
+
+  it("saves even when the preparation fails or hangs", async () => {
+    await addImage("image-a");
+    const failing = createSandbox({
+      beforeStop: () => Promise.reject(new Error("browser stuck")),
+    });
+    await failing.ensureRunning();
+    await failing.close();
+    expect(driver.vms[0]?.checkpoints).toBe(1);
+
+    const hanging = createSandbox({
+      beforeStop: () => new Promise(() => undefined),
+      beforeStopTimeoutMs: 10,
+    });
+    await hanging.ensureRunning();
+    await hanging.close();
+    expect(driver.vms[1]?.checkpoints).toBe(1);
+  });
+
+  it("stays awake while kept awake, but does not delay closing", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({ closeTimeoutMs: 30_000 });
+    await sandbox.ensureRunning();
+    const release = sandbox.keepAwake();
+    const stopped = vi.fn(release);
+    sandbox.onStop(stopped);
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(sandbox.state).toBe("running");
+
+    const closing = sandbox.close();
+    await vi.advanceTimersByTimeAsync(0);
+    await closing;
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(sandbox.state).toBe("closed");
+    expect(driver.vms[0]?.checkpoints).toBe(1);
+  });
+
+  it("keeps running for as long as the stay-awake check asks", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const answers = [120, 0];
+    const stayAwake = vi.fn(() => Promise.resolve(answers.shift() ?? 0));
+    const sandbox = createSandbox({ stayAwake, stayAwakeLimitSeconds: 600 });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(stayAwake).toHaveBeenCalledTimes(1);
+    expect(stayAwake).toHaveBeenCalledWith(driver.vms[0]);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stayAwake).toHaveBeenCalledTimes(2);
+    expect(sandbox.state).toBe("stopped");
+  });
+
+  it("stays awake at most the limit per idle period", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({
+      stayAwake: () => Promise.resolve(300),
+      stayAwakeLimitSeconds: 400,
+    });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(sandbox.state).toBe("stopped");
+
+    await sandbox.ensureRunning();
+    sandbox.hold()();
+    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
+    expect(sandbox.state).toBe("running");
+  });
+
+  it("gives a full stay-awake period again after a viewer closes", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({
+      stayAwake: () => Promise.resolve(300),
+      stayAwakeLimitSeconds: 400,
+    });
+    await sandbox.ensureRunning();
+    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
+
+    sandbox.keepAwake()();
+    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(sandbox.state).toBe("stopped");
+  });
+
+  it("stops when the stay-awake check fails", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({
+      stayAwake: () => Promise.reject(new Error("no browser")),
+      stayAwakeLimitSeconds: 600,
+    });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sandbox.state).toBe("stopped");
+  });
+
+  it("does not stop when work starts during the stay-awake check", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    let answer: (seconds: number) => void = () => undefined;
+    const sandbox = createSandbox({
+      stayAwake: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      stayAwakeLimitSeconds: 600,
+    });
+    await sandbox.ensureRunning();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const release = sandbox.hold();
+    answer(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sandbox.state).toBe("running");
+
+    release();
+    await vi.advanceTimersByTimeAsync(60_000);
+    answer(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sandbox.state).toBe("stopped");
   });
 
   it("resumes from the saved disk on the next use", async () => {

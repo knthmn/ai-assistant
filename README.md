@@ -128,13 +128,27 @@ A saved disk keeps the image it was made from. A new image applies after a reset
 
 The development server does not save the VM when it stops, because its app runs in a worker thread that gets no signals. The next start stops a VM left running and cleans up its files.
 
+### Agent browser
+
+The VM has a headed Chromium. The agent controls it with the [agent-browser](https://github.com/vercel-labs/agent-browser) CLI in `bash`; the first command starts a KasmVNC display, openbox and Chromium in the VM. The **Browser** page shows the same window after the user selects **Show the browser**, so the user can watch it and use it, for example for a CAPTCHA or a second factor. The page says the browser is not running until the agent uses it, and it never starts the VM.
+
+- After the last `agent-browser` command, or after the user closes the viewer, the VM stays up for `sandbox.browserIdleStopSeconds` (600 s) instead of `sandbox.idleStopSeconds`, so the user has time to take over on the same page. The VM counts this from what the browser reports, but never stays up longer than that per idle period. An open viewer also keeps the VM up, but does not delay a server shutdown.
+- The profile is in `/persist/browser/profile` (`persist/sandbox/browser/` on the host), so logins and open tabs survive a restart and are backed up. Chromium has no keyring in the VM, so the cookies in the backup are not encrypted. To sign out of everything, stop the server and delete `persist/sandbox/browser/`.
+- Downloads go to `/root/Downloads`. Chromium's password manager is off: the agent types credentials with secret bindings.
+- Before the VM saves its disk, the server closes Chromium, so the latest cookies are written.
+- The page relays the VNC WebSocket through the server at `/api/browser/viewer/websockify`, for signed-in users of the app's origin only. KasmVNC asks for a password that the VM makes each time the display starts; only the relay sends it, so other local processes and pages inside the VM cannot connect.
+- The viewer's HTML and JavaScript come from the host copy that `sandbox:build` takes from the pinned KasmVNC package (`viewer-client/` in the image directory), not from the VM, so the VM cannot run code on the app's origin. The server adds a script that ignores messages from other origins and turns off WebRTC, and the frame cannot navigate the app page.
+- The screen is 1280x800 and the page scales it. The clipboard works through the viewer's side panel only. The side panel also has the on-screen keyboard for phones. The viewer takes all keys while it has focus; Ctrl+Shift+1 moves focus back to the page.
+- The VM cannot reach the app's host name (`VITE_ORIGIN`), its addresses, or the server's own addresses. Gondolin also blocks private and loopback addresses. If the app is behind a shared proxy or CDN, other sites on the same addresses are blocked too. If the app's host name cannot be resolved, the last known addresses stay blocked; before the first successful lookup, the VM can reach no address.
+- Images built before the browser have no viewer files: rebuild the image and reset the VM to use the browser.
+
 ### Web search and page reading
 
 The agent has the `web_search` and `web_fetch` tools. Pick the default search provider in Settings: Exa (the default) or Brave. Exa works without a key through its free, rate-limited hosted service; add an Exa key to use your own account's limits. Brave needs an API key. Keys are write-only in Settings, and switching providers keeps each provider's key. A change applies to the next search, without a restart.
 
 The settings and keys are in `persist/config/web.json` (mode `0600`), so they are backed up with `persist/`. Search and page reading run in the server, not the VM, so the keys never enter the VM.
 
-`web_fetch` needs no search key and no VM. It returns the main content of an HTML page as Markdown, and plain text and JSON as they are. A request has a 20 s deadline, a 2 MiB download limit, and a 50 KiB output limit; truncated content says so. It does not run JavaScript or read PDFs. It refuses private, loopback and other non-public addresses, and the host name and addresses of the app (`VITE_ORIGIN`), also after DNS resolution and redirects. Other sites on the app's public IP address are refused too. These limits apply to `web_fetch` only: `bash` in the VM keeps open network access. A search that a restart interrupts can run again and cost a second provider request.
+`web_fetch` needs no search key and no VM. It returns the main content of an HTML page as Markdown, and plain text and JSON as they are. A request has a 20 s deadline, a 2 MiB download limit, and a 50 KiB output limit; truncated content says so. It does not run JavaScript or read PDFs. It refuses private, loopback and other non-public addresses, and the host name and addresses of the app (`VITE_ORIGIN`), also after DNS resolution and redirects. Other sites on the app's public IP address are refused too. `bash` in the VM keeps open network access, except for private addresses and the app (see [Agent browser](#agent-browser)). A search that a restart interrupts can run again and cost a second provider request.
 
 ### Agent secrets
 

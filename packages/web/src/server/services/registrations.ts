@@ -4,6 +4,7 @@ import type { Cradle } from "@/server/cradle";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { MessageService } from "@/server/services/MessageService";
+import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { UploadService } from "@/server/services/UploadService";
 import { WebService } from "@/server/services/WebService";
@@ -17,4 +18,5 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   webSettings: asClass(WebSettingsService).singleton(),
   web: asClass(WebService).singleton(),
   secret: asClass(SecretService).singleton(),
+  browser: asClass(SandboxBrowserService).singleton(),
 };

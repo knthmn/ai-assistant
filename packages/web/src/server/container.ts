@@ -55,6 +55,7 @@ export function createAppContainer(env: ServerEnv) {
     paths,
     config.sandbox,
     secretRuntime,
+    env.ORIGIN,
   );
 
   container.register({

@@ -1,3 +1,5 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { getConfig } from "@lingui/conf";
@@ -7,9 +9,16 @@ import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
+import type { Hooks } from "crossws";
+import nodeWebSocketAdapter, { type NodeAdapter } from "crossws/adapters/node";
 import { nitro } from "nitro/vite";
 import { imagetools } from "vite-imagetools";
-import { defineConfig, lazyPlugins } from "vite-plus";
+import { defineConfig, lazyPlugins, type Plugin } from "vite-plus";
+
+import {
+  MAX_VIEWER_MESSAGE_BYTES,
+  VIEWER_SOCKET_PATH,
+} from "./src/definitions/browser.defn";
 
 const packageDir = fileURLToPath(new URL(".", import.meta.url));
 const linguiConfig = getConfig({ cwd: packageDir });
@@ -22,6 +31,38 @@ const linguiPlugins = () => [
     ],
   }),
 ];
+
+function devViewerSocket(): Plugin {
+  return {
+    name: "dev-viewer-socket",
+    apply: "serve",
+    configureServer(server) {
+      let adapter: NodeAdapter | undefined;
+      server.httpServer?.on(
+        "upgrade",
+        (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+          const { pathname } = new URL(request.url ?? "/", "http://localhost");
+          if (pathname !== VIEWER_SOCKET_PATH) return;
+          void (async () => {
+            const { viewerSocketHooks } = (await server.ssrLoadModule(
+              "/src/server/browser/viewerSocketHooks.ts",
+            )) as { viewerSocketHooks: Partial<Hooks> };
+            adapter ??= nodeWebSocketAdapter({
+              hooks: viewerSocketHooks,
+              serverOptions: { maxPayload: MAX_VIEWER_MESSAGE_BYTES },
+            });
+            await adapter.handleUpgrade(request, socket, head);
+          })().catch((error: unknown) => {
+            server.config.logger.error(
+              `Could not open the browser viewer socket: ${String(error)}`,
+            );
+            socket.destroy();
+          });
+        },
+      );
+    },
+  };
+}
 
 export default defineConfig({
   test: {
@@ -50,6 +91,7 @@ export default defineConfig({
   plugins:
     lazyPlugins(() => [
       devtools(),
+      devViewerSocket(),
       tailwindcss(),
       tanstackStart(),
       react(),
@@ -71,6 +113,10 @@ export default defineConfig({
   nitro: {
     preset: process.env["NITRO_PRESET"] ?? "node-server",
     plugins: ["./src/server/boot.ts"],
+    features: { websocket: true },
+    routes: {
+      [VIEWER_SOCKET_PATH]: "./src/server/browser/viewerSocket.nitro.ts",
+    },
     traceDeps: [
       "@simplewebauthn/server",
       "@earendil-works/gondolin",

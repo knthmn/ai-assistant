@@ -21,10 +21,13 @@ export type SshEndpoint = {
   identityFile: string;
 };
 
+export type IngressEndpoint = { host: string; port: number };
+
 export interface SandboxVm {
   exec(command: readonly string[]): Promise<ExecResult>;
   writeFile(path: string, data: Uint8Array): Promise<void>;
   enableSsh(): Promise<SshEndpoint>;
+  enableIngress(guestPort: number): Promise<IngressEndpoint>;
   checkpoint(path: string): Promise<void>;
   close(): Promise<void>;
 }

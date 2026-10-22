@@ -28,10 +28,19 @@ import { serviceRegistrations } from "@/server/services/registrations";
 
 const TEST_SECRET_KEY = Buffer.alloc(32, 7);
 
+const stoppedSandbox: Cradle["sandbox"] = {
+  hold: () => () => undefined,
+  keepAwake: () => () => undefined,
+  close: () => Promise.resolve(),
+  running: () => undefined,
+  onStop: () => () => undefined,
+};
+
 export function useTestDependencies(
   options: {
     agent?: (deps: Pick<Cradle, "logger" | "redactor">) => AgentHarness;
     webTransport?: Cradle["webTransport"];
+    sandbox?: Cradle["sandbox"];
   } = {},
 ) {
   let dataDir: string | undefined;
@@ -74,10 +83,7 @@ export function useTestDependencies(
             Promise.reject(new Error("Unexpected web fetch in a test")),
         },
       ),
-      sandbox: asValue({
-        hold: () => () => undefined,
-        close: () => Promise.resolve(),
-      }),
+      sandbox: asValue(options.sandbox ?? stoppedSandbox),
       chatEvents: asValue(new EventPublisher()),
       secretCipher: asValue(createSecretCipher(TEST_SECRET_KEY)),
       secretRuntime: asValue(secretRuntime),

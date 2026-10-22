@@ -21,6 +21,7 @@ test.describe("Accessibility", () => {
   checkRoutes([
     { name: "home", path: "/" },
     { name: "settings", path: "/settings" },
+    { name: "browser", path: "/browser" },
   ]);
 });
 

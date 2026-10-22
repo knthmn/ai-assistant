@@ -1,11 +1,16 @@
 import { lookup, type LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
-import { networkInterfaces } from "node:os";
 import { promisify, types } from "node:util";
 
 import ipaddr from "ipaddr.js";
 import { Agent, fetch as httpFetch, type Dispatcher } from "undici";
 
+import {
+  hostInterfaceAddresses,
+  isLocalName,
+  normalizeAddress,
+  urlHostname,
+} from "@/server/net/addresses";
 import { WebError } from "@/server/web/errors";
 
 const resolveAll = promisify(lookup);
@@ -33,26 +38,6 @@ export type PublicPage = {
   contentType: string;
   inputTruncated: boolean;
 };
-
-function hostname(url: URL): string {
-  return url.hostname
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.$/, "")
-    .toLowerCase();
-}
-
-function localName(host: string): boolean {
-  return (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    (!host.includes(".") && !host.includes(":"))
-  );
-}
-
-function normalizeAddress(address: string): string {
-  return ipaddr.process(address).toNormalizedString();
-}
 
 function publicAddress(address: string): boolean {
   try {
@@ -159,17 +144,12 @@ export function createPublicHttp(options: {
   createDispatcher?: (lookup: LookupFunction) => Dispatcher;
   timeoutMs?: number;
 }) {
-  const originHost = hostname(new URL(options.origin));
+  const originHost = urlHostname(new URL(options.origin));
   const resolve: Resolve =
     options.resolve ?? ((host) => resolveAll(host, { all: true }));
   const request: Request =
     options.request ?? ((url, init) => httpFetch(url, init));
-  const interfaces =
-    options.interfaceAddresses ??
-    (() =>
-      Object.values(networkInterfaces()).flatMap(
-        (entries) => entries?.map((entry) => entry.address) ?? [],
-      ));
+  const interfaces = options.interfaceAddresses ?? hostInterfaceAddresses;
 
   async function addresses(
     host: string,
@@ -195,7 +175,7 @@ export function createPublicHttp(options: {
         : AbortSignal.any([callerSignal, deadline]);
     try {
       const denied = new Set(interfaces().map(normalizeAddress));
-      if (!localName(originHost) || ipaddr.isValid(originHost)) {
+      if (!isLocalName(originHost) || ipaddr.isValid(originHost)) {
         const appAddresses = await addresses(originHost, signal);
         if (appAddresses.length === 0) {
           throw new WebError(
@@ -214,13 +194,13 @@ export function createPublicHttp(options: {
       }
       const visited = new Set<string>();
       for (let hop = 0; hop <= 5; hop++) {
-        const host = hostname(url);
+        const host = urlHostname(url);
         if (
           !["http:", "https:"].includes(url.protocol) ||
           url.username !== "" ||
           url.password !== "" ||
           host === originHost ||
-          localName(host) ||
+          isLocalName(host) ||
           host.includes("%")
         )
           blocked();

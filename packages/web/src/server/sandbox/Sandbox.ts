@@ -6,6 +6,8 @@ import type { SandboxConfig } from "../config.ts";
 import type { Paths } from "../paths.ts";
 import type {
   Accelerator,
+  ExecResult,
+  IngressEndpoint,
   SandboxBootSource,
   SandboxDriver,
   SandboxVm,
@@ -22,6 +24,8 @@ import { removeOrphanedFiles, stopOrphanedVms } from "./leftovers.ts";
 export const SANDBOX_DAEMON_PATH = "/usr/local/lib/ai-assistant/pi-env";
 const SANDBOX_HOSTNAME = "sandbox";
 const CLOSE_TIMEOUT_MS = 30_000;
+const BEFORE_STOP_TIMEOUT_MS = 20_000;
+const STAY_AWAKE_TIMEOUT_MS = 10_000;
 const LONGEST_SOCKET_NAME = "gondolin-virtio-ingress-00000000.sock";
 const MAX_SOCKET_PATH_BYTES = 107;
 
@@ -53,6 +57,11 @@ type SandboxDeps = {
   logger: Logger;
   accelerator: () => Accelerator;
   daemonFile: string;
+  ingressPort?: number;
+  beforeStop?: (vm: SandboxVm) => Promise<void>;
+  stayAwake?: (vm: SandboxVm) => Promise<number>;
+  stayAwakeLimitSeconds?: number;
+  beforeStopTimeoutMs?: number;
   closeTimeoutMs?: number;
   leftovers?: Leftovers;
   platform?: NodeJS.Platform;
@@ -75,7 +84,18 @@ function systemLeftovers(paths: SandboxPaths): Leftovers {
   };
 }
 
-type Running = { vm: SandboxVm; ssh: SshEndpoint };
+type Running = {
+  vm: SandboxVm;
+  ssh: SshEndpoint;
+  ingress: IngressEndpoint | undefined;
+  imageDir: string;
+};
+
+type RunningSandbox = {
+  ingress: IngressEndpoint | undefined;
+  imageDir: string;
+  exec(command: readonly string[]): Promise<ExecResult>;
+};
 
 type State =
   | { kind: "stopped" }
@@ -87,6 +107,8 @@ type State =
 export class Sandbox {
   #state: State = { kind: "stopped" };
   #active = 0;
+  #awake = 0;
+  #stayAwakeBudgetSeconds: number | undefined;
   #idleTimer: ReturnType<typeof setTimeout> | undefined;
   #cleanedLeftovers = false;
   #closing: Promise<void> | undefined;
@@ -140,6 +162,14 @@ export class Sandbox {
     }
   }
 
+  public running(): RunningSandbox | undefined {
+    if (this.#state.kind !== "running") {
+      return undefined;
+    }
+    const { vm, ingress, imageDir } = this.#state.running;
+    return { ingress, imageDir, exec: (command) => vm.exec(command) };
+  }
+
   public onStop(listener: () => void): () => void {
     this.#stopListeners.add(listener);
     return () => this.#stopListeners.delete(listener);
@@ -147,6 +177,7 @@ export class Sandbox {
 
   public hold(): () => void {
     this.#active++;
+    this.#stayAwakeBudgetSeconds = undefined;
     this.#cancelIdleStop();
     let released = false;
     return () => {
@@ -156,6 +187,21 @@ export class Sandbox {
       released = true;
       this.#active--;
       this.#activityChanged?.();
+      this.#scheduleIdleStop();
+    };
+  }
+
+  public keepAwake(): () => void {
+    this.#awake++;
+    this.#stayAwakeBudgetSeconds = undefined;
+    this.#cancelIdleStop();
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      this.#awake--;
       this.#scheduleIdleStop();
     };
   }
@@ -208,17 +254,66 @@ export class Sandbox {
     });
   }
 
-  #scheduleIdleStop() {
+  #busy(): boolean {
+    return this.#active > 0 || this.#awake > 0;
+  }
+
+  #scheduleIdleStop(seconds = this.deps.config.idleStopSeconds) {
     this.#cancelIdleStop();
-    if (this.#active > 0 || this.#state.kind !== "running" || this.#closing) {
+    if (this.#busy() || this.#state.kind !== "running" || this.#closing) {
       return;
     }
     this.#idleTimer = setTimeout(() => {
       this.#idleTimer = undefined;
-      if (this.#active === 0 && this.#state.kind === "running") {
-        void this.#stop();
-      }
-    }, this.deps.config.idleStopSeconds * 1000);
+      void this.#idleExpired();
+    }, seconds * 1000);
+  }
+
+  async #idleExpired() {
+    const state = this.#state;
+    if (this.#busy() || state.kind !== "running") {
+      return;
+    }
+    this.#stayAwakeBudgetSeconds ??= this.deps.stayAwakeLimitSeconds ?? 0;
+    const seconds = Math.min(
+      await this.#stayAwakeSeconds(state.running.vm),
+      this.#stayAwakeBudgetSeconds,
+    );
+    if (
+      this.#state !== state ||
+      this.#busy() ||
+      this.#closing !== undefined ||
+      this.#idleTimer !== undefined
+    ) {
+      return;
+    }
+    if (seconds > 0) {
+      this.#stayAwakeBudgetSeconds -= seconds;
+      this.#scheduleIdleStop(seconds);
+    } else {
+      void this.#stop();
+    }
+  }
+
+  async #stayAwakeSeconds(vm: SandboxVm): Promise<number> {
+    const hook = this.deps.stayAwake;
+    if (hook === undefined) {
+      return 0;
+    }
+    try {
+      const seconds = await withTimeout(
+        hook(vm),
+        STAY_AWAKE_TIMEOUT_MS,
+        "The stay-awake check timed out",
+      );
+      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    } catch (error) {
+      this.deps.logger.warn(
+        { err: error },
+        "Could not check whether the sandbox should stay awake",
+      );
+      return 0;
+    }
   }
 
   #cancelIdleStop() {
@@ -242,24 +337,26 @@ export class Sandbox {
       }
     }
     const started = Date.now();
-    const promise = vm.checkpoint(this.deps.paths.sandboxRootDisk).then(
-      () => {
-        this.deps.logger.info(
-          {
-            durationMs: Date.now() - started,
-            bytes: statSync(this.deps.paths.sandboxRootDisk).size,
-          },
-          "Saved and stopped the sandbox",
-        );
-      },
-      async (error: unknown) => {
-        this.deps.logger.error(
-          { err: error },
-          "Could not save the sandbox; changes since the last save are lost",
-        );
-        await vm.close().catch(() => undefined);
-      },
-    );
+    const promise = this.#beforeStop(vm)
+      .then(() => vm.checkpoint(this.deps.paths.sandboxRootDisk))
+      .then(
+        () => {
+          this.deps.logger.info(
+            {
+              durationMs: Date.now() - started,
+              bytes: statSync(this.deps.paths.sandboxRootDisk).size,
+            },
+            "Saved and stopped the sandbox",
+          );
+        },
+        async (error: unknown) => {
+          this.deps.logger.error(
+            { err: error },
+            "Could not save the sandbox; changes since the last save are lost",
+          );
+          await vm.close().catch(() => undefined);
+        },
+      );
     const stopping = promise.finally(() => {
       if (this.#state.kind === "stopping" && this.#state.promise === stopping) {
         this.#state = { kind: "stopped" };
@@ -267,6 +364,25 @@ export class Sandbox {
     });
     this.#state = { kind: "stopping", promise: stopping };
     return stopping;
+  }
+
+  async #beforeStop(vm: SandboxVm): Promise<void> {
+    const hook = this.deps.beforeStop;
+    if (hook === undefined) {
+      return;
+    }
+    try {
+      await withTimeout(
+        hook(vm),
+        this.deps.beforeStopTimeoutMs ?? BEFORE_STOP_TIMEOUT_MS,
+        "The stop preparation timed out",
+      );
+    } catch (error) {
+      this.deps.logger.warn(
+        { err: error },
+        "Could not prepare the sandbox for stopping",
+      );
+    }
   }
 
   async #boot(): Promise<Running> {
@@ -308,12 +424,16 @@ export class Sandbox {
     try {
       await this.#prepare(vm, source);
       const ssh = await vm.enableSsh();
+      const ingress =
+        this.deps.ingressPort === undefined
+          ? undefined
+          : await vm.enableIngress(this.deps.ingressPort);
       // bearer:disable javascript_lang_logger_leak
       logger.info(
         { source: source.kind, durationMs: Date.now() - started },
         "Started the sandbox",
       );
-      return { vm, ssh };
+      return { vm, ssh, ingress, imageDir: source.imageDir };
     } catch (error) {
       await vm.close().catch(() => undefined);
       throw error;
@@ -431,5 +551,25 @@ async function checkedExec(vm: SandboxVm, command: readonly string[]) {
     throw new Error(
       `Sandbox setup failed (exit ${String(result.exitCode)}): ${result.stderr.trim()}`,
     );
+  }
+}
+
+async function withTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  message: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(message));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }

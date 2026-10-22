@@ -1,5 +1,8 @@
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 
+import { VIEWER_PATH_PREFIX } from "@/definitions/browser.defn";
+import { VIEWER_CONTENT_SECURITY_POLICY } from "@/server/browser/viewerFiles";
+
 export default createServerEntry({
   async fetch(request) {
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -20,7 +23,9 @@ export default createServerEntry({
     if (!headers.has("Cache-Control")) {
       headers.set("Cache-Control", "no-store");
     }
-    if (headers.get("Content-Type")?.startsWith("text/html")) {
+    if (new URL(request.url).pathname.startsWith(VIEWER_PATH_PREFIX)) {
+      headers.set("Content-Security-Policy", VIEWER_CONTENT_SECURITY_POLICY);
+    } else if (headers.get("Content-Type")?.startsWith("text/html")) {
       headers.set(
         "Content-Security-Policy",
         [

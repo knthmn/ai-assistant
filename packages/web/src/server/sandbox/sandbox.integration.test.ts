@@ -15,6 +15,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { registerEnvConformance } from "@earendil-works/pi-durable/testing";
 import { pino } from "pino";
+import { WebSocket } from "undici";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { configSchema } from "@/server/config";
@@ -23,11 +24,13 @@ import { createSandboxEnv } from "@/server/sandbox/env";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
 import { createGondolinSandbox } from "@/server/sandbox/sharedSandbox";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
+import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 
 const sourceDataDir = process.env["SANDBOX_IT_DATA_DIR"];
 const enabled = process.env["SANDBOX_IT"] === "1";
 const context = BACKGROUND_CONTEXT;
 const timeout = 300_000;
+const APP_ORIGIN = "https://httpbin.org";
 
 function createSandbox(
   paths: Paths,
@@ -39,6 +42,7 @@ function createSandbox(
     paths,
     configSchema.parse({ sandbox: { idleStopSeconds } }).sandbox,
     secrets,
+    APP_ORIGIN,
   );
 }
 
@@ -228,6 +232,89 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
         expect(rotated.output).toContain("Bearer it-rotated-value");
       } finally {
         await sandbox.close();
+      }
+    },
+    timeout,
+  );
+
+  it(
+    "shares a browser between the agent and a viewer and keeps its cookies",
+    async () => {
+      const first = createSandbox(paths);
+      const env = createSandboxEnv(first);
+      const release = first.hold();
+      try {
+        const browse = await run(
+          env,
+          "agent-browser open https://example.com && agent-browser get title && agent-browser screenshot /tmp/shot.png && test -s /tmp/shot.png && echo shot-ok",
+        );
+        expect(browse.exitCode, browse.output).toBe(0);
+        expect(browse.output).toContain("Example Domain");
+        expect(browse.output).toContain("shot-ok");
+
+        const cookie = await run(
+          env,
+          `agent-browser eval 'document.cookie = "it=kept; max-age=86400; secure"; document.cookie'`,
+        );
+        expect(cookie.output).toContain("it=kept");
+
+        const browser = new SandboxBrowserService({
+          sandbox: first,
+          logger: pino({ level: "silent" }),
+        });
+        await expect(browser.status()).resolves.toEqual({ running: true });
+        const target = await browser.viewerTarget();
+        expect(target).toBeDefined();
+        const greeting = await new Promise<string>((done, fail) => {
+          const socket = new WebSocket(target?.url ?? "", {
+            protocols: ["binary"],
+            headers: target?.headers ?? {},
+          });
+          socket.binaryType = "arraybuffer";
+          socket.addEventListener("message", (event) => {
+            done(Buffer.from(event.data as ArrayBuffer).toString("latin1"));
+            socket.close();
+          });
+          socket.addEventListener("error", () => {
+            fail(new Error("The viewer socket failed"));
+          });
+        });
+        expect(greeting).toMatch(/^RFB /);
+
+        const unauthenticated = await run(
+          env,
+          'curl -s -o /dev/null -w "%{http_code}" -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Origin: http://127.0.0.1:6901" http://127.0.0.1:6901/websockify',
+        );
+        expect(unauthenticated.output).toBe("401");
+
+        const awake = await run(
+          env,
+          'touch -d "-20 minutes" /run/browser-desktop/last-use && browser-desktop awake-seconds 600 && browser-desktop viewer-closed && browser-desktop awake-seconds 600',
+        );
+        const [stale, fresh] = awake.output.trim().split("\n").map(Number);
+        expect(stale).toBe(0);
+        expect(fresh).toBeGreaterThan(590);
+
+        const app = await run(
+          env,
+          'curl -s -o /dev/null -w "%{http_code}" https://httpbin.org/get',
+        );
+        expect(app.output).toBe("403");
+      } finally {
+        release();
+        await first.close();
+      }
+
+      const second = createSandbox(paths);
+      try {
+        const kept = await run(
+          createSandboxEnv(second),
+          "agent-browser open https://example.com && agent-browser eval 'document.cookie'",
+        );
+        expect(kept.exitCode, kept.output).toBe(0);
+        expect(kept.output).toContain("it=kept");
+      } finally {
+        await second.close();
       }
     },
     timeout,

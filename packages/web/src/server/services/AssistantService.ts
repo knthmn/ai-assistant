@@ -66,6 +66,7 @@ export class AssistantService {
       }),
       createMachineExtension({
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
+        browserIdleStopSeconds: this.deps.config.sandbox.browserIdleStopSeconds,
       }),
       createWebExtension({
         search: (input, signal) => this.deps.web.search(input, signal),
