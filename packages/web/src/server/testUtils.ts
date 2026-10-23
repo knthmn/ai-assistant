@@ -27,6 +27,8 @@ import { OAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createChatPresence } from "@/server/push/chatPresence";
 import { loadVapidKeys } from "@/server/push/vapid";
+import { KeepAwake } from "@/server/sandbox/KeepAwake";
+import { SandboxUnavailableError } from "@/server/sandbox/Sandbox";
 import { createSecretCipher } from "@/server/secrets/encryption";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
@@ -35,6 +37,8 @@ import { TimerScheduler } from "@/server/timers/TimerScheduler";
 const TEST_SECRET_KEY = Buffer.alloc(32, 7);
 
 const stoppedSandbox: Cradle["sandbox"] = {
+  ensureRunning: () =>
+    Promise.reject(new SandboxUnavailableError("it is not available in tests")),
   hold: () => () => undefined,
   keepAwake: () => () => undefined,
   close: () => Promise.resolve(),
@@ -49,6 +53,7 @@ export function useTestDependencies(
     oauthHttp?: Cradle["oauthHttp"];
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
+    keepAwake?: Cradle["keepAwake"];
     pushSenders?: Cradle["pushSenders"];
     claudeCommand?: string;
   } = {},
@@ -57,6 +62,7 @@ export function useTestDependencies(
   let database: Drizzle | undefined;
   let agent: AgentHarness | undefined;
   let timerScheduler: Cradle["timerScheduler"] | undefined;
+  let keepAwake: Cradle["keepAwake"] | undefined;
   let container: AwilixContainer<Cradle>;
   const agentSubmissions: InputSubmissionDraft[] = [];
 
@@ -86,6 +92,16 @@ export function useTestDependencies(
       createRecordingAgent(agentSubmissions);
     timerScheduler =
       options.timerScheduler ?? new TimerScheduler({ logger, redactor });
+    const config = configSchema.parse({});
+    const sandbox = options.sandbox ?? stoppedSandbox;
+    keepAwake =
+      options.keepAwake ??
+      new KeepAwake({
+        sandbox,
+        logger,
+        redactor,
+        maxMinutes: config.sandbox.maxKeepAwakeMinutes,
+      });
     container = createContainer<Cradle>({
       injectionMode: InjectionMode.PROXY,
       strict: true,
@@ -95,7 +111,7 @@ export function useTestDependencies(
       ...serviceRegistrations,
       logger: asValue(logger),
       paths: asValue(paths),
-      config: asValue(configSchema.parse({})),
+      config: asValue(config),
       database: asValue(database),
       agent: asValue(agent),
       modelRuntime: asValue(
@@ -112,7 +128,8 @@ export function useTestDependencies(
             Promise.reject(new Error("Unexpected web fetch in a test")),
         },
       ),
-      sandbox: asValue(options.sandbox ?? stoppedSandbox),
+      sandbox: asValue(sandbox),
+      keepAwake: asValue(keepAwake),
       chatEvents: asValue(new EventPublisher()),
       activityEvents: asValue(new EventPublisher()),
       chatPresence: asValue(createChatPresence()),
@@ -134,6 +151,7 @@ export function useTestDependencies(
 
   afterAll(async () => {
     try {
+      await keepAwake?.close();
       await timerScheduler?.close();
       await agent?.close();
       database?.$client.close();

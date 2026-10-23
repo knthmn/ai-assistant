@@ -26,6 +26,7 @@ describe("loadConfig", () => {
       diskSize: "16G",
       idleStopSeconds: 60,
       browserIdleStopSeconds: 600,
+      maxKeepAwakeMinutes: 1440,
       allowSoftwareEmulation: false,
     },
   };

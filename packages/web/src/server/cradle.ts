@@ -14,6 +14,7 @@ import type { Paths } from "@/server/paths";
 import type { ChatPresence } from "@/server/push/chatPresence";
 import type { PushSenders } from "@/server/push/PushSender";
 import type { VapidKeys } from "@/server/push/vapid";
+import type { KeepAwake } from "@/server/sandbox/KeepAwake";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { SecretCipher } from "@/server/secrets/encryption";
 import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
@@ -49,7 +50,14 @@ export type Cradle = {
   agent: AgentHarness;
   modelRuntime: ModelRuntime;
   modelSettings: ModelSettingsService;
-  sandbox: Pick<Sandbox, "hold" | "keepAwake" | "close" | "running" | "onStop">;
+  sandbox: Pick<
+    Sandbox,
+    "ensureRunning" | "hold" | "keepAwake" | "close" | "running" | "onStop"
+  >;
+  keepAwake: Pick<
+    KeepAwake,
+    "maxMinutes" | "start" | "keep" | "release" | "current" | "close"
+  >;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   activityEvents: EventPublisher<{ activity: ActivityChangedEvent }>;
   chatPresence: ChatPresence;

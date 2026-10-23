@@ -34,6 +34,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
+import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import {
   createSubagentExtension,
   SUBAGENT_REPORT_KIND,
@@ -177,6 +178,19 @@ describe("subagent extension", () => {
           defineTool({
             name: "set_timer",
             description: "Set a timer.",
+            parameters: Type.Object({}),
+            execute: () => Promise.resolve({ output: [] }),
+          }),
+        ],
+      }),
+    );
+    registry.install(
+      defineExtension({
+        name: KEEP_AWAKE_EXTENSION_NAME,
+        tools: [
+          defineTool({
+            name: "keep_machine_awake",
+            description: "Keep the machine awake.",
             parameters: Type.Object({}),
             execute: () => Promise.resolve({ output: [] }),
           }),

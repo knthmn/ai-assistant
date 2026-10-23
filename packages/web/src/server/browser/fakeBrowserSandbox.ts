@@ -6,6 +6,7 @@ import nodeWebSocketAdapter from "crossws/adapters/node";
 
 import type { Cradle } from "@/server/cradle";
 import type { ExecResult } from "@/server/sandbox/driver";
+import { SandboxUnavailableError } from "@/server/sandbox/Sandbox";
 
 type FakeBrowserSandbox = Cradle["sandbox"] & {
   start(imageDir: string): void;
@@ -27,6 +28,16 @@ export function createFakeBrowserSandbox(
     commands: [],
     // bearer:disable javascript_lang_hardcoded_secret
     viewerSecret: "fakeviewersecret0123",
+    ensureRunning() {
+      return imageDir === undefined
+        ? Promise.reject(new SandboxUnavailableError("it is not started"))
+        : Promise.resolve({
+            host: "127.0.0.1",
+            port: 22,
+            user: "root",
+            identityFile: "/dev/null",
+          });
+    },
     hold() {
       sandbox.holds++;
       let released = false;

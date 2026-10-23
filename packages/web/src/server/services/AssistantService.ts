@@ -17,6 +17,7 @@ import {
 } from "@/server/agent/assistantExtension";
 import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
+import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
 import { createMachineExtension } from "@/server/agent/machineExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
 import { createOAuthExtension } from "@/server/agent/oauthExtension";
@@ -43,6 +44,10 @@ export class AssistantService {
       .then((extensions) => this.deps.agent.start(extensions))
       .then(() => {
         this.deps.timerScheduler.start(this.deps.timer);
+        this.deps.keepAwake.start({
+          agent: this.deps.agent,
+          activity: this.deps.activity,
+        });
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
       })
@@ -109,6 +114,10 @@ export class AssistantService {
       }),
       createSkillsExtension({ skill: this.deps.skill }),
       createTimersExtension({ timer: this.deps.timer }),
+      createKeepAwakeExtension({
+        keepAwake: this.deps.keepAwake,
+        idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
+      }),
       createWebhookExtension({ webhook: this.deps.webhook }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));

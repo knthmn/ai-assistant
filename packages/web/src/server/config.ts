@@ -11,6 +11,7 @@ const sandboxConfigSchema = z
     diskSize: z.string().min(1).default("16G"),
     idleStopSeconds: z.int().min(1).default(60),
     browserIdleStopSeconds: z.int().min(0).default(600),
+    maxKeepAwakeMinutes: z.int().min(1).default(1440),
     allowSoftwareEmulation: z.boolean().default(false),
   })
   .strict();

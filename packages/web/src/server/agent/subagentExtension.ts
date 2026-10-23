@@ -25,6 +25,7 @@ import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
 } from "@/server/agent/assistantExtension";
+import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
@@ -37,6 +38,7 @@ const FAILURE_DETAIL_MAX_LENGTH = 1000;
 const EXCLUDED_EXTENSIONS = [
   ACTIVITY_EXTENSION_NAME,
   ASSISTANT_EXTENSION_NAME,
+  KEEP_AWAKE_EXTENSION_NAME,
   SUBAGENT_EXTENSION_NAME,
   TIMERS_EXTENSION_NAME,
   WEBHOOKS_EXTENSION_NAME,

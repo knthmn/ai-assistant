@@ -18,6 +18,7 @@ import { getSharedChatPresence } from "@/server/push/chatPresence";
 import { createWebPushSender } from "@/server/push/PushSender";
 import { loadVapidKeys, vapidSubject } from "@/server/push/vapid";
 import { createSandboxEnv } from "@/server/sandbox/env";
+import { getSharedKeepAwake } from "@/server/sandbox/KeepAwake";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
 import {
   createSecretCipher,
@@ -120,6 +121,14 @@ export function createAppContainer(env: ServerEnv) {
     ),
     modelRuntime: asValue(modelRuntime),
     sandbox: asValue(sandbox),
+    keepAwake: asValue(
+      getSharedKeepAwake(paths.root, {
+        sandbox,
+        logger,
+        redactor,
+        maxMinutes: config.sandbox.maxKeepAwakeMinutes,
+      }),
+    ),
     webTransport: asValue({
       search: searchWeb,
       fetch: createPublicHttp({ origin: env.ORIGIN }),
