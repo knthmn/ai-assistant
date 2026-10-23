@@ -16,6 +16,7 @@ import {
   type AgentModel,
   createAgentHarness,
 } from "@/server/agent/agentHarness";
+import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
 
 function setup(
   openStorage: () => Promise<MemoryStorage>,
@@ -157,5 +158,55 @@ describe("createAgentHarness", () => {
     await harness.close();
 
     expect(used).toEqual(["first:high", "second:high"]);
+  });
+
+  it("reports whether it works and the newest chat message it placed", async () => {
+    const faux = fauxProvider();
+    const harness = setup(() => Promise.resolve(new MemoryStorage()), faux);
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    faux.setResponses([
+      async () => {
+        started.resolve(undefined);
+        await gate.promise;
+        return fauxAssistantMessage("done");
+      },
+    ]);
+    await harness.start([extension]);
+    const states: AgentState[] = [];
+    const unwatch = harness.watch((state) => states.push(state));
+    expect(harness.state()).toEqual(IDLE_AGENT_STATE);
+
+    const reply = harness.submit({
+      type: "input",
+      content: "hello",
+      requestId: "m1",
+      entry: { kind: "chat.user", data: { messageId: "m1" } },
+    });
+    await started.promise;
+    await expect
+      .poll(() => harness.state())
+      .toEqual({
+        working: true,
+        subagentsWorking: 0,
+        lastPlacedChatMessageId: "m1",
+        awaitingReply: true,
+        replyReminded: false,
+      });
+
+    gate.resolve(undefined);
+    await reply;
+    await expect.poll(() => harness.state().working).toBe(false);
+    await harness.close();
+    unwatch();
+
+    expect(states.at(-1)).toEqual(IDLE_AGENT_STATE);
+    expect(states).toContainEqual({
+      working: false,
+      subagentsWorking: 0,
+      lastPlacedChatMessageId: "m1",
+      awaitingReply: true,
+      replyReminded: false,
+    });
   });
 });

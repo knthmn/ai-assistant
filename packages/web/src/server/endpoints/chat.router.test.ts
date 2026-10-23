@@ -22,7 +22,7 @@ import {
   CHAT_STREAM_LIFETIME_MS,
 } from "@/definitions/message.defn";
 import { chatRouter } from "@/server/endpoints/chat.router";
-import { useTestDependencies } from "@/server/testUtils";
+import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
 describe("chatRouter", () => {
   const { getContainer, nukeAppState, agentSubmissions, signedInHeaders } =
@@ -428,6 +428,7 @@ describe("chatRouter with a failing agent", () => {
       submit: () => Promise.reject(new Error("agent down")),
       enqueue: () => Promise.reject(new Error("agent down")),
       configureModel: () => Promise.resolve(),
+      ...agentStateStub(),
       close: () => Promise.resolve(),
     }),
   });

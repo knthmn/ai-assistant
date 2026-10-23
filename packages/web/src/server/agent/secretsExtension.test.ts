@@ -19,7 +19,7 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import { AssistantService } from "@/server/services/AssistantService";
-import { useTestDependencies } from "@/server/testUtils";
+import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
 const faux = fauxProvider();
 const commits: string[] = [];
@@ -276,6 +276,7 @@ describe("secrets extension", () => {
           Promise.reject(new Error("provider said hunter2-very-secret")),
         enqueue: () => Promise.resolve(),
         configureModel: () => Promise.resolve(),
+        ...agentStateStub(),
         close: () => Promise.resolve(),
       },
     });

@@ -178,7 +178,7 @@ describe("WebhookDeliveryService with the agent", () => {
     gate.resolve(undefined);
     await reply;
 
-    await expect.poll(() => calls).toEqual(["user", "webhook"]);
+    await expect.poll(() => calls).toEqual(["user", "after tool", "webhook"]);
     expect(chat()).toEqual(["user: Hello", "assistant: Hi"]);
   });
 

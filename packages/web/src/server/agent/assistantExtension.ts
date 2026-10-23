@@ -3,6 +3,8 @@ import { Type, type AssistantMessage } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
+  GenerationTask,
+  hook,
   section,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
@@ -15,6 +17,7 @@ import {
   type MessageLevel,
   messageLevels,
 } from "@/definitions/message.defn";
+import { REPLY_REMINDER } from "@/server/agent/agentState";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { toolSourceId } from "@/server/agent/toolSourceId";
@@ -23,7 +26,11 @@ import { formatSize } from "@/server/uploads/formatSize";
 const PROMPT = [
   "You are a personal assistant. You talk with one person in one continuous chat that never resets.",
   "Each user message starts with a line that gives its local time in brackets.",
-  "The user only sees what you send with the add_message tool. Reply to every user message with add_message.",
+  "The user only sees what you send with the add_message tool. Text outside add_message is not shown.",
+  "Reply to user messages with add_message. You can send several messages in one run.",
+  "When a new user message arrives while you work, first answer it with add_message if it needs an answer, then continue your work.",
+  "When the user waits for work that you expect to take about 2 minutes or more, first send one short normal message that says what you are doing. Send more updates only when the plan changes or you are blocked. Do not send such updates for background work.",
+  "When you have nothing more to do, end your turn without text.",
   "Set level to attention only for time-sensitive information or a decision or blocker that needs the user now. Set it to normal for information the user can read later.",
   "Keep replies short and plain, like a chat message.",
   "To send files to the user, put their paths on your machine in the files field of add_message.",
@@ -39,6 +46,7 @@ export type AssistantReply = {
 };
 
 export function createAssistantExtension(deps: {
+  needsReplyReminder: () => boolean;
   sendMessage: (
     reply: AssistantReply,
     env: ExecutionEnv | undefined,
@@ -48,7 +56,7 @@ export function createAssistantExtension(deps: {
   const addMessage = defineTool({
     name: "add_message",
     description:
-      "Send a chat message to the user. Use attention only for time-sensitive information or a decision or blocker that needs the user now. Use normal for information the user can read later. This is the only way the user sees your reply. It ends your run, so call log_activity before it when you need both.",
+      "Send a chat message to the user. Use attention only for time-sensitive information or a decision or blocker that needs the user now. Use normal for information the user can read later. This is the only way the user sees your reply. You can call it several times in a run.",
     parameters: Type.Object({
       level: Type.Union(messageLevels.map((level) => Type.Literal(level))),
       text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
@@ -94,7 +102,6 @@ export function createAssistantExtension(deps: {
                 : `Message sent with ${String(files.length)} files.`,
           },
         ],
-        control: { terminate: true },
       };
     },
   });
@@ -103,6 +110,12 @@ export function createAssistantExtension(deps: {
     name: ASSISTANT_EXTENSION_NAME,
     sections: [section("identity", () => PROMPT, { tag: false })],
     tools: [addMessage],
+    hooks: [
+      hook(GenerationTask, {
+        onYield: () =>
+          deps.needsReplyReminder() ? { continue: REPLY_REMINDER } : undefined,
+      }),
+    ],
   });
 }
 

@@ -33,9 +33,10 @@ import {
 import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import type { AgentReply } from "@/server/agent/agentHarness";
 import { createAgentHarness } from "@/server/agent/agentHarness";
+import { REPLY_REMINDER } from "@/server/agent/agentState";
 import type { ChatSignal } from "@/server/cradle";
 import { AssistantService } from "@/server/services/AssistantService";
-import { useTestDependencies } from "@/server/testUtils";
+import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
 const faux = fauxProvider();
 
@@ -122,6 +123,10 @@ describe("AssistantService", () => {
       ),
       { stopReason: "toolUse" },
     );
+  }
+
+  function endTurn() {
+    return fauxAssistantMessage([]);
   }
 
   function logActivity(text: string) {
@@ -331,11 +336,31 @@ describe("AssistantService", () => {
   });
 
   it("replies through add_message", async () => {
-    faux.setResponses([addMessage("Hi there")]);
+    faux.setResponses([addMessage("Hi there"), endTurn()]);
 
     await sendUserMessage("Hello");
 
     expect(chat()).toEqual(["user: Hello", "assistant: Hi there"]);
+    expect(faux.getPendingResponseCount()).toBe(0);
+  });
+
+  it("sends several messages in one run", async () => {
+    faux.setResponses([
+      addMessage("On it"),
+      fauxAssistantMessage(fauxToolCall("bash", { command: "echo work" }), {
+        stopReason: "toolUse",
+      }),
+      addMessage("Done"),
+      endTurn(),
+    ]);
+
+    await sendUserMessage("Do the work");
+
+    expect(chat()).toEqual([
+      "user: Do the work",
+      "assistant: On it",
+      "assistant: Done",
+    ]);
     expect(faux.getPendingResponseCount()).toBe(0);
   });
 
@@ -410,6 +435,7 @@ describe("AssistantService", () => {
     faux.setResponses([
       logActivity("Archived the receipt"),
       fauxAssistantMessage(fauxText("Done")),
+      endTurn(),
     ]);
 
     await sendUserMessage("Archive the receipt");
@@ -444,16 +470,60 @@ describe("AssistantService", () => {
     expect(faux.getPendingResponseCount()).toBe(0);
   });
 
-  it("does not send a plain text answer to the chat", async () => {
-    faux.setResponses([fauxAssistantMessage(fauxText("Plain answer"))]);
+  it("does not send a plain text answer to the chat and reminds the agent once", async () => {
+    let reminder: unknown;
+    faux.setResponses([
+      fauxAssistantMessage(fauxText("Plain answer")),
+      (context) => {
+        reminder = context.messages.at(-1)?.content;
+        return fauxAssistantMessage(fauxText("No reply needed"));
+      },
+    ]);
 
     await sendUserMessage("Hello");
 
+    expect(reminder).toBe(REPLY_REMINDER);
     expect(chat()).toEqual(["user: Hello"]);
+    expect(faux.getPendingResponseCount()).toBe(0);
+  });
+
+  it("does not remind the agent after a reply", async () => {
+    faux.setResponses([addMessage("Hi"), endTurn(), endTurn()]);
+
+    await sendUserMessage("Hello");
+
+    expect(chat()).toEqual(["user: Hello", "assistant: Hi"]);
+    expect(faux.getPendingResponseCount()).toBe(1);
+  });
+
+  it("does not report a failed reply when the agent replied before the run failed", async () => {
+    const failed: string[] = [];
+    const unsubscribe = getContainer().cradle.chatEvents.subscribe(
+      "chat",
+      (event) => {
+        if (event.type === "replyFailed") failed.push(event.messageId);
+      },
+    );
+    faux.setResponses([
+      addMessage("Hi"),
+      fauxAssistantMessage(fauxText(""), {
+        stopReason: "error",
+        errorMessage: "boom",
+      }),
+    ]);
+
+    try {
+      await sendUserMessage("Hello");
+    } finally {
+      unsubscribe();
+    }
+
+    expect(chat()).toEqual(["user: Hello", "assistant: Hi"]);
+    expect(failed).toEqual([]);
   });
 
   it("answers a message only once when it is submitted twice", async () => {
-    faux.setResponses([addMessage("Once"), addMessage("Twice")]);
+    faux.setResponses([addMessage("Once"), endTurn(), addMessage("Twice")]);
     const { message, assistant } = getContainer().cradle;
     const sent = message.append({
       author: "user",
@@ -557,6 +627,7 @@ describe("AssistantService", () => {
         return fauxAssistantMessage(fauxText("child result"));
       }
       if (last?.role === "toolResult") {
+        if (text.includes("Message sent")) return endTurn();
         return text.includes("Started") ? addMessage("On it") : addMessage("?");
       }
       if (text.includes("Research")) {
@@ -617,6 +688,7 @@ describe("AssistantService status", () => {
       },
       enqueue: () => Promise.resolve(),
       configureModel: () => Promise.resolve(),
+      ...agentStateStub(),
       close: () => Promise.resolve(),
     }),
   });
@@ -706,6 +778,7 @@ describe("AssistantService timers", () => {
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
       configureModel: () => Promise.resolve(),
+      ...agentStateStub(),
       close: () => Promise.resolve(),
     }),
     timerScheduler: {

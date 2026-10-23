@@ -17,7 +17,7 @@ import type {
 import type { AgentHarness, AgentModel } from "@/server/agent/agentHarness";
 import { modelsRouter } from "@/server/endpoints/models.router";
 import { DEFAULT_PROVIDER_OPTIONS } from "@/server/models/ModelSettingsStore";
-import { useTestDependencies } from "@/server/testUtils";
+import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
 const configured: AgentModel[] = [];
 
@@ -29,6 +29,7 @@ const agent = (): AgentHarness => ({
     configured.push(selection);
     return Promise.resolve();
   },
+  ...agentStateStub(),
   close: () => Promise.resolve(),
 });
 

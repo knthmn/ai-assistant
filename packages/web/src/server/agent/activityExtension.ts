@@ -48,7 +48,6 @@ const PROMPT = [
   `Give each entry a level. Levels, from low to high: ${LEVEL_GUIDE}`,
   "If a background input was intentionally ignored and you send no Chat message, log a verbose entry that names the input and explains why no action was needed.",
   "If a warning or failure needs the user to decide or act now, also send an attention Chat message. Activity itself never interrupts the user.",
-  "add_message ends your run. When you need both, call log_activity first, then add_message.",
   "Do not log routine reads, internal reasoning, raw tool calls, or ordinary discussion that belongs only in Chat.",
   "Activity is explanatory history, not a deduplication or workflow state store.",
   "For a background input, such as a timer wake, a webhook request or a subagent report, you may finish without add_message or log_activity when neither is useful. Always answer a user message with add_message.",

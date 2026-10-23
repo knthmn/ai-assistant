@@ -68,6 +68,10 @@ export class AssistantService {
     const redactor = this.deps.redactor;
     const extensions = [
       createAssistantExtension({
+        needsReplyReminder: () => {
+          const state = this.deps.agent.state();
+          return state.awaitingReply && !state.replyReminded;
+        },
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
       }),
@@ -171,7 +175,7 @@ export class AssistantService {
         entry: { kind: "chat.user", data: { messageId: message.id } },
       });
       if (reply.status === "unanswered") {
-        this.#publishReplyFailed(message.id);
+        if (!this.#answered(message.id)) this.#publishReplyFailed(message.id);
         this.deps.logger.warn(
           {
             messageId: message.id,
@@ -208,6 +212,15 @@ export class AssistantService {
         working: this.isWorking(),
       });
     }
+  }
+
+  #answered(messageId: string): boolean {
+    const state = this.deps.agent.state();
+    return (
+      state.lastPlacedChatMessageId !== undefined &&
+      state.lastPlacedChatMessageId >= messageId &&
+      !state.awaitingReply
+    );
   }
 
   #publishReplyFailed(messageId: string) {

@@ -14,6 +14,7 @@ import pinoPretty from "pino-pretty";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
 import type { AgentHarness } from "@/server/agent/agentHarness";
+import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
 import { createRedactor } from "@/server/agent/redaction";
 import { SESSION_COOKIE } from "@/server/auth/sessionCookie";
 import { createSession } from "@/server/auth/tokens";
@@ -180,6 +181,24 @@ export function useTestDependencies(
   return { getContainer, nukeAppState, agentSubmissions, signedInHeaders };
 }
 
+export function agentStateStub(initial: Partial<AgentState> = {}) {
+  let current: AgentState = { ...IDLE_AGENT_STATE, ...initial };
+  const listeners = new Set<(state: AgentState) => void>();
+  return {
+    state: () => current,
+    watch: (listener: (state: AgentState) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setState: (change: Partial<AgentState>) => {
+      current = { ...current, ...change };
+      for (const listener of listeners) listener(current);
+    },
+  };
+}
+
 function createRecordingAgent(
   submissions: InputSubmissionDraft[],
 ): AgentHarness {
@@ -194,6 +213,7 @@ function createRecordingAgent(
       return Promise.resolve();
     },
     configureModel: () => Promise.resolve(),
+    ...agentStateStub(),
     close: () => Promise.resolve(),
   };
 }

@@ -3,6 +3,7 @@ import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { REPLY_REMINDER } from "@/server/agent/agentState";
 import {
   createAssistantExtension,
   formatUserInput,
@@ -92,6 +93,7 @@ describe("assistant replies", () => {
   function setup() {
     const { message } = getContainer().cradle;
     const extension = createAssistantExtension({
+      needsReplyReminder: () => false,
       sendMessage: (reply) => {
         message.append({
           author: "assistant",
@@ -166,10 +168,20 @@ describe("assistant replies", () => {
     ]);
   });
 
-  it("does not store plain final model text", () => {
-    const { extension, replies } = setup();
+  it("reminds the agent of a message without a reply only when asked", () => {
+    let remind = true;
+    const extension = createAssistantExtension({
+      needsReplyReminder: () => remind,
+      sendMessage: () => Promise.resolve(ok(undefined)),
+    });
+    const onYield = (
+      extension.hooks?.[0] as
+        | { handlers: { onYield: () => unknown } }
+        | undefined
+    )?.handlers.onYield;
 
-    expect(extension.hooks).toBeUndefined();
-    expect(replies()).toEqual([]);
+    expect(onYield?.()).toEqual({ continue: REPLY_REMINDER });
+    remind = false;
+    expect(onYield?.()).toBeUndefined();
   });
 });

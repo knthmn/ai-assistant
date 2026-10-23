@@ -11,6 +11,8 @@ describe("shutDown", () => {
       submit: vi.fn(),
       enqueue: vi.fn(),
       configureModel: vi.fn(),
+      state: vi.fn(),
+      watch: vi.fn(),
       close: vi.fn(() => {
         order.push("agent");
         return Promise.reject(new Error("storage locked"));

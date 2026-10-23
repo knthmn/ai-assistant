@@ -14,6 +14,14 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Logger } from "pino";
 
+import {
+  type AgentState,
+  chatProgress,
+  IDLE_AGENT_STATE,
+  rootWorking,
+  sameAgentState,
+  subagentsWorking,
+} from "@/server/agent/agentState";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
@@ -37,10 +45,17 @@ export type AgentHarness = {
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
   configureModel(selection: AgentModel): Promise<void>;
+  state(): AgentState;
+  watch(listener: (state: AgentState) => void): () => void;
   close(): Promise<void>;
 };
 
-type Opened = { harness: Harness; root: Conversation };
+type Opened = {
+  harness: Harness;
+  root: Conversation;
+  state: () => AgentState;
+  dispose: () => void;
+};
 
 export type AgentModel = {
   provider: string;
@@ -59,6 +74,37 @@ export function createAgentHarness(options: {
   const context = BACKGROUND_CONTEXT;
   const registry = createRegistry();
   let opened: Promise<Opened> | undefined;
+  let active: Opened | undefined;
+  let published = IDLE_AGENT_STATE;
+  const listeners = new Set<(state: AgentState) => void>();
+
+  function publish() {
+    const next = active?.state() ?? IDLE_AGENT_STATE;
+    if (sameAgentState(next, published)) return;
+    published = next;
+    for (const listener of listeners) listener(next);
+  }
+
+  async function observe(harness: Harness, root: Conversation) {
+    const view = await root.viewState(context);
+    const graph = await harness.taskGraph(context);
+    const state = (): AgentState => ({
+      working: rootWorking(view.value),
+      subagentsWorking: subagentsWorking(graph.value, root.id),
+      ...chatProgress(view.value),
+    });
+    const unsubscribeView = view.subscribe(publish);
+    const unsubscribeGraph = graph.subscribe(publish);
+    return {
+      state,
+      dispose: () => {
+        unsubscribeView();
+        unsubscribeGraph();
+        view.dispose();
+        graph.dispose();
+      },
+    };
+  }
 
   async function open(): Promise<Opened> {
     const harness = await Harness.open(
@@ -82,7 +128,8 @@ export function createAgentHarness(options: {
     const root = await harness.root(context);
     const selection = options.activeModel();
     if (selection !== undefined) await applyModel(root, selection);
-    return { harness, root };
+    const observer = await observe(harness, root);
+    return { harness, root, ...observer };
   }
 
   async function applyModel(root: Conversation, selection: AgentModel) {
@@ -106,14 +153,23 @@ export function createAgentHarness(options: {
     );
   }
 
+  function setActive(value: Opened | undefined, previous?: Opened) {
+    if (previous !== undefined && active !== previous) return;
+    active = value;
+    publish();
+  }
+
   function getOpened(): Promise<Opened> {
     if (opened === undefined) {
       const current = open();
       opened = current;
       current.then(
-        ({ harness }) => {
-          void harness.closed.then(() => {
+        (value) => {
+          setActive(value);
+          void value.harness.closed.then(() => {
+            value.dispose();
             if (opened === current) opened = undefined;
+            setActive(undefined, value);
           });
         },
         () => {
@@ -189,11 +245,23 @@ export function createAgentHarness(options: {
       if (current === undefined) return;
       await applyModel((await current).root, selection);
     },
+    state() {
+      return active?.state() ?? IDLE_AGENT_STATE;
+    },
+    watch(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     async close() {
-      const current = opened;
+      const closing = opened;
       opened = undefined;
-      if (current !== undefined) {
-        await (await current).harness.close(context);
+      if (closing !== undefined) {
+        const value = await closing;
+        value.dispose();
+        setActive(undefined, value);
+        await value.harness.close(context);
       }
     },
   };
