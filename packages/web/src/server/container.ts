@@ -10,6 +10,7 @@ import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureSearchIndexes } from "@/server/database/searchIndex";
+import { getSharedModelRuntime } from "@/server/models/ModelRuntime";
 import { createOAuthHttp } from "@/server/oauth/oauthHttp";
 import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
@@ -78,6 +79,21 @@ export function createAppContainer(env: ServerEnv) {
     secretRuntime,
     oauthHttp,
   });
+  const modelRuntime = getSharedModelRuntime(paths, {
+    claudeCommand: env.CLAUDE_PATH ?? "claude",
+    onFallback: (event) => {
+      // bearer:disable javascript_lang_logger_leak
+      logger.warn(
+        {
+          primary: event.primary,
+          fallback: event.fallback,
+          error: redactor.redact(event.error),
+          until: new Date(event.until).toISOString(),
+        },
+        "The primary model failed; the agent uses the fallback model",
+      );
+    },
+  });
   const sandbox = getSharedSandbox(
     { logger },
     paths,
@@ -94,12 +110,15 @@ export function createAppContainer(env: ServerEnv) {
     database: asValue(database),
     agent: asValue(
       getSharedAgentHarness(
-        { logger, claudeCommand: env.CLAUDE_PATH ?? "claude" },
+        { logger },
         paths,
+        modelRuntime.agentModels,
+        () => modelRuntime.settings.read().primary,
         createSandboxEnv(sandbox),
         redactor,
       ),
     ),
+    modelRuntime: asValue(modelRuntime),
     sandbox: asValue(sandbox),
     webTransport: asValue({
       search: searchWeb,

@@ -42,7 +42,7 @@ describe("secrets extension", () => {
       return createAgentHarness({
         openStorage: () => Promise.resolve(new RecordingStorage()),
         models,
-        model: { provider: model.provider, modelId: model.id },
+        activeModel: () => ({ provider: model.provider, modelId: model.id }),
         logger,
         redactor,
         env: new NodeExecutionEnv({ cwd: machineDir }),
@@ -275,6 +275,7 @@ describe("secrets extension", () => {
         submit: () =>
           Promise.reject(new Error("provider said hunter2-very-secret")),
         enqueue: () => Promise.resolve(),
+        configureModel: () => Promise.resolve(),
         close: () => Promise.resolve(),
       },
     });

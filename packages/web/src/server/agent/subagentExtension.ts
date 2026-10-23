@@ -1,6 +1,7 @@
 import type { Context, JsonValue } from "@earendil-works/chord";
 import { type AssistantMessage, Type } from "@earendil-works/pi-ai";
 import {
+  AgentDoc,
   AssistantEntry,
   type ConversationId,
   configure,
@@ -14,6 +15,7 @@ import {
   LiveDoc,
   section,
   type ToolExecutionResult,
+  type Tx,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 
@@ -100,6 +102,27 @@ type SubagentDeps = {
   logger: Pick<Logger, "warn">;
 };
 
+async function followMainModel(
+  tx: Tx,
+  mainId: ConversationId,
+  childId: ConversationId,
+) {
+  const main = await tx.doc(AgentDoc, mainId);
+  if (main.model === undefined) return;
+  const child = await tx.doc(AgentDoc, childId);
+  if (
+    child.model?.provider === main.model.provider &&
+    child.model.modelId === main.model.modelId &&
+    child.thinkingLevel === main.thinkingLevel
+  ) {
+    return;
+  }
+  await configure(tx, childId, {
+    model: main.model,
+    thinkingLevel: main.thinkingLevel ?? null,
+  });
+}
+
 function createReporter(deps: SubagentDeps) {
   return defineTask<ReporterInput, ReporterState, null>({
     name: "agent.subagent-reporter",
@@ -128,6 +151,9 @@ function createReporter(deps: SubagentDeps) {
             );
             return;
           }
+          await runtime.commit(async (tx) => {
+            await followMainModel(tx, runtime.conversationId, conversationId);
+          }, context);
           const submission = await child.submit(
             {
               type: "input",

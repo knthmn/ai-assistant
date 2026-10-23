@@ -2,7 +2,11 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import {
+  type AuthContext,
+  createModels,
+  InMemoryCredentialStore,
+} from "@earendil-works/pi-ai";
 import {
   afterEach,
   beforeEach,
@@ -12,7 +16,10 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { AGENT_MODEL, createAgentModels } from "@/server/agent/models";
+import {
+  CLAUDE_CODE_PROVIDER,
+  claudeCodeProvider,
+} from "@/server/models/claudeCode";
 import { createFakeClaude } from "@/server/testFakeClaude";
 
 const ENVIRONMENT_NAMES = [
@@ -22,7 +29,12 @@ const ENVIRONMENT_NAMES = [
   "SERVER_SECRET",
 ];
 
-describe("createAgentModels", () => {
+const storedCredentialsOnly: AuthContext = {
+  env: () => Promise.resolve(undefined),
+  fileExists: () => Promise.resolve(false),
+};
+
+describe("claudeCodeProvider", () => {
   beforeEach(() => {
     for (const name of ENVIRONMENT_NAMES) {
       vi.stubEnv(name, `${name.toLowerCase()}-from-env`);
@@ -39,12 +51,15 @@ describe("createAgentModels", () => {
       mkdtempSync(join(tmpdir(), "ai-assistant-claude-")),
     );
     const credentials = new InMemoryCredentialStore();
-    const models = createAgentModels(credentials, {
-      command: claude.command,
-      configDir,
+    const models = createModels({
+      credentials,
+      authContext: storedCredentialsOnly,
     });
-    const model = models.getModel(AGENT_MODEL.provider, AGENT_MODEL.modelId);
-    if (model === undefined) throw new Error("agent model missing");
+    models.setProvider(
+      claudeCodeProvider({ command: claude.command, configDir }),
+    );
+    const model = models.getModel(CLAUDE_CODE_PROVIDER, "claude-sonnet-5-5");
+    if (model === undefined) throw new Error("Claude model missing");
     const send = () =>
       models.completeSimple(
         model,
@@ -65,7 +80,7 @@ describe("createAgentModels", () => {
 
   it("runs claude with the stored token and its own folders", async () => {
     const { claude, configDir, credentials, send } = setup();
-    await credentials.modify(AGENT_MODEL.provider, () =>
+    await credentials.modify(CLAUDE_CODE_PROVIDER, () =>
       Promise.resolve({
         type: "oauth",
         access: "sk-ant-oat01-test",

@@ -10,6 +10,7 @@ import { clearShownNotifications } from "@/lib/push";
 
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
+import { ModelNotice } from "./ModelNotice";
 import { Thread } from "./Thread";
 import { focusStep, threadMessages, visiblePending } from "./threadData";
 import { useAttachments } from "./useAttachments";
@@ -155,6 +156,7 @@ export function ChatPage() {
           onMessageFocused={clearFocus}
         />
       )}
+      <ModelNotice />
       <Composer
         ref={composerRef}
         onSend={send}

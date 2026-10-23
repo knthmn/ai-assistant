@@ -21,6 +21,7 @@ import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
 import { schema } from "@/server/database/schema";
+import { createModelRuntime } from "@/server/models/ModelRuntime";
 import { OAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createChatPresence } from "@/server/push/chatPresence";
@@ -48,6 +49,7 @@ export function useTestDependencies(
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
     pushSenders?: Cradle["pushSenders"];
+    claudeCommand?: string;
   } = {},
 ) {
   let dataDir: string | undefined;
@@ -95,6 +97,12 @@ export function useTestDependencies(
       config: asValue(configSchema.parse({})),
       database: asValue(database),
       agent: asValue(agent),
+      modelRuntime: asValue(
+        createModelRuntime(paths, {
+          claudeCommand: options.claudeCommand ?? "/nonexistent/claude",
+          onFallback: () => undefined,
+        }),
+      ),
       webTransport: asValue(
         options.webTransport ?? {
           search: () =>
@@ -185,6 +193,7 @@ function createRecordingAgent(
       submissions.push(draft);
       return Promise.resolve();
     },
+    configureModel: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
 }

@@ -2,36 +2,31 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  type AuthContext,
-  createModels,
   createProvider,
-  type CredentialStore,
+  type OAuthAuth,
   type Provider,
   type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 
-import { CLAUDE_CODE_PROVIDER, claudeOAuth } from "@/server/agent/claudeSignIn";
 import {
   API_ID,
   CLAUDE_CODE_MODELS,
 } from "@/server/vendor/pi-claude-code/model-catalog";
 import { streamClaudeCode } from "@/server/vendor/pi-claude-code/stream";
 
-export const AGENT_MODEL = {
-  provider: CLAUDE_CODE_PROVIDER,
-  modelId: "claude-sonnet-5-5",
-} as const;
+export const CLAUDE_CODE_PROVIDER = "claude-code";
 
 export type ClaudeCodeRuntime = {
   command: string;
   configDir: string;
 };
 
-const storedCredentialsOnly: AuthContext = {
-  env: () => Promise.resolve(undefined),
-  fileExists: () => Promise.resolve(false),
-};
+function claudeOAuth(): OAuthAuth {
+  const oauth = anthropicProvider().auth.oauth;
+  if (oauth === undefined) throw new Error("Anthropic has no sign-in");
+  return oauth;
+}
 
 export function claudeCodeProvider(
   runtime: ClaudeCodeRuntime,
@@ -67,17 +62,4 @@ export function claudeCodeProvider(
     })),
     api: { stream, streamSimple: stream },
   });
-}
-
-export function createAgentModels(
-  credentials: CredentialStore,
-  claude: ClaudeCodeRuntime,
-) {
-  registerBunOAuthFlows();
-  const models = createModels({
-    credentials,
-    authContext: storedCredentialsOnly,
-  });
-  models.setProvider(claudeCodeProvider(claude));
-  return models;
 }

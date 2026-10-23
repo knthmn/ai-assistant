@@ -88,7 +88,9 @@ function report(name: string, status: string, body: string) {
 }
 
 describe("subagent extension", () => {
-  const faux = fauxProvider();
+  const faux = fauxProvider({
+    models: [{ id: "faux-main" }, { id: "faux-other" }],
+  });
   const models = createModels();
   models.setProvider(faux.provider);
   const model = faux.getModel();
@@ -321,6 +323,28 @@ describe("subagent extension", () => {
     expect(JSON.stringify(request?.messages)).toContain(
       'You are the subagent \\"worker\\"',
     );
+  });
+
+  it("moves a subagent to the main agent's model at its next instruction", async () => {
+    scriptMain({
+      go: { action: "start", name: "worker", message: "First task" },
+      again: { action: "send", name: "worker", message: "Second task" },
+    });
+    const root = await open(new MemoryStorage());
+    await say(root, "go");
+    await expect.poll(() => reports(root)).toHaveLength(1);
+
+    await root.configure(
+      { model: { provider: model.provider, modelId: "faux-other" } },
+      context,
+    );
+    await say(root, "again");
+    await expect.poll(() => reports(root)).toHaveLength(2);
+
+    expect(childRequests.map((request) => request.model)).toEqual([
+      model.id,
+      "faux-other",
+    ]);
   });
 
   it("runs several subagents at the same time", async () => {

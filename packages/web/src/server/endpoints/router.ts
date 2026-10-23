@@ -3,6 +3,7 @@ import { authRouter } from "@/server/endpoints/auth.router";
 import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { memoryRouter } from "@/server/endpoints/memory.router";
+import { modelsRouter } from "@/server/endpoints/models.router";
 import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { pushRouter } from "@/server/endpoints/push.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
@@ -16,6 +17,7 @@ export const appRouter = {
   auth: authRouter,
   chat: chatRouter,
   memory: memoryRouter,
+  models: modelsRouter,
   oauth: oauthRouter,
   push: pushRouter,
   secret: secretRouter,

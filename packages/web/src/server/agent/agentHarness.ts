@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Models } from "@earendil-works/pi-ai";
+import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import {
   createRegistry,
   type Conversation,
@@ -7,7 +7,6 @@ import {
   Harness,
   InboxDoc,
   type InputSubmissionDraft,
-  type ModelRef,
   type Storage,
   type SubmissionId,
 } from "@earendil-works/pi-durable";
@@ -15,8 +14,6 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Logger } from "pino";
 
-import { FileCredentialStore } from "@/server/agent/FileCredentialStore";
-import { AGENT_MODEL, createAgentModels } from "@/server/agent/models";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
@@ -39,15 +36,22 @@ export type AgentHarness = {
   start(extensions: readonly Extension[]): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
+  configureModel(selection: AgentModel): Promise<void>;
   close(): Promise<void>;
 };
 
 type Opened = { harness: Harness; root: Conversation };
 
+export type AgentModel = {
+  provider: string;
+  modelId: string;
+  thinkingLevel?: ModelThinkingLevel;
+};
+
 export function createAgentHarness(options: {
   openStorage: () => Promise<Storage>;
   models: Models;
-  model: ModelRef;
+  activeModel: () => AgentModel | undefined;
   logger: Logger;
   env?: ExecutionEnv;
   redactor: Pick<Redactor, "redact">;
@@ -75,10 +79,31 @@ export function createAgentHarness(options: {
       context,
     );
     harness.resume();
-    const root = await harness.root(context, {
-      agent: { model: options.model },
-    });
+    const root = await harness.root(context);
+    const selection = options.activeModel();
+    if (selection !== undefined) await applyModel(root, selection);
     return { harness, root };
+  }
+
+  async function applyModel(root: Conversation, selection: AgentModel) {
+    const agent = await root.agent(context);
+    if (
+      agent.model?.provider === selection.provider &&
+      agent.model.modelId === selection.modelId &&
+      (selection.thinkingLevel === undefined ||
+        agent.thinkingLevel === selection.thinkingLevel)
+    ) {
+      return;
+    }
+    await root.configure(
+      {
+        model: { provider: selection.provider, modelId: selection.modelId },
+        ...(selection.thinkingLevel === undefined
+          ? {}
+          : { thinkingLevel: selection.thinkingLevel }),
+      },
+      context,
+    );
   }
 
   function getOpened(): Promise<Opened> {
@@ -159,6 +184,11 @@ export function createAgentHarness(options: {
           );
         });
     },
+    async configureModel(selection) {
+      const current = opened;
+      if (current === undefined) return;
+      await applyModel((await current).root, selection);
+    },
     async close() {
       const current = opened;
       opened = undefined;
@@ -174,8 +204,10 @@ declare global {
 }
 
 export function getSharedAgentHarness(
-  deps: { logger: Logger; claudeCommand: string },
-  paths: Pick<Paths, "agentDatabaseFile" | "authFile" | "claudeConfig">,
+  deps: { logger: Logger },
+  paths: Pick<Paths, "agentDatabaseFile">,
+  models: Models,
+  activeModel: () => AgentModel | undefined,
   env: ExecutionEnv,
   redactor: Pick<Redactor, "redact">,
 ): AgentHarness {
@@ -184,11 +216,8 @@ export function getSharedAgentHarness(
   if (harness === undefined) {
     harness = createAgentHarness({
       openStorage: () => openNodeSqliteStorage(paths.agentDatabaseFile),
-      models: createAgentModels(new FileCredentialStore(paths.authFile), {
-        command: deps.claudeCommand,
-        configDir: paths.claudeConfig,
-      }),
-      model: AGENT_MODEL,
+      models,
+      activeModel,
       logger: deps.logger,
       env,
       redactor,

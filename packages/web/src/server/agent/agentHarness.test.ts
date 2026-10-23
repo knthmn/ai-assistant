@@ -12,11 +12,15 @@ import {
 import { pino } from "pino";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createAgentHarness } from "@/server/agent/agentHarness";
+import {
+  type AgentModel,
+  createAgentHarness,
+} from "@/server/agent/agentHarness";
 
 function setup(
   openStorage: () => Promise<MemoryStorage>,
   faux = fauxProvider(),
+  activeModel?: () => AgentModel | undefined,
 ) {
   const models = createModels();
   models.setProvider(faux.provider);
@@ -24,7 +28,8 @@ function setup(
   return createAgentHarness({
     openStorage,
     models,
-    model: { provider: model.provider, modelId: model.id },
+    activeModel:
+      activeModel ?? (() => ({ provider: model.provider, modelId: model.id })),
     logger: pino({ level: "silent" }),
     redactor: { redact: (text: string) => text },
   });
@@ -119,5 +124,38 @@ describe("createAgentHarness", () => {
     await expect(reply).resolves.toEqual({ status: "done" });
     await expect(second.promise).resolves.toContain("[timer t1] wake up");
     await harness.close();
+  });
+
+  it("uses the active model when it opens and after a change", async () => {
+    const faux = fauxProvider({
+      models: [{ id: "first", reasoning: true }, { id: "second" }],
+    });
+    const used: string[] = [];
+    faux.setResponses(
+      Array.from({ length: 2 }, () => (_context, options, _state, model) => {
+        used.push(`${model.id}:${options?.reasoning ?? "off"}`);
+        return fauxAssistantMessage("ok");
+      }),
+    );
+    const storage = new MemoryStorage();
+    let active: AgentModel | undefined = {
+      provider: faux.getModel().provider,
+      modelId: "first",
+      thinkingLevel: "high",
+    };
+    const harness = setup(
+      () => Promise.resolve(storage),
+      faux,
+      () => active,
+    );
+    await harness.start([extension]);
+    await harness.submit({ type: "input", content: "one", requestId: "1" });
+
+    active = { provider: active.provider, modelId: "second" };
+    await harness.configureModel(active);
+    await harness.submit({ type: "input", content: "two", requestId: "2" });
+    await harness.close();
+
+    expect(used).toEqual(["first:high", "second:high"]);
   });
 });

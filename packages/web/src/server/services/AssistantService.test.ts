@@ -83,7 +83,7 @@ describe("AssistantService", () => {
       return createAgentHarness({
         openStorage: () => Promise.resolve(new MemoryStorage()),
         models,
-        model: { provider: model.provider, modelId: model.id },
+        activeModel: () => ({ provider: model.provider, modelId: model.id }),
         logger,
         redactor,
         env: new NodeExecutionEnv({ cwd: tmpdir() }),
@@ -616,6 +616,7 @@ describe("AssistantService status", () => {
         return reply.promise;
       },
       enqueue: () => Promise.resolve(),
+      configureModel: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });
@@ -704,6 +705,7 @@ describe("AssistantService timers", () => {
           : Promise.resolve(),
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
+      configureModel: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     timerScheduler: {

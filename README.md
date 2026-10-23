@@ -59,7 +59,7 @@ The application database is the SQLite file `persist/db/app.sqlite`. Define tabl
 
 To back up the application, back up `persist/` only. In development, `DATA_DIR` is `packages/web/data`, which is ignored by Git.
 
-The agent's transcript is the SQLite file `persist/db/agent.sqlite`, and its model credential is `persist/config/auth.json`.
+The agent's transcript is the SQLite file `persist/db/agent.sqlite`. Its model credentials are in `persist/config/auth.json`, and the chosen model and provider options in `persist/config/models.json`.
 
 The agent runs tools in a sandbox, where the data directory has a different path. Paths given to the agent are always sandbox paths. The server never passes host paths to the agent.
 
@@ -77,19 +77,33 @@ The server does not start without a valid key, or with a key that cannot decrypt
 
 ### Agent
 
-The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent on `claude-sonnet-5-5`, through a Claude Pro/Max subscription and the Claude Code CLI. It replies to each chat message with the `add_message` tool. Each message has a level: `attention` for information or decisions that need you now, and `normal` for information you can read later. The chat shows both levels the same way; only notifications differ. Text that the agent writes without `add_message` does not reach the chat.
+The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent. It replies to each chat message with the `add_message` tool. Each message has a level: `attention` for information or decisions that need you now, and `normal` for information you can read later. The chat shows both levels the same way; only notifications differ. Text that the agent writes without `add_message` does not reach the chat.
 
-Install [Claude Code](https://code.claude.com/docs/en/setup) on the server, for example with `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_PATH` to the `claude` program. Then log in once from `packages/web`:
+Set up the models in Settings > General. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to the primary or fallback model of that provider, or to its cheapest model, with the values in the dialog. Under Models, choose the provider, the model and the thinking level of the primary model and, optionally, of a fallback model. The chat shows a notice until the primary model is usable. A change applies from the next model request; a subagent changes at its next instruction.
 
-```sh
-vp run auth:login
-```
+When a request to the primary model fails before it returns any content, the agent sends the same request to the fallback model and keeps using the fallback for 10 minutes, then tries the primary again. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows while the fallback is in use, and the server logs each switch.
 
-The script reads `DATA_DIR` from `.env.development` unless `DATA_DIR` is already set. Choose the copy code login on a machine without a browser.
+| Provider                                                                                        | Sign-in                          | Privacy options                                                           |
+| ----------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------- |
+| Claude (Claude Code)                                                                            | Claude Pro or Max sign-in        | None                                                                      |
+| Anthropic                                                                                       | API key                          | Inference region: any or United States (1.1x price)                       |
+| OpenAI                                                                                          | API key, or Sign in with ChatGPT | Data residency region (API key only; needs an eligible project)           |
+| OpenAI Codex (legacy)                                                                           | Browser or device code           | None                                                                      |
+| OpenRouter                                                                                      | API key                          | Region (Europe and US need a Business plan), ZDR only, no data collection |
+| Google, DeepSeek, Moonshot AI, Z.AI, MiniMax, Mistral, xAI, Groq, Cerebras, Together, Fireworks | API key                          | None                                                                      |
 
-The agent uses only the stored credential. It ignores `ANTHROPIC_API_KEY` and the other Anthropic environment variables, so it never falls back to the paid API. If the agent does not answer, the server logs a warning with the reason, for example a missing login or a missing `claude`.
+- Claude (Claude Code) uses a Claude Pro or Max plan through the Claude Code CLI, which must be installed on the server (see [Claude Code](#claude-code)). The sign-in shows a code on the Claude page: paste it into the dialog.
+- OpenRouter uses ZDR only and no data collection by default. Requests fail when no endpoint of the model meets them.
+- Sign in with ChatGPT uses a ChatGPT Go, Plus or Pro plan through OpenAI's sign-in for open-source and self-hosted apps. The redirect goes to `http://127.0.0.1:1455`, which does not load on a remote server: paste the final address into the dialog. The server keeps a host ID for this install in `models.json`.
+- The legacy Codex login uses the ChatGPT Codex service and can stop working at any time. Its browser sign-in redirects to `http://localhost:1455`; on a remote server, paste that address into the dialog as with ChatGPT. The device code sign-in needs no pasting.
+- OpenAI keeps one login: an API key replaces a ChatGPT sign-in and the other way around.
+- The agent uses only the stored credentials. It ignores provider environment variables such as `ANTHROPIC_API_KEY`.
 
-Each model request runs `claude -p` with code adapted from [pi-claude-code](https://github.com/earendil-works/pi-claude-code) (see `packages/web/src/server/vendor/pi-claude-code/UPSTREAM.md`):
+If the agent does not answer, the server logs a warning with the reason, for example a missing credential.
+
+#### Claude Code
+
+Install [Claude Code](https://code.claude.com/docs/en/setup) on the server, for example with `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_PATH` to the `claude` program. Settings warns when the server cannot find it. Each model request runs `claude -p` with code adapted from [pi-claude-code](https://github.com/earendil-works/pi-claude-code) (see `packages/web/src/server/vendor/pi-claude-code/UPSTREAM.md`):
 
 - `claude` gets the access token in `CLAUDE_CODE_OAUTH_TOKEN` and its own config folder, `cache/claude`. `claude auth login` and `~/.claude` are not used.
 - `claude` gets only `PATH`, `HOME`, the temporary folder and locale variables from the server environment, so server secrets do not reach it.
@@ -259,10 +273,9 @@ The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first dep
      -v /srv/ai-assistant:/data ai-assistant
    ```
 
-4. Log the agent in and add a passkey (see [Agent](#agent) and [Authentication](#authentication)):
+4. Add a passkey (see [Authentication](#authentication)), then set up the model in Settings > General (see [Agent](#agent)):
 
    ```sh
-   docker exec -it ai-assistant pnpm run auth:login
    docker exec -it ai-assistant pnpm run passkey:add
    ```
 

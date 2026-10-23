@@ -7,7 +7,6 @@
     "start": "node .output/server/index.mjs",
     "test-e2e": "playwright test",
     "db:push": "node --env-file-if-exists=.env.development node_modules/drizzle-kit/bin.cjs push",
-    "auth:login": "node --env-file-if-exists=.env.development src/server/agent/login.ts",
     "passkey:add": "node --env-file-if-exists=.env.development src/server/auth/passkeyCli.ts add",
     "passkey:revoke": "node --env-file-if-exists=.env.development src/server/auth/passkeyCli.ts revoke",
     "sandbox:build": "node --env-file-if-exists=.env.development src/server/sandbox/buildImage.ts"
@@ -22,6 +21,7 @@
     "@fontsource-variable/inter": "5.3.0",
     "@lingui/core": "6.6.0",
     "@lingui/react": "6.6.0",
+    "@lobehub/icons": "6.4.0",
     "@mozilla/readability": "0.6.0",
     "@orpc/client": "1.15.0",
     "@orpc/server": "1.15.0",

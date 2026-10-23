@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { Credential } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { FileCredentialStore } from "@/server/agent/FileCredentialStore";
+import { FileCredentialStore } from "@/server/models/FileCredentialStore";
 
 const credential: Credential = { type: "api_key", key: "secret" };
 

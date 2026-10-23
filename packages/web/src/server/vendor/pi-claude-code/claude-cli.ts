@@ -23,7 +23,7 @@ import { TOOL_PREFIX, type NativeSystemInjection, type ToolManifestEntry } from 
 
 export const INSTALL_HINT =
   "Claude Code is not installed on the server. Install it, or set CLAUDE_PATH to the claude program.";
-export const LOGIN_HINT = "Claude has no usable sign-in. Sign in again with vp run auth:login.";
+export const LOGIN_HINT = "Claude has no usable sign-in. Sign in again in Settings.";
 
 export interface ClaudeStatus {
   available: boolean;

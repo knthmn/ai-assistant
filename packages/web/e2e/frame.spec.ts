@@ -18,9 +18,9 @@ test.describe("App frame", () => {
       "page",
     );
     await expect(
-      page.getByRole("link", { name: "Settings" }),
+      page.getByRole("link", { name: "Settings", exact: true }),
     ).not.toHaveAttribute("aria-current");
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
 
     await expect(page).toHaveURL("/settings/general");
     await expect(page).toHaveTitle("General · Settings · AI Assistant");
@@ -30,10 +30,9 @@ test.describe("App frame", () => {
     await expect(page.getByRole("textbox", { name: "Message" })).toBeHidden();
 
     await openNavigation(page);
-    await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(
+      page.getByRole("link", { name: "Settings", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("link", { name: "Chat" })).not.toHaveAttribute(
       "aria-current",
     );
@@ -54,7 +53,7 @@ test.describe("App frame", () => {
     await composer.fill("A draft");
 
     await openNavigation(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL("/settings/general");
     await page.goBack();
 
@@ -192,7 +191,7 @@ test.describe("App frame on a narrow screen", () => {
     await waitForHydration(page);
 
     await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
 
     await expect(page).toHaveURL("/settings/general");
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -224,7 +223,7 @@ test.describe("App frame on a narrow screen", () => {
     await page.getByRole("button", { name: "Open menu" }).click();
     const newPage = context.waitForEvent("page");
     await page
-      .getByRole("link", { name: "Settings" })
+      .getByRole("link", { name: "Settings", exact: true })
       .click({ modifiers: ["ControlOrMeta"] });
     await (await newPage).close();
 
@@ -274,7 +273,7 @@ test.describe("App frame keeps the chat state", () => {
     });
 
     await openNavigation(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL("/settings/general");
     await page.clock.fastForward("10:00");
     await page.goBack();
@@ -290,7 +289,7 @@ test.describe("App frame keeps the chat state", () => {
     await waitForHydration(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await openNavigation(page);
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL("/settings/general");
 
     const text = `Sent while away ${randomUUID()}`;

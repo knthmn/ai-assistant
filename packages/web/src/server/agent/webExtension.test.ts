@@ -25,7 +25,7 @@ describe("agent web tools", () => {
       return createAgentHarness({
         openStorage: () => Promise.resolve(new MemoryStorage()),
         models,
-        model: { provider: model.provider, modelId: model.id },
+        activeModel: () => ({ provider: model.provider, modelId: model.id }),
         logger,
         redactor,
       });
