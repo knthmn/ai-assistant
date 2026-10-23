@@ -16,6 +16,7 @@ FROM base AS deps
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/web/package.json packages/web/
+COPY patches patches
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm-store \
   pnpm install --frozen-lockfile --ignore-scripts
 

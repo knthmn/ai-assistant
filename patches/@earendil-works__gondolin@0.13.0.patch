@@ -1,0 +1,42 @@
+diff --git a/dist/src/qemu/http.js b/dist/src/qemu/http.js
+index 1ad74a445c941203d773f2213577e8e52468ceb4..641442fa0f754939150440f5e4e68758407dbdff 100644
+--- a/dist/src/qemu/http.js
++++ b/dist/src/qemu/http.js
+@@ -965,37 +965,6 @@ export async function fetchHookRequestAndRespond(backend, options) {
+             }
+             throw err;
+         }
+-        const redirectUrl = getRedirectUrl(response, currentUrl);
+-        if (redirectUrl) {
+-            if (response.body) {
+-                await response.body.cancel();
+-            }
+-            if (redirectCount >= MAX_HTTP_REDIRECTS) {
+-                throw new HttpRequestBlockedError("too many redirects", 508, "Loop Detected");
+-            }
+-            if (bodyStream) {
+-                // Streaming request bodies cannot be replayed on redirects.
+-                const redirected = applyRedirectRequest({
+-                    method: currentRequest.method,
+-                    url: currentRequest.url,
+-                    headers: currentRequest.headers,
+-                    // Sentinel to indicate a non-empty body so redirect rewriting matches buffered semantics.
+-                    body: Buffer.alloc(1),
+-                }, response.status, currentUrl, redirectUrl);
+-                if (redirected.body) {
+-                    throw new HttpRequestBlockedError("redirect requires replaying streamed request body", 502, "Bad Gateway");
+-                }
+-                pendingRequest = {
+-                    method: redirected.method,
+-                    url: redirected.url,
+-                    headers: redirected.headers,
+-                    body: null,
+-                };
+-                continue;
+-            }
+-            pendingRequest = applyRedirectRequest(currentRequest, response.status, currentUrl, redirectUrl);
+-            continue;
+-        }
+         if (backend.options.debug) {
+             backend.emitDebug(`http bridge response ${response.status} ${response.statusText}`);
+         }
