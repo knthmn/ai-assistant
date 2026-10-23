@@ -29,9 +29,7 @@ export function SignOutButton() {
   return (
     <Button
       type="button"
-      variant="ghost"
-      size="lg"
-      className="h-11 w-full justify-start"
+      variant="outline"
       isPending={signingOut}
       onClick={() => void signOut()}
     >

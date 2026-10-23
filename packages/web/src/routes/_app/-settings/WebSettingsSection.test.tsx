@@ -94,19 +94,35 @@ describe("WebSettingsSection", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers keyless Exa as the default with a warning callout", async () => {
+  it("offers keyless Exa as the default", async () => {
     renderSection();
 
     expect(await screen.findByLabelText("Default search provider")).toHaveValue(
       "exa",
     );
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "Exa works without an API key with free, rate-limited access.",
+    const key = screen.getByLabelText("Exa API key (optional)");
+    expect(key).toHaveAttribute("type", "password");
+    expect(key).not.toHaveAttribute("placeholder");
+    expect(key).toHaveAccessibleDescription(
+      "Without a key, Exa search is free with rate limits. Add a key for higher limits.",
     );
-    expect(screen.getByText("Exa is ready without an API key.")).toBeVisible();
-    expect(screen.getByLabelText("Exa API key (optional)")).toHaveAttribute(
-      "type",
-      "password",
+    expect(
+      screen.queryByRole("button", { name: "Remove saved key" }),
+    ).toBeNull();
+  });
+
+  it("marks a saved key in the empty field", async () => {
+    mocks.get.mockResolvedValue({
+      provider: "brave",
+      configured: { exa: false, brave: true },
+    });
+    renderSection();
+
+    const key = await screen.findByLabelText("Brave API key");
+    expect(key).toHaveValue("");
+    expect(key).toHaveAttribute("placeholder", "••••••••");
+    expect(key).toHaveAccessibleDescription(
+      "A key is saved. Leave this blank to keep it.",
     );
   });
 
@@ -119,7 +135,7 @@ describe("WebSettingsSection", () => {
     fireEvent.change(provider, { target: { value: "brave" } });
 
     expect(screen.getByLabelText("Brave API key")).toHaveValue("");
-    expect(screen.getByText("Brave requires an API key.")).toBeVisible();
+    expect(screen.getByText("Brave search needs an API key.")).toBeVisible();
   });
 
   it("saves a provider switch without replacing a blank key", async () => {
@@ -153,6 +169,10 @@ describe("WebSettingsSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove saved key" }));
     expect(
       screen.getByText("The saved key will be removed when you save."),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Exa API key (optional)")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Keep saved key" }),
     ).toBeVisible();
     expect(mocks.update).not.toHaveBeenCalled();
 

@@ -99,7 +99,7 @@ Each model request runs `claude -p` with code adapted from [pi-claude-code](http
 
 The agent can hand long work to subagents with the `subagent` tool and keep answering in the chat. A subagent starts with only its task, uses the same model, the same VM and the same tools, but cannot write to the chat or start subagents. Its report goes to the main agent, which decides what to tell the user. The main agent can list subagents, send them new instructions, resume them, and cancel their current work, which stops their running commands. Subagents are stored in `persist/db/agent.sqlite` and continue after a restart. The app sets no limit on their number, and the chat does not show them.
 
-The agent can set timers for reminders, follow-ups and recurring work. A one-time timer has a local time; a recurring timer has a 5-field cron schedule that runs at most every 5 minutes. When a timer is due, the agent gets its note as a follow-up message, after the work it is doing. The user does not see the wake, only what the agent sends with `add_message`. Timers are stored in the `timer` table of the app database. At startup, each timer that came due while the app was not running wakes the agent once, with how late it is and how many runs were missed, and the agent decides whether to act. Settings lists the timers and can delete them. The app keeps at most 100 timers.
+The agent can set timers for reminders, follow-ups and recurring work. A one-time timer has a local time; a recurring timer has a 5-field cron schedule that runs at most every 5 minutes. When a timer is due, the agent gets its note as a follow-up message, after the work it is doing. The user does not see the wake, only what the agent sends with `add_message`. Timers are stored in the `timer` table of the app database. At startup, each timer that came due while the app was not running wakes the agent once, with how late it is and how many runs were missed, and the agent decides whether to act. Settings > Triggers lists the timers and can delete them. The app keeps at most 100 timers.
 
 The time header of each message and the timers use the time zone of the server process. Set `TZ` (for example `TZ=Australia/Melbourne`) where the server runs in UTC. A change of `TZ` applies at the next start: recurring timers keep their local time in the new zone, and one-time timers keep their instant.
 
@@ -148,7 +148,7 @@ The VM has a headed Chromium. The agent controls it with the [agent-browser](htt
 
 ### Web search and page reading
 
-The agent has the `web_search` and `web_fetch` tools. Pick the default search provider in Settings: Exa (the default) or Brave. Exa works without a key through its free, rate-limited hosted service; add an Exa key to use your own account's limits. Brave needs an API key. Keys are write-only in Settings, and switching providers keeps each provider's key. A change applies to the next search, without a restart.
+The agent has the `web_search` and `web_fetch` tools. Pick the default search provider in Settings > General: Exa (the default) or Brave. Exa works without a key through its free, rate-limited hosted service; add an Exa key to use your own account's limits. Brave needs an API key. Keys are write-only in Settings, and switching providers keeps each provider's key. A change applies to the next search, without a restart.
 
 The settings and keys are in `persist/config/web.json` (mode `0600`), so they are backed up with `persist/`. Search and page reading run in the server, not the VM, so the keys never enter the VM.
 
@@ -183,7 +183,7 @@ Handlers check signatures with the webhook's signing secret. The agent lets the 
 
 ### Notifications
 
-The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. A tap on a notification opens the chat at that message.
+The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. A tap on a notification opens the chat at that message.
 
 A device belongs to its sign-in: signing out, or 30 days without opening the app, turns its notifications off. On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later): open the app in Safari, use Share, then Add to Home Screen, open it from there and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `VITE_ORIGIN`; `localhost` works for development.
 

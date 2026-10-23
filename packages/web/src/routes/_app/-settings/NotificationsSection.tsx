@@ -4,14 +4,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Actions,
+  FieldError,
+  FieldHelp,
+  ItemCard,
+  ItemGroup,
+  ItemMenu,
+  useItemMenu,
+  ItemSubheading,
+  ItemTitle,
+  LoadState,
+  SettingsSection,
+  StatusMessage,
+} from "@/components/settings";
+import { Button } from "@/components/ui/button";
+import { MenuItem } from "@/components/ui/menu";
 import type { PushDeviceDto } from "@/definitions/push.defn";
 import { client } from "@/lib/orpc";
 import {
@@ -49,73 +57,44 @@ export function NotificationsSection() {
   const others = devices.data?.filter((device) => !device.current) ?? [];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Notifications</Trans>
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          <Trans>
-            Get a notification for each new message from the assistant while the
-            chat is not open on any device.
-          </Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {devices.data === undefined || support === undefined ? (
-          <div role="status" className="flex flex-col items-start gap-3">
-            {devices.isError ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load the notification settings.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  isPending={devices.isFetching}
-                  onClick={() => void devices.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading notification settings…</Trans>
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            <ThisDevice support={support} device={current} />
-            <RemovalStatus
-              removal={removal.removal}
-              statusRef={removal.ref}
-              deleted={<Trans>Device removed.</Trans>}
-              missing={<Trans>This device was removed in the meantime.</Trans>}
-            />
-            {others.length > 0 && (
-              <section className="flex flex-col gap-3">
-                <h3 className="text-base font-semibold">
-                  <Trans>Other devices</Trans>
-                </h3>
-                <ul className="flex flex-col gap-3">
-                  {others.map((device) => (
-                    <li key={device.id}>
-                      <OtherDevice
-                        device={device}
-                        onRemoved={removal.announce}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title={<Trans>Notifications</Trans>}
+      description={
+        <Trans>
+          Get a notification for each new message from the assistant while the
+          chat is not open on any device.
+        </Trans>
+      }
+    >
+      {devices.data === undefined || support === undefined ? (
+        <LoadState
+          failed={devices.isError}
+          retrying={devices.isFetching}
+          onRetry={() => void devices.refetch()}
+          loading={<Trans>Loading notification settings…</Trans>}
+          error={<Trans>Could not load the notification settings.</Trans>}
+        />
+      ) : (
+        <>
+          <ThisDevice support={support} device={current} />
+          <RemovalStatus
+            removal={removal.removal}
+            statusRef={removal.ref}
+            deleted={<Trans>Device removed.</Trans>}
+            missing={<Trans>This device was removed in the meantime.</Trans>}
+          />
+          {others.length > 0 && (
+            <ItemGroup title={<Trans>Other devices</Trans>}>
+              {others.map((device) => (
+                <li key={device.id}>
+                  <OtherDevice device={device} onRemoved={removal.announce} />
+                </li>
+              ))}
+            </ItemGroup>
+          )}
+        </>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -130,6 +109,7 @@ function ThisDevice({
   const deviceName = useDeviceName();
   const queryClient = useQueryClient();
   const contentId = useId();
+  const headingId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
   const [pendingContent, setPendingContent] = useState<boolean>();
@@ -226,56 +206,51 @@ function ThisDevice({
 
   if (support === "unsupported") {
     return (
-      <p className="text-sm text-muted-foreground">
+      <FieldHelp>
         <Trans>This browser does not support notifications.</Trans>
-      </p>
+      </FieldHelp>
     );
   }
   if (support === "needsHomeScreen") {
     return (
-      <p className="text-sm text-muted-foreground">
+      <FieldHelp>
         <Trans>
           On iPhone and iPad, add the app to the Home Screen with Share, then
           Add to Home Screen. Open it from there, sign in and turn on
           notifications.
         </Trans>
-      </p>
+      </FieldHelp>
     );
   }
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-base font-semibold">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <ItemSubheading id={headingId} level={3}>
         <Trans>This device</Trans>
-      </h3>
+      </ItemSubheading>
       {denied ? (
-        <p className="text-sm text-destructive">
+        <FieldError>
           <Trans>
             Notifications are blocked for this site. Allow them in the browser
             settings, then try again.
           </Trans>
-        </p>
+        </FieldError>
       ) : null}
-      <p
-        ref={statusRef}
-        tabIndex={-1}
-        role="status"
-        className="text-sm text-muted-foreground outline-none"
-      >
+      <StatusMessage ref={statusRef}>
         {device === undefined ? (
           <Trans>Notifications are off on this device.</Trans>
         ) : (
           <Trans>Notifications are on for {name}.</Trans>
         )}
-      </p>
+      </StatusMessage>
       {device === undefined ? (
-        <div className="flex flex-col items-start gap-2">
+        <Actions>
           <Button type="button" isPending={busy} onClick={turnOn}>
             <Trans>Turn on notifications</Trans>
           </Button>
-        </div>
+        </Actions>
       ) : (
-        <div className="flex flex-col items-start gap-3">
+        <>
           <div className="flex items-center gap-2">
             <input
               id={contentId}
@@ -285,13 +260,13 @@ function ThisDevice({
               onChange={(event) => {
                 setShowContent(device.id, event.target.checked);
               }}
-              className="size-5"
+              className="size-5 shrink-0"
             />
-            <label htmlFor={contentId}>
+            <label htmlFor={contentId} className="text-sm">
               <Trans>Show message content in notifications</Trans>
             </label>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <Actions>
             <Button
               type="button"
               variant="outline"
@@ -310,8 +285,8 @@ function ThisDevice({
             >
               <Trans>Turn off notifications</Trans>
             </Button>
-          </div>
-        </div>
+          </Actions>
+        </>
       )}
     </section>
   );
@@ -328,6 +303,8 @@ function OtherDevice({
   const queryClient = useQueryClient();
   const headingId = useId();
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const menu = useItemMenu();
   const name = useDeviceName()(device);
   const dateFormat = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
@@ -362,57 +339,67 @@ function OtherDevice({
     }
   }
 
+  const turnedOn = dateFormat.format(device.createdAt);
+  const lastSent =
+    device.lastSentAt === null ? null : dateFormat.format(device.lastSentAt);
+
   return (
-    <article
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4"
-    >
-      <h4 id={headingId} className="font-semibold">
+    <ItemCard labelledBy={headingId} className="gap-2">
+      <ItemTitle
+        id={headingId}
+        level={4}
+        menu={
+          <>
+            <ItemMenu label={t`Actions for ${name}`} control={menu}>
+              <MenuItem
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  menu.focusOnClose("none");
+                  setConfirming(true);
+                }}
+              >
+                <Trans>Remove device</Trans>
+              </MenuItem>
+            </ItemMenu>
+            <ConfirmDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              finalFocus={menu.triggerRef}
+              title={t`Remove ${name}?`}
+              confirmLabel={t`Remove device`}
+              onConfirm={() => void remove()}
+            >
+              <Trans>
+                This device gets no more notifications until it turns them on
+                again.
+              </Trans>
+            </ConfirmDialog>
+          </>
+        }
+      >
         {name}
-      </h4>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
-          <Trans>Turned on</Trans>
-        </dt>
-        <dd>{dateFormat.format(device.createdAt)}</dd>
-        <dt className="text-muted-foreground">
-          <Trans>Last notification</Trans>
-        </dt>
-        <dd>
-          {device.lastSentAt === null ? (
-            <Trans>None yet</Trans>
+      </ItemTitle>
+      <ul className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+        <li>
+          {lastSent === null ? (
+            <Trans>No notifications yet</Trans>
           ) : (
-            dateFormat.format(device.lastSentAt)
+            <Trans>Last notification {lastSent}</Trans>
           )}
-        </dd>
-        <dt className="text-muted-foreground">
-          <Trans>Message content</Trans>
-        </dt>
-        <dd>
-          {device.showContent ? <Trans>Shown</Trans> : <Trans>Hidden</Trans>}
-        </dd>
-      </dl>
-      <div>
-        <ConfirmDialog
-          trigger={
-            <Button
-              type="button"
-              variant="outline"
-              aria-describedby={headingId}
-              isPending={busy}
-            />
-          }
-          triggerLabel={t`Remove device`}
-          title={t`Remove ${name}?`}
-          confirmLabel={t`Remove device`}
-          onConfirm={() => void remove()}
-        >
-          <Trans>
-            This device gets no more notifications until it turns them on again.
-          </Trans>
-        </ConfirmDialog>
-      </div>
-    </article>
+        </li>
+        <li>
+          {device.showContent ? (
+            <Trans>Message content shown</Trans>
+          ) : (
+            <Trans>Message content hidden</Trans>
+          )}
+        </li>
+        <li>
+          <Trans>Turned on {turnedOn}</Trans>
+        </li>
+      </ul>
+    </ItemCard>
   );
 }
 

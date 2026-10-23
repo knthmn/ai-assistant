@@ -46,6 +46,11 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
+async function chooseAction(text: string, action: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${text}` }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
+
 async function findNote(text: string) {
   const content = await screen.findByText(text);
   const item = content.closest("article");
@@ -96,34 +101,42 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    expect(item.getByText(/^Pinned · Updated/)).toBeVisible();
+    expect(item.getByText("Pinned")).toBeVisible();
+    expect(item.getByText(/^Updated /)).toBeVisible();
     expect(
       screen.getByText("Pinned notes use 1,234 of 4,000 characters."),
     ).toBeVisible();
   });
 
-  it("describes the note buttons with the note text", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
+  it("names the note menu with the start of the note", async () => {
+    const long = {
+      ...note,
+      id: "2",
+      content: `${"word ".repeat(20)}\nsecond line`,
+    };
+    mocks.list.mockResolvedValue({ entries: [note, long], pinnedLength: 0 });
     render(<MemorySection />, { wrapper });
 
-    const item = await findNote("Likes green tea");
+    await findNote("Likes green tea");
     expect(
-      item.getByRole("button", { name: "Edit note" }),
-    ).toHaveAccessibleDescription("Likes green tea");
+      screen.getByRole("button", { name: "Actions for Likes green tea" }),
+    ).toBeVisible();
     expect(
-      item.getByRole("button", { name: "Delete note" }),
-    ).toHaveAccessibleDescription("Likes green tea");
+      screen.getByRole("button", {
+        name: `Actions for ${"word ".repeat(8).trimEnd()}…`,
+      }),
+    ).toBeVisible();
   });
 
   it("announces the character count after typing, not on open", async () => {
     mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
     const { container } = render(<MemorySection />, { wrapper });
     const item = await findNote("Likes green tea");
+    await chooseAction("Likes green tea", "Edit note");
     vi.useFakeTimers();
     try {
       const live = () => container.querySelector('[aria-live="polite"]');
 
-      fireEvent.click(item.getByRole("button", { name: "Edit note" }));
       act(() => {
         vi.advanceTimersByTime(1000);
       });
@@ -151,7 +164,7 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     const field = item.getByLabelText("Note");
     expect(field).toHaveFocus();
     fireEvent.change(field, { target: { value: "Likes black tea" } });
@@ -173,7 +186,7 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     const field = item.getByLabelText("Note");
     fireEvent.change(field, { target: { value: "  " } });
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
@@ -202,7 +215,7 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     fireEvent.click(
       item.getByLabelText("Pin this note so the assistant always has it"),
     );
@@ -220,8 +233,8 @@ describe("MemorySection", () => {
     mocks.delete.mockResolvedValue(undefined);
     render(<MemorySection />, { wrapper });
 
-    const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Delete note" }));
+    await findNote("Likes green tea");
+    await chooseAction("Likes green tea", "Delete note");
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Delete this note?")).toBeVisible();
     fireEvent.click(
@@ -249,16 +262,16 @@ describe("MemorySection", () => {
     mocks.delete.mockResolvedValue(undefined);
     render(<MemorySection />, { wrapper });
 
-    const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Delete note" }));
+    await findNote("Likes green tea");
+    await chooseAction("Likes green tea", "Delete note");
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete note" }),
     );
     expect(await screen.findByText("Note deleted.")).toBeVisible();
 
-    const remaining = await findNote("Uses blue ink");
-    fireEvent.click(remaining.getByRole("button", { name: "Edit note" }));
+    await findNote("Uses blue ink");
+    await chooseAction("Uses blue ink", "Edit note");
     expect(screen.queryByText("Note deleted.")).toBeNull();
   });
 
@@ -271,7 +284,7 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     fireEvent.change(item.getByLabelText("Note"), {
       target: { value: "Likes black tea" },
     });
@@ -289,7 +302,7 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     mocks.list.mockResolvedValue({
       entries: [{ ...note, content: "Likes black tea" }],
       pinnedLength: 0,
@@ -311,12 +324,14 @@ describe("MemorySection", () => {
     render(<MemorySection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
-    expect(item.getByRole("button", { name: "Edit note" })).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Actions for Likes green tea" }),
+    ).toHaveFocus();
     expect(mocks.updateNote).not.toHaveBeenCalled();
 
-    fireEvent.click(item.getByRole("button", { name: "Edit note" }));
+    await chooseAction("Likes green tea", "Edit note");
     fireEvent.click(
       item.getByLabelText("Pin this note so the assistant always has it"),
     );

@@ -150,7 +150,7 @@ function UserBubble({
       {text !== "" && (
         <p
           className={cn(
-            "max-w-[85%] rounded-2xl bg-primary px-3 py-2 break-words whitespace-pre-wrap text-primary-foreground",
+            "max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
             className,
           )}
         >
@@ -186,20 +186,20 @@ function StoredAttachments({
               href={attachmentUrl(file.id)}
               target="_blank"
               rel="noopener"
-              className="block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               <img
                 src={attachmentUrl(file.id)}
                 alt={file.name}
                 loading="lazy"
-                className="max-h-80 max-w-full rounded-lg outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+                className="max-h-80 max-w-full rounded-xl outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
               />
             </a>
           ) : (
             <a
               href={attachmentUrl(file.id)}
               download={file.name}
-              className="flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="flex min-w-0 items-center gap-2 rounded-xl bg-card px-3 py-2 text-sm shadow-sm transition-[background-color] duration-100 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               <FileIcon className="size-5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 break-all">{file.name}</span>
@@ -231,7 +231,7 @@ function PendingAttachments({
       {files.map((file, index) => (
         <li
           key={`${String(index)}:${file.name}`}
-          className="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+          className="flex min-w-0 items-center gap-2 rounded-xl bg-card px-3 py-2 text-sm shadow-sm"
         >
           <FileIcon className="size-5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 break-all">{file.name}</span>

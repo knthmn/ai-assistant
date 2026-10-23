@@ -83,7 +83,7 @@ describe("OAuthCallbackPage", () => {
     });
     expect(mocks.authStatus).toHaveBeenCalledTimes(2);
     expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/settings",
+      to: "/settings/accounts",
       search: { oauth: "connected" },
       hash: "oauth-integration-1",
     });

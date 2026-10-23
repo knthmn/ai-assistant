@@ -1,17 +1,30 @@
-import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
+import {
+  Plural,
+  Trans,
+  useLingui as useLinguiMacro,
+} from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  CodeBadge,
+  CollapsibleItem,
+  Disclosure,
+  EmptyState,
+  FieldHelp,
+  ItemList,
+  ItemMenu,
+  useItemMenu,
+  ItemSubheading,
+  LoadState,
+  SettingsSection,
+  StatusBadge,
+  StatusMessage,
+} from "@/components/settings";
+import { Button } from "@/components/ui/button";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import type { OAuthIntegrationDto } from "@/definitions/oauth.defn";
 import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
@@ -23,6 +36,7 @@ import {
   OAuthConfigurationChange,
   OAuthConfigurationDetails,
   OAuthRevealWarning,
+  ScopeList,
 } from "./OAuthConfiguration";
 import { WildcardHostWarning } from "./SettingsWarning";
 
@@ -46,7 +60,7 @@ export function OAuthSection({
     key: number;
     kind: SectionStatus | null;
   }>({ key: 0, kind: null });
-  const statusRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
 
   function announce(kind: SectionStatus) {
     flushSync(() => {
@@ -56,92 +70,56 @@ export function OAuthSection({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>OAuth accounts</Trans>
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          <Trans>
-            The assistant declares the OAuth services it needs. Review each
-            exact configuration, add the client registration, and connect your
-            accounts.
-          </Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div
-          ref={statusRef}
-          tabIndex={-1}
-          role="status"
-          className={
-            status.kind === "revocation"
-              ? "text-sm text-destructive outline-none not-empty:mb-4"
-              : "text-sm text-muted-foreground outline-none not-empty:mb-4"
-          }
-        >
-          {status.kind === null ? null : (
-            <p key={status.key}>
-              <SectionStatusText kind={status.kind} />
-            </p>
-          )}
-        </div>
-        {oauth.data === undefined ? (
-          <div role="status" className="flex flex-col items-start gap-3">
-            {oauth.isError && !oauth.isFetching ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load OAuth accounts. Try again.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void oauth.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading OAuth accounts…</Trans>
-              </p>
-            )}
-          </div>
-        ) : oauth.data.integrations.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 text-sm">
-            <p className="text-pretty text-muted-foreground">
-              <Trans>
-                There are no OAuth integrations yet. Ask the assistant to set up
-                access to a service, and its declaration appears here for
-                review.
-              </Trans>
-            </p>
-            <Link
-              to="/"
-              className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
-            >
-              <Trans>Talk to the assistant</Trans>
-            </Link>
-          </div>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {oauth.data.integrations.map((integration) => (
-              <li key={integration.id}>
-                <OAuthIntegration
-                  integration={integration}
-                  redirectUri={oauth.data.redirectUri}
-                  justConnected={integration.id === connectedIntegrationId}
-                  onConnectedShown={onConnectedShown}
-                  onGone={announce}
-                />
-              </li>
-            ))}
-          </ul>
+    <SettingsSection
+      title={<Trans>OAuth accounts</Trans>}
+      description={
+        <Trans>
+          The assistant declares the OAuth services it needs. Approve each
+          configuration, add the client registration, then connect your
+          accounts.
+        </Trans>
+      }
+    >
+      <StatusMessage
+        ref={statusRef}
+        tone={status.kind === "revocation" ? "error" : "muted"}
+      >
+        {status.kind === null ? null : (
+          <span key={status.key}>
+            <SectionStatusText kind={status.kind} />
+          </span>
         )}
-      </CardContent>
-    </Card>
+      </StatusMessage>
+      {oauth.data === undefined ? (
+        <LoadState
+          failed={oauth.isError && !oauth.isFetching}
+          onRetry={() => void oauth.refetch()}
+          loading={<Trans>Loading OAuth accounts…</Trans>}
+          error={<Trans>Could not load OAuth accounts. Try again.</Trans>}
+        />
+      ) : oauth.data.integrations.length === 0 ? (
+        <EmptyState>
+          <Trans>
+            No OAuth integrations. Ask the assistant to set up access to a
+            service, then approve its configuration here.
+          </Trans>
+        </EmptyState>
+      ) : (
+        <ItemList>
+          {oauth.data.integrations.map((integration) => (
+            <li key={integration.id}>
+              <OAuthIntegration
+                integration={integration}
+                redirectUri={oauth.data.redirectUri}
+                justConnected={integration.id === connectedIntegrationId}
+                onConnectedShown={onConnectedShown}
+                onGone={announce}
+              />
+            </li>
+          ))}
+        </ItemList>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -157,12 +135,7 @@ function SectionStatusText({ kind }: { kind: SectionStatus }) {
         </Trans>
       );
     case "missing":
-      return (
-        <Trans>
-          This OAuth integration no longer exists. The list shows the current
-          integrations.
-        </Trans>
-      );
+      return <Trans>This OAuth integration no longer exists.</Trans>;
   }
 }
 
@@ -210,9 +183,10 @@ function OAuthIntegration({
   const id = useId();
   const headingId = `${id}-heading`;
   const readinessId = `${id}-readiness`;
-  const articleRef = useRef<HTMLElement>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const busy = useRef(false);
+  const menu = useItemMenu();
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [pending, setPending] = useState(false);
 
   const connectedShown = useEffectEvent(() => {
@@ -221,10 +195,12 @@ function OAuthIntegration({
 
   useEffect(() => {
     if (!justConnected) return;
-    articleRef.current?.scrollIntoView({ block: "start" });
+    document
+      .getElementById(`oauth-${integration.id}`)
+      ?.scrollIntoView({ block: "start" });
     feedbackRef.current?.focus({ preventScroll: true });
     connectedShown();
-  }, [justConnected]);
+  }, [justConnected, integration.id]);
 
   function showFeedback(next: Feedback) {
     flushSync(() => {
@@ -305,10 +281,7 @@ function OAuthIntegration({
   }
 
   const active = integration.activeConfiguration;
-  const needsSecret =
-    active !== null &&
-    active.clientAuth !== "none" &&
-    !integration.clientSecretSet;
+  const needsSecret = clientNeedsSecret(integration);
   const readiness =
     active === null
       ? "approval"
@@ -318,92 +291,47 @@ function OAuthIntegration({
           ? "secret"
           : null;
 
+  const isError = feedback !== null && errorFeedback.has(feedback);
+
+  const revealEnabled = active?.allowReveal === true;
+
   return (
-    <article
-      ref={articleRef}
+    <CollapsibleItem
       id={`oauth-${integration.id}`}
-      aria-labelledby={headingId}
-      className="flex scroll-mt-4 flex-col gap-5 rounded-lg border bg-card p-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id={headingId} className="text-base font-semibold break-words">
-          {integration.description}
-        </h3>
-        <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs break-all text-foreground">
-          {integration.key}
-        </code>
-      </div>
-
-      <section
-        className="flex flex-col gap-2"
-        aria-labelledby={`${id}-redirect`}
-      >
-        <h4 id={`${id}-redirect`} className="font-medium">
-          <Trans>Client registration</Trans>
-        </h4>
-        <p className="text-sm text-pretty text-muted-foreground">
-          <Trans>
-            Register this exact redirect URI with the OAuth service.
-          </Trans>
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 rounded-md bg-muted p-2 font-mono text-xs break-all">
-            {redirectUri}
-          </code>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void copyRedirectUri()}
-          >
-            <Trans>Copy redirect URI</Trans>
-          </Button>
-        </div>
-        <OAuthClientForm integration={integration} />
-      </section>
-
-      <section className="flex flex-col gap-3" aria-labelledby={`${id}-scopes`}>
-        <h4 id={`${id}-scopes`} className="font-medium">
-          <Trans>Requested scopes</Trans>
-        </h4>
-        <p className="text-sm break-words">
-          {integration.scopes.length === 0 ? (
-            <Trans>None</Trans>
-          ) : (
-            integration.scopes.join(", ")
-          )}
-        </p>
-      </section>
-
-      {active === null ? null : (
-        <>
-          {active.apiHosts.some((host) => host.startsWith("*.")) ? (
-            <WildcardHostWarning />
-          ) : null}
-          {active.allowReveal ? (
-            <div className="flex flex-col items-start gap-3">
-              <OAuthRevealWarning />
-              <Button
-                type="button"
-                variant="outline"
+      titleId={headingId}
+      title={integration.description}
+      badge={<CodeBadge>{integration.key}</CodeBadge>}
+      status={<IntegrationStatus integration={integration} />}
+      attention={
+        justConnected || feedback !== null || needsAttention(integration)
+      }
+      menu={
+        <ItemMenu label={t`Actions for ${description}`} control={menu}>
+          {revealEnabled ? (
+            <>
+              <MenuItem
                 disabled={pending}
-                focusableWhenDisabled
-                onClick={() => void perform("disable")}
+                onClick={() => {
+                  menu.focusOnClose("none");
+                  void perform("disable");
+                }}
               >
                 <Trans>Disable reveal access</Trans>
-              </Button>
-            </div>
+              </MenuItem>
+              <MenuSeparator />
+            </>
           ) : null}
-          <details className="rounded-lg border p-4">
-            <summary className="cursor-pointer font-medium">
-              <Trans>Approved configuration</Trans>
-            </summary>
-            <div className="mt-4">
-              <OAuthConfigurationDetails configuration={active} />
-            </div>
-          </details>
-        </>
-      )}
-
+          <MenuItem
+            variant="destructive"
+            onClick={() => {
+              setConfirmingRemove(true);
+            }}
+          >
+            <Trans>Remove OAuth integration</Trans>
+          </MenuItem>
+        </ItemMenu>
+      }
+    >
       {integration.pendingConfiguration === null ? null : (
         <OAuthConfigurationChange
           active={active}
@@ -416,26 +344,76 @@ function OAuthIntegration({
         />
       )}
 
+      <OAuthClientForm
+        integration={integration}
+        redirect={
+          <div className="flex flex-col gap-2">
+            <FieldHelp>
+              <Trans>
+                Register this exact redirect URI with the OAuth service.
+              </Trans>
+            </FieldHelp>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+              <code className="min-w-0 flex-1 rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
+                {redirectUri}
+              </code>
+              <Button
+                type="button"
+                variant="outline"
+                className="self-start"
+                onClick={() => void copyRedirectUri()}
+              >
+                <Trans>Copy redirect URI</Trans>
+              </Button>
+            </div>
+          </div>
+        }
+      />
+
+      <section className="flex flex-col gap-2" aria-labelledby={`${id}-scopes`}>
+        <ItemSubheading id={`${id}-scopes`}>
+          <Trans>Requested scopes</Trans>
+        </ItemSubheading>
+        <ScopeList scopes={integration.scopes} />
+      </section>
+
+      {active === null ? null : (
+        <>
+          {active.apiHosts.some((host) => host.startsWith("*.")) ? (
+            <WildcardHostWarning />
+          ) : null}
+          {active.allowReveal ? <OAuthRevealWarning /> : null}
+          <Disclosure summary={<Trans>Approved configuration</Trans>}>
+            <OAuthConfigurationDetails configuration={active} />
+          </Disclosure>
+        </>
+      )}
+
       <section
         className="flex flex-col gap-3"
         aria-labelledby={`${id}-accounts`}
       >
-        <h4 id={`${id}-accounts`} className="font-medium">
-          <Trans>Linked accounts</Trans>
-        </h4>
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            type="button"
-            disabled={readiness !== null}
-            focusableWhenDisabled={readiness !== null || pending}
-            aria-describedby={readiness === null ? undefined : readinessId}
-            isPending={pending}
-            onClick={() => void perform("connect")}
-          >
-            <Trans>Connect account</Trans>
-          </Button>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-3">
+            <ItemSubheading id={`${id}-accounts`}>
+              <Trans>Linked accounts</Trans>
+            </ItemSubheading>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={readiness !== null}
+              focusableWhenDisabled={readiness !== null || pending}
+              aria-describedby={readiness === null ? undefined : readinessId}
+              isPending={pending}
+              onClick={() => void perform("connect")}
+            >
+              {pending ? null : <PlusIcon aria-hidden />}
+              <Trans>Connect account</Trans>
+            </Button>
+          </div>
           {readiness === null ? null : (
-            <p id={readinessId} className="text-sm text-muted-foreground">
+            <FieldHelp id={readinessId}>
               {readiness === "approval" ? (
                 <Trans>
                   Approve the configuration before connecting an account.
@@ -447,7 +425,7 @@ function OAuthIntegration({
                   Save the client secret before connecting an account.
                 </Trans>
               )}
-            </p>
+            </FieldHelp>
           )}
         </div>
         {integration.accounts.length === 0 ? (
@@ -455,9 +433,9 @@ function OAuthIntegration({
             <Trans>No accounts are linked.</Trans>
           </p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col divide-y rounded-lg bg-muted/50">
             {integration.accounts.map((account) => (
-              <li key={account.id}>
+              <li key={account.id} className="px-3 py-3">
                 <OAuthAccount
                   account={account}
                   integrationId={integration.id}
@@ -469,9 +447,14 @@ function OAuthIntegration({
         )}
       </section>
 
+      <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
+        <IntegrationFeedbackText feedback={feedback} />
+      </StatusMessage>
+
       <ConfirmDialog
-        trigger={<Button type="button" variant="outline" />}
-        triggerLabel={t`Remove OAuth integration`}
+        open={confirmingRemove}
+        onOpenChange={setConfirmingRemove}
+        finalFocus={menu.triggerRef}
         title={t`Remove ${description}?`}
         confirmLabel={t`Remove OAuth integration`}
         onConfirm={() => void perform("remove")}
@@ -482,20 +465,80 @@ function OAuthIntegration({
           other links that use the same service or client grant.
         </Trans>
       </ConfirmDialog>
+    </CollapsibleItem>
+  );
+}
 
-      <p
-        ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className={
-          feedback !== null && errorFeedback.has(feedback)
-            ? "text-sm text-destructive outline-none"
-            : "text-sm text-muted-foreground outline-none"
-        }
-      >
-        <IntegrationFeedbackText feedback={feedback} />
-      </p>
-    </article>
+function clientNeedsSecret(integration: OAuthIntegrationDto) {
+  const active = integration.activeConfiguration;
+  return (
+    active !== null &&
+    active.clientAuth !== "none" &&
+    !integration.clientSecretSet
+  );
+}
+
+function accountNeedsAttention(integration: OAuthIntegrationDto) {
+  return integration.accounts.some(
+    (account) => account.status === "reconnect" || account.needsName,
+  );
+}
+
+function needsAttention(integration: OAuthIntegrationDto) {
+  return (
+    integration.pendingConfiguration !== null ||
+    integration.clientId === null ||
+    clientNeedsSecret(integration) ||
+    accountNeedsAttention(integration)
+  );
+}
+
+function IntegrationStatus({
+  integration,
+}: {
+  integration: OAuthIntegrationDto;
+}) {
+  if (integration.pendingConfiguration !== null) {
+    return (
+      <StatusBadge tone="attention">
+        {integration.activeConfiguration === null ? (
+          <Trans>Needs approval</Trans>
+        ) : (
+          <Trans>Change requested</Trans>
+        )}
+      </StatusBadge>
+    );
+  }
+  if (integration.clientId === null) {
+    return (
+      <StatusBadge tone="attention">
+        <Trans>Needs client ID</Trans>
+      </StatusBadge>
+    );
+  }
+  if (clientNeedsSecret(integration)) {
+    return (
+      <StatusBadge tone="attention">
+        <Trans>Needs client secret</Trans>
+      </StatusBadge>
+    );
+  }
+  if (accountNeedsAttention(integration)) {
+    return (
+      <StatusBadge tone="attention">
+        <Trans>Account needs attention</Trans>
+      </StatusBadge>
+    );
+  }
+  return (
+    <StatusBadge>
+      <Plural
+        value={integration.accounts.length}
+        _0="No accounts"
+        one="# account"
+        other="# accounts"
+      />
+    </StatusBadge>
   );
 }
 
@@ -529,11 +572,7 @@ function IntegrationFeedbackText({ feedback }: { feedback: Feedback | null }) {
         </Trans>
       );
     case "accountMissing":
-      return (
-        <Trans>
-          This account no longer exists. The list shows the current accounts.
-        </Trans>
-      );
+      return <Trans>This account no longer exists.</Trans>;
     case "changed":
       return (
         <Trans>

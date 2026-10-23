@@ -17,29 +17,36 @@ test.describe("Web search settings", () => {
     const braveKey = "e2e-brave-secret";
     const replacement = "e2e-brave-replacement";
 
-    await page.goto("/settings");
+    await page.goto("/settings/general");
     await waitForHydration(page);
     const provider = page.getByLabel("Default search provider");
     await expect(provider).toHaveValue("exa");
     await expect(
-      page.getByText("Exa is ready without an API key."),
-    ).toBeVisible();
+      page.getByRole("button", { name: "Remove saved key" }),
+    ).toHaveCount(0);
 
     await page.getByLabel("Exa API key (optional)").fill(exaKey);
     await save(page);
     await page.reload();
     await waitForHydration(page);
-    await expect(page.getByText("Exa API key saved.")).toBeVisible();
     await expect(page.getByLabel("Exa API key (optional)")).toHaveValue("");
+    await expect(page.getByLabel("Exa API key (optional)")).toHaveAttribute(
+      "placeholder",
+      "••••••••",
+    );
 
     await provider.selectOption("brave");
-    await expect(page.getByText("Brave requires an API key.")).toBeVisible();
+    await expect(
+      page.getByText("Brave search needs an API key."),
+    ).toBeVisible();
     await page.getByLabel("Brave API key").fill(braveKey);
     await save(page);
     await page.reload();
     await waitForHydration(page);
     await expect(provider).toHaveValue("brave");
-    await expect(page.getByText("Brave API key saved.")).toBeVisible();
+    await expect(
+      page.getByText("A key is saved. Leave this blank to keep it."),
+    ).toBeVisible();
 
     await page.getByLabel("Brave API key").fill(replacement);
     await save(page);
@@ -55,15 +62,19 @@ test.describe("Web search settings", () => {
 
     await page.getByRole("button", { name: "Remove saved key" }).click();
     await save(page);
-    await expect(page.getByText("Brave requires an API key.")).toBeVisible();
+    await expect(
+      page.getByText("Brave search needs an API key."),
+    ).toBeVisible();
 
     await provider.selectOption("exa");
-    await expect(page.getByText("Exa API key saved.")).toBeVisible();
+    await expect(
+      page.getByText("A key is saved. Leave this blank to keep it."),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Remove saved key" }).click();
     await save(page);
     await expect(
-      page.getByText("Exa is ready without an API key."),
-    ).toBeVisible();
+      page.getByRole("button", { name: "Remove saved key" }),
+    ).toHaveCount(0);
   });
 
   test("rejects an update without the CSRF header", async ({ request }) => {

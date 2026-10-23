@@ -86,10 +86,11 @@ describe("TimersSection", () => {
 
     const recurring = await findTimer("Send the daily summary");
     expect(recurring.getByText("0 8 * * *")).toBeVisible();
-    expect(recurring.getByText(/Repeats on cron schedule/)).toBeVisible();
+    expect(recurring.getByText("Repeats")).toBeVisible();
     expect(
       recurring.getByText("Thursday, July 2, 2026 at 8:00 AM"),
-    ).toBeVisible();
+    ).toHaveAttribute("datetime", "2026-07-02T06:00:00.000Z");
+    expect(recurring.getByText(/^Next run /)).toBeVisible();
     expect(recurring.getByText("Europe/Berlin")).toBeVisible();
 
     const single = await findTimer(/^Call the dentist about the appointment/);
@@ -103,6 +104,22 @@ describe("TimersSection", () => {
     expect(single.getByText("Friday, July 3, 2026 at 9:30 AM")).toBeVisible();
   });
 
+  it("shows the next run relative to now", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-07-01T06:00:00Z"),
+      toFake: ["Date"],
+    });
+    try {
+      mocks.list.mockResolvedValue([daily]);
+      render(<TimersSection />, { wrapper });
+
+      const item = await findTimer("Send the daily summary");
+      expect(item.getByText("Next run in 1 day")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deletes a timer and announces it", async () => {
     mocks.list.mockResolvedValueOnce([daily]);
     mocks.list.mockResolvedValue([]);
@@ -110,7 +127,12 @@ describe("TimersSection", () => {
     render(<TimersSection />, { wrapper });
 
     const item = await findTimer("Send the daily summary");
-    fireEvent.click(item.getByRole("button", { name: "Delete timer" }));
+    fireEvent.click(
+      item.getByRole("button", { name: "Actions for Send the daily summary" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete timer" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText("Delete the timer “Send the daily summary”?"),
@@ -137,7 +159,12 @@ describe("TimersSection", () => {
     render(<TimersSection />, { wrapper });
 
     const item = await findTimer("Send the daily summary");
-    fireEvent.click(item.getByRole("button", { name: "Delete timer" }));
+    fireEvent.click(
+      item.getByRole("button", { name: "Actions for Send the daily summary" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete timer" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete timer" }),
@@ -155,7 +182,12 @@ describe("TimersSection", () => {
     render(<TimersSection />, { wrapper });
 
     const item = await findTimer("Send the daily summary");
-    fireEvent.click(item.getByRole("button", { name: "Delete timer" }));
+    fireEvent.click(
+      item.getByRole("button", { name: "Actions for Send the daily summary" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete timer" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete timer" }),

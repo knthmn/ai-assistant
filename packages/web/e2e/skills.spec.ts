@@ -33,12 +33,12 @@ test.describe("Agent skills", () => {
     const name = `e2e-${randomBytes(4).toString("hex")}`;
     seedSkill(name);
 
-    await page.goto("/settings");
+    await page.goto("/memory/skills");
     await waitForHydration(page);
     const item = page.getByRole("article", { name });
     await expect(item.getByText("Add a task to Notion")).toBeVisible();
 
-    await item.getByRole("button", { name: "Show instructions" }).click();
+    await item.getByRole("button", { name: "Instructions" }).click();
     await expect(
       item.getByRole("heading", { name: "Steps", level: 4 }),
     ).toBeVisible();
@@ -47,7 +47,8 @@ test.describe("Agent skills", () => {
     ).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await item.getByRole("button", { name: "Delete skill" }).click();
+    await item.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete skill" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete skill" })

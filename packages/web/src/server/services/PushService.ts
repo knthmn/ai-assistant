@@ -136,7 +136,7 @@ export class PushService {
       title: i18n._(msg`AI Assistant`),
       body: i18n._(msg`Notifications work`),
       tag: `test-${String(Date.now())}`,
-      url: "/settings",
+      url: "/settings/general",
     };
     const result = await this.deps.pushSenders[row.transport](
       { endpoint: row.endpoint, keys: row.keys },

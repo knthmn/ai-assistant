@@ -40,14 +40,16 @@ test.describe("Agent timers", () => {
     const note = `Weekly review ${randomBytes(4).toString("hex")}`;
     seedTimer(note);
 
-    await page.goto("/settings");
+    await page.goto("/settings/triggers");
     await waitForHydration(page);
     const item = page.getByRole("article", { name: note });
     await expect(item.getByText("0 8 * * 1")).toBeVisible();
     await expect(item.getByText(/2099/)).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await item.getByRole("button", { name: "Delete timer" }).click();
+    await expect(item.getByText("Repeats")).toBeVisible();
+    await item.getByRole("button", { name: `Actions for ${note}` }).click();
+    await page.getByRole("menuitem", { name: "Delete timer" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete timer" })

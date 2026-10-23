@@ -4,7 +4,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import {
+  Actions,
+  Disclosure,
+  Field,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  ItemMenu,
+  useItemMenu,
+  StatusBadge,
+  StatusMessage,
+} from "@/components/settings";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
   type OAuthAccountDto,
   type OAuthLastError,
@@ -14,15 +28,13 @@ import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ScopeList } from "./OAuthConfiguration";
 import { WarningNote } from "./SettingsWarning";
 
 export type OAuthAccountOutcome = "disconnected" | "revocation" | "missing";
 
 type Feedback = "renamed" | "changed" | "notReady" | "error";
 type NameProblem = "empty" | "long";
-
-const nameInputClass =
-  "h-10 rounded-md border border-input bg-background px-3 text-base outline-none read-only:opacity-50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
 
 export function OAuthAccount({
   account,
@@ -47,12 +59,15 @@ export function OAuthAccount({
   const submitting = useRef(false);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const renameRef = useRef<HTMLButtonElement>(null);
+  const menu = useItemMenu();
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const id = useId();
   const headingId = `${id}-heading`;
   const nameId = `${id}-name`;
   const nameErrorId = `${id}-name-error`;
   const reconnectNoteId = `${id}-reconnect-note`;
+  const grantedCount = account.grantedScopes.length;
+  const missingId = `${id}-missing`;
   const mutation = useMutation({
     mutationFn: async (action: "rename" | "disconnect" | "reconnect") => {
       if (action === "rename") {
@@ -154,70 +169,119 @@ export function OAuthAccount({
           timeStyle: "short",
         }).format(account.lastErrorAt);
 
+  const reconnectRequired = account.status === "reconnect";
+  const reconnectDescription = account.identityVerified
+    ? undefined
+    : reconnectNoteId;
+
   return (
-    <article
-      aria-labelledby={headingId}
-      className="flex flex-col gap-4 rounded-lg border bg-card p-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <h5 id={headingId} className="font-medium break-words">
-          {account.name === "" ? <Trans>Unnamed account</Trans> : account.name}
-        </h5>
-        <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs break-all text-foreground">
-          {account.ref}
-        </code>
+    <article aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h5 id={headingId} className="text-sm font-medium break-words">
+              {account.name === "" ? (
+                <Trans>Unnamed account</Trans>
+              ) : (
+                account.name
+              )}
+            </h5>
+            {reconnectRequired ? (
+              <StatusBadge tone="error">
+                <Trans>Reconnect required</Trans>
+              </StatusBadge>
+            ) : null}
+          </div>
+          <p className="font-mono text-xs break-all text-muted-foreground">
+            {account.ref}
+          </p>
+        </div>
+        <ItemMenu label={t`Actions for ${accountLabel}`} control={menu}>
+          <MenuItem
+            onClick={() => {
+              menu.focusOnClose(nameRef);
+              flushSync(() => {
+                setName(account.name);
+                setEditing(true);
+                setFeedback(null);
+              });
+            }}
+          >
+            <Trans>Rename account</Trans>
+          </MenuItem>
+          {reconnectRequired ? null : (
+            <MenuItem
+              aria-describedby={reconnectDescription}
+              onClick={() => void perform("reconnect")}
+            >
+              <Trans>Reconnect account</Trans>
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          <MenuItem
+            variant="destructive"
+            onClick={() => {
+              setConfirmingDisconnect(true);
+            }}
+          >
+            <Trans>Disconnect account</Trans>
+          </MenuItem>
+        </ItemMenu>
       </div>
-      {account.needsName ? (
-        <p className="text-sm text-pretty text-muted-foreground">
-          <Trans>
-            This service did not provide an account name. Add a name so you can
-            identify this account later.
-          </Trans>
-        </p>
-      ) : null}
-      <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="text-muted-foreground">
-          <Trans>Status</Trans>
-        </dt>
-        <dd>
-          {account.status === "connected" ? (
-            <Trans>Connected</Trans>
-          ) : (
-            <Trans>Reconnect required</Trans>
-          )}
-        </dd>
-        <dt className="text-muted-foreground">
-          <Trans>Granted scopes</Trans>
-        </dt>
-        <dd className="break-words">
-          {account.grantedScopes.length === 0 ? (
-            <Trans>None</Trans>
-          ) : (
-            account.grantedScopes.join(", ")
-          )}
-        </dd>
-        <dt className="text-muted-foreground">
-          <Trans>Missing requested scopes</Trans>
-        </dt>
-        <dd className="break-words">
-          {account.missingScopes.length === 0 ? (
-            <Trans>None</Trans>
-          ) : (
-            account.missingScopes.join(", ")
-          )}
-        </dd>
-        {account.lastError === null ? null : (
-          <>
-            <dt className="text-muted-foreground">
-              <Trans>Last error</Trans>
-            </dt>
-            <dd className="break-words">
-              <LastErrorText error={account.lastError} />
-              {lastErrorAt === null ? null : ` (${lastErrorAt})`}
-            </dd>
-          </>
+      <div className="flex flex-col gap-2 text-sm">
+        <Disclosure summary={<Trans>Granted scopes ({grantedCount})</Trans>}>
+          <ScopeList
+            scopes={account.grantedScopes}
+            label={t`Granted scopes`}
+            className="text-muted-foreground"
+          />
+        </Disclosure>
+        {account.missingScopes.length === 0 ? null : (
+          <div className="flex flex-col gap-0.5 text-amber-900 dark:text-amber-100">
+            <p id={missingId} className="text-xs font-medium">
+              <Trans>Missing requested scopes</Trans>
+            </p>
+            <ScopeList scopes={account.missingScopes} labelledBy={missingId} />
+          </div>
         )}
-      </dl>
+        {account.lastError === null ? null : (
+          <p className="break-words text-destructive">
+            <LastErrorText error={account.lastError} />
+            {lastErrorAt === null ? null : (
+              <span className="text-muted-foreground"> ({lastErrorAt})</span>
+            )}
+          </p>
+        )}
+      </div>
+      {account.identityVerified ? null : (
+        <WarningNote
+          id={reconnectNoteId}
+          summary={
+            <Trans>
+              When you reconnect, sign in with the same account at the service.
+            </Trans>
+          }
+        >
+          <Trans>
+            The app has no verified identity for this account, because the
+            service does not report one or its identity settings changed. It
+            cannot check that Reconnect account links the same account.
+          </Trans>
+        </WarningNote>
+      )}
+      {reconnectRequired && !editing ? (
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            isPending={mutation.isPending}
+            aria-describedby={reconnectDescription}
+            onClick={() => void perform("reconnect")}
+          >
+            <Trans>Reconnect account</Trans>
+          </Button>
+        </div>
+      ) : null}
       {editing ? (
         <form
           className="flex flex-col gap-3"
@@ -227,11 +291,19 @@ export function OAuthAccount({
             submitName();
           }}
         >
-          <div className="flex flex-col gap-2">
-            <label htmlFor={nameId} className="font-medium">
+          {account.needsName ? (
+            <FieldHelp>
+              <Trans>
+                The service did not give a name for this account. Add a name to
+                identify it.
+              </Trans>
+            </FieldHelp>
+          ) : null}
+          <Field>
+            <FieldLabel htmlFor={nameId}>
               <Trans>Account name</Trans>
-            </label>
-            <input
+            </FieldLabel>
+            <Input
               ref={nameRef}
               id={nameId}
               name={`oauth-account-${account.id}`}
@@ -244,10 +316,9 @@ export function OAuthAccount({
                 setName(event.target.value);
                 setProblem(null);
               }}
-              className={nameInputClass}
             />
             {problem === null ? null : (
-              <p id={nameErrorId} className="text-sm text-destructive">
+              <FieldError id={nameErrorId}>
                 {problem === "empty" ? (
                   <Trans>Enter an account name.</Trans>
                 ) : (
@@ -255,17 +326,18 @@ export function OAuthAccount({
                     Enter an account name of at most {maxLength} characters.
                   </Trans>
                 )}
-              </p>
+              </FieldError>
             )}
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button type="submit" isPending={mutation.isPending}>
+          </Field>
+          <Actions>
+            <Button type="submit" size="sm" isPending={mutation.isPending}>
               <Trans>Save account name</Trans>
             </Button>
             {!account.needsName ? (
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={mutation.isPending}
                 focusableWhenDisabled
                 onClick={() => {
@@ -274,79 +346,33 @@ export function OAuthAccount({
                     setProblem(null);
                     setEditing(false);
                   });
-                  renameRef.current?.focus();
+                  menu.triggerRef.current?.focus();
                 }}
               >
                 <Trans>Cancel</Trans>
               </Button>
             ) : null}
-          </div>
+          </Actions>
         </form>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {account.identityVerified ? null : (
-            <WarningNote id={reconnectNoteId}>
-              <Trans>
-                The app has no verified identity for this account, because the
-                service does not report one or its identity settings changed. It
-                cannot check that Reconnect account links the same account. Sign
-                in with the same account at the service.
-              </Trans>
-            </WarningNote>
-          )}
-          <div className="flex flex-wrap gap-3">
-            <Button
-              ref={renameRef}
-              type="button"
-              variant="outline"
-              onClick={() => {
-                flushSync(() => {
-                  setName(account.name);
-                  setEditing(true);
-                  setFeedback(null);
-                });
-                nameRef.current?.focus();
-              }}
-            >
-              <Trans>Rename account</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              isPending={mutation.isPending}
-              aria-describedby={
-                account.identityVerified ? undefined : reconnectNoteId
-              }
-              onClick={() => void perform("reconnect")}
-            >
-              <Trans>Reconnect account</Trans>
-            </Button>
-            <ConfirmDialog
-              trigger={<Button type="button" variant="outline" />}
-              triggerLabel={t`Disconnect account`}
-              title={t`Disconnect ${accountLabel}?`}
-              confirmLabel={t`Disconnect account`}
-              onConfirm={() => void perform("disconnect")}
-            >
-              <Trans>
-                This deletes local tokens and stops future access. The app
-                attempts provider revocation, which can also affect other links
-                that use the same service or client grant. Programs may retain
-                copies they already received.
-              </Trans>
-            </ConfirmDialog>
-          </div>
-        </div>
-      )}
-      <p
+      ) : null}
+      <ConfirmDialog
+        open={confirmingDisconnect}
+        onOpenChange={setConfirmingDisconnect}
+        finalFocus={menu.triggerRef}
+        title={t`Disconnect ${accountLabel}?`}
+        confirmLabel={t`Disconnect account`}
+        onConfirm={() => void perform("disconnect")}
+      >
+        <Trans>
+          This deletes local tokens and stops future access. The app attempts
+          provider revocation, which can also affect other links that use the
+          same service or client grant. Programs may retain copies they already
+          received.
+        </Trans>
+      </ConfirmDialog>
+      <StatusMessage
         ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className={
-          feedback === "renamed" || feedback === null
-            ? "text-sm text-muted-foreground outline-none"
-            : "text-sm text-destructive outline-none"
-        }
+        tone={feedback === "renamed" || feedback === null ? "muted" : "error"}
       >
         {feedback === "renamed" ? <Trans>Account renamed.</Trans> : null}
         {feedback === "changed" ? (
@@ -363,7 +389,7 @@ export function OAuthAccount({
         {feedback === "error" ? (
           <Trans>Could not update the account. Try again.</Trans>
         ) : null}
-      </p>
+      </StatusMessage>
     </article>
   );
 }

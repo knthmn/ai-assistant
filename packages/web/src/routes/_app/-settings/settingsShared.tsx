@@ -43,7 +43,7 @@ export function RemovalStatus({
       ref={statusRef}
       tabIndex={-1}
       role="status"
-      className="text-sm text-muted-foreground outline-none empty:hidden"
+      className="text-sm text-muted-foreground outline-none empty:sr-only"
     >
       {removal.kind === null ? null : (
         <p key={removal.key}>

@@ -10,6 +10,8 @@ import {
 } from "@/definitions/browser.defn";
 import { client } from "@/lib/orpc";
 
+import { PageHeader } from "../-frame/PageHeader";
+
 const VIEWER_URL = `${VIEWER_PATH_PREFIX}index.html?${new URLSearchParams({
   path: VIEWER_SOCKET_PATH.slice(1),
   autoconnect: "1",
@@ -98,14 +100,7 @@ export function BrowserPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-col gap-1 border-b px-4 py-3">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="text-xl font-semibold outline-none"
-        >
-          <Trans>Browser</Trans>
-        </h1>
+      <PageHeader title={<Trans>Browser</Trans>} headingRef={heading}>
         {shown && !idle && (
           <p className="text-sm text-muted-foreground">
             <Trans>
@@ -114,7 +109,7 @@ export function BrowserPage() {
             </Trans>
           </p>
         )}
-      </div>
+      </PageHeader>
       <p
         role="status"
         className={

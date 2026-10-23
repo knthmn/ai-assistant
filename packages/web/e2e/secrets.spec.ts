@@ -52,11 +52,14 @@ test.describe("Agent secrets", () => {
     const value = `e2e-value-${testInfo.project.name}`;
     seedSecret(name, { mode: "reveal", hosts: [] });
 
-    await page.goto("/settings");
+    await page.goto("/settings/accounts");
     await waitForHydration(page);
     const item = page.getByRole("article", { name });
     await expect(item.getByText("Reveal to the machine")).toBeVisible();
-    await expect(item.getByRole("note")).toContainText(
+    const note = item.getByRole("note");
+    await expect(note).toContainText("can read this value.");
+    await note.getByRole("button", { name: "Details" }).click();
+    await expect(note).toContainText(
       "can read this value and send it anywhere",
     );
 
@@ -66,6 +69,8 @@ test.describe("Agent secrets", () => {
 
     await page.reload();
     await waitForHydration(page);
+    await expect(item.getByText("Reveal to the machine")).toBeHidden();
+    await item.getByRole("button", { name, exact: true }).click();
     await expect(item.getByText(/^Set on /)).toBeVisible();
     expect(await page.content()).not.toContain(value);
     const response = await page.request.post("/api/rpc/secret/list", {
@@ -78,7 +83,8 @@ test.describe("Agent secrets", () => {
     expect(listed).not.toContain(value);
     expect(listed).not.toContain("AIA_SECRET_");
 
-    await item.getByRole("button", { name: "Delete value" }).click();
+    await item.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete value" }).click();
     const dialog = page.getByRole("alertdialog", {
       name: `Delete the value of ${name}?`,
     });
@@ -97,7 +103,7 @@ test.describe("Agent secrets", () => {
       pending: { mode: "inject", hosts: ["other.example.com"] },
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings/accounts");
     await waitForHydration(page);
     const item = page.getByRole("article", { name });
     const proposal = item.getByRole("region", {

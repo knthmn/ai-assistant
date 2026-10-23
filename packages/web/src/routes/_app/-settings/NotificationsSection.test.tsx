@@ -260,10 +260,15 @@ describe("NotificationsSection", () => {
     const item = within(
       await screen.findByRole("article", { name: "Safari on iPhone" }),
     );
-    expect(item.getByText("Shown")).toBeVisible();
+    expect(item.getByText("Message content shown")).toBeVisible();
 
     mocks.push.list.mockResolvedValue([thisDevice]);
-    fireEvent.click(item.getByRole("button", { name: "Remove device" }));
+    fireEvent.click(
+      item.getByRole("button", { name: "Actions for Safari on iPhone" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Remove device" }),
+    );
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Remove device",

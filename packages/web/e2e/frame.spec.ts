@@ -22,8 +22,8 @@ test.describe("App frame", () => {
     ).not.toHaveAttribute("aria-current");
     await page.getByRole("link", { name: "Settings" }).click();
 
-    await expect(page).toHaveURL("/settings");
-    await expect(page).toHaveTitle("Settings · AI Assistant");
+    await expect(page).toHaveURL("/settings/general");
+    await expect(page).toHaveTitle("General · Settings · AI Assistant");
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1 }),
     ).toBeFocused();
@@ -55,14 +55,14 @@ test.describe("App frame", () => {
 
     await openNavigation(page);
     await page.getByRole("link", { name: "Settings" }).click();
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL("/settings/general");
     await page.goBack();
 
     await expect(page).toHaveURL("/");
     await expect(composer).toHaveValue("A draft");
 
     await page.goForward();
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL("/settings/general");
     await openNavigation(page);
     await page.getByRole("link", { name: "Chat" }).click();
 
@@ -72,7 +72,7 @@ test.describe("App frame", () => {
   test("loads the chat after the settings page opened first", async ({
     page,
   }) => {
-    await page.goto("/settings");
+    await page.goto("/settings/general");
     await waitForHydration(page);
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1 }),
@@ -83,6 +83,63 @@ test.describe("App frame", () => {
 
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await expect(page.getByText("Loading messages…")).toBeHidden();
+  });
+});
+
+test.describe("Page tabs", () => {
+  test("switches settings tabs and keeps the focus on the tab", async ({
+    page,
+  }) => {
+    await page.goto("/settings");
+    await waitForHydration(page);
+    await expect(page).toHaveURL("/settings/general");
+
+    const tabs = page.getByRole("navigation", { name: "Settings sections" });
+    await expect(tabs.getByRole("link", { name: "General" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await tabs.getByRole("link", { name: "Secrets & accounts" }).click();
+
+    await expect(page).toHaveURL("/settings/accounts");
+    await expect(page).toHaveTitle(
+      "Secrets & accounts · Settings · AI Assistant",
+    );
+    await expect(
+      tabs.getByRole("link", { name: "Secrets & accounts" }),
+    ).toBeFocused();
+    await expect(
+      page.getByRole("heading", { name: "OAuth accounts", level: 2 }),
+    ).toBeVisible();
+
+    await tabs.getByRole("link", { name: "Triggers" }).click();
+    await expect(page).toHaveURL("/settings/triggers");
+    await expect(
+      page.getByRole("heading", { name: "Timers", level: 2 }),
+    ).toBeVisible();
+  });
+
+  test("opens memory with notes and skills tabs", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Memory" }).click();
+
+    await expect(page).toHaveURL("/memory/notes");
+    await expect(page).toHaveTitle("Notes · Memory · AI Assistant");
+    await expect(
+      page.getByRole("heading", { name: "Memory", level: 1 }),
+    ).toBeFocused();
+    await page
+      .getByRole("navigation", { name: "Memory sections" })
+      .getByRole("link", { name: "Skills" })
+      .click();
+
+    await expect(page).toHaveURL("/memory/skills");
+    await expect(
+      page.getByRole("heading", { name: "Skills", level: 2 }),
+    ).toBeVisible();
   });
 });
 
@@ -110,7 +167,7 @@ test.describe("App frame on a narrow screen", () => {
     await page.getByRole("button", { name: "Open menu" }).click();
     await page.getByRole("link", { name: "Settings" }).click();
 
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL("/settings/general");
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1 }),
@@ -149,7 +206,7 @@ test.describe("App frame on a narrow screen", () => {
   });
 
   test("closes the menu when the screen gets wide", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/settings/general");
     await waitForHydration(page);
 
     await page.getByRole("button", { name: "Open menu" }).click();
@@ -191,7 +248,7 @@ test.describe("App frame keeps the chat state", () => {
 
     await openNavigation(page);
     await page.getByRole("link", { name: "Settings" }).click();
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL("/settings/general");
     await page.clock.fastForward("10:00");
     await page.goBack();
 
@@ -207,7 +264,7 @@ test.describe("App frame keeps the chat state", () => {
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await openNavigation(page);
     await page.getByRole("link", { name: "Settings" }).click();
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL("/settings/general");
 
     const text = `Sent while away ${randomUUID()}`;
     const response = await page.request.post("/api/rpc/chat/send", {

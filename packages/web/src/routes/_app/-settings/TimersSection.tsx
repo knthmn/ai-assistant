@@ -1,18 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { CalendarClockIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  CodeBadge,
+  EmptyState,
+  ItemCard,
+  ItemList,
+  ItemMenu,
+  useItemMenu,
+  ItemTitle,
+  LoadState,
+  SettingsSection,
+  StatusBadge,
+  StatusMessage,
+} from "@/components/settings";
+import { MenuItem } from "@/components/ui/menu";
 import type { TimerDto } from "@/definitions/timer.defn";
 import { client } from "@/lib/orpc";
 
@@ -36,75 +42,46 @@ export function TimersSection() {
   const removal = useRemovalStatus();
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Timers</Trans>
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          <Trans>
-            Timers that the assistant set for itself. When a timer is due, the
-            assistant gets its note and acts on it.
-          </Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <RemovalStatus
-          removal={removal.removal}
-          statusRef={removal.ref}
-          deleted={<Trans>Timer deleted.</Trans>}
-          missing={<Trans>This timer was deleted in the meantime.</Trans>}
+    <SettingsSection
+      title={<Trans>Timers</Trans>}
+      description={
+        <Trans>
+          Timers that the assistant set for itself. When a timer is due, the
+          assistant gets its note and acts on it.
+        </Trans>
+      }
+    >
+      <RemovalStatus
+        removal={removal.removal}
+        statusRef={removal.ref}
+        deleted={<Trans>Timer deleted.</Trans>}
+        missing={<Trans>This timer was deleted in the meantime.</Trans>}
+      />
+      {timers.data === undefined ? (
+        <LoadState
+          failed={timers.isError}
+          retrying={timers.isFetching}
+          onRetry={() => void timers.refetch()}
+          loading={<Trans>Loading timers…</Trans>}
+          error={<Trans>Could not load the timers. Try again.</Trans>}
         />
-        {timers.data === undefined ? (
-          <div role="status" className="flex flex-col items-start gap-3">
-            {timers.isError ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load the timers. Try again.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  isPending={timers.isFetching}
-                  onClick={() => void timers.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading timers…</Trans>
-              </p>
-            )}
-          </div>
-        ) : timers.data.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 text-sm">
-            <p className="text-muted-foreground">
-              <Trans>
-                There are no timers. Ask the assistant for a reminder or for
-                recurring work, such as a summary every morning.
-              </Trans>
-            </p>
-            <Link
-              to="/"
-              className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
-            >
-              <Trans>Talk to the assistant</Trans>
-            </Link>
-          </div>
-        ) : (
-          <ul className="flex flex-col gap-3">
-            {timers.data.map((timer) => (
-              <li key={timer.id}>
-                <TimerItem timer={timer} onRemoved={removal.announce} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+      ) : timers.data.length === 0 ? (
+        <EmptyState>
+          <Trans>
+            There are no timers. Ask the assistant for a reminder or for
+            recurring work, such as a summary every morning.
+          </Trans>
+        </EmptyState>
+      ) : (
+        <ItemList>
+          {timers.data.map((timer) => (
+            <li key={timer.id}>
+              <TimerItem timer={timer} onRemoved={removal.announce} />
+            </li>
+          ))}
+        </ItemList>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -113,6 +90,26 @@ function noteTitle(note: string): string {
   return firstLine.length > TITLE_MAX_LENGTH
     ? `${firstLine.slice(0, TITLE_MAX_LENGTH - 1)}…`
     : firstLine;
+}
+
+const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 24 * 60 * 60],
+  ["month", 30 * 24 * 60 * 60],
+  ["week", 7 * 24 * 60 * 60],
+  ["day", 24 * 60 * 60],
+  ["hour", 60 * 60],
+  ["minute", 60],
+];
+
+function formatRelative(target: Date, now: number, locale: string): string {
+  const seconds = (target.getTime() - now) / 1000;
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+  for (const [unit, size] of relativeUnits) {
+    if (Math.abs(seconds) >= size) {
+      return format.format(Math.round(seconds / size), unit);
+    }
+  }
+  return format.format(Math.round(seconds / 60), "minute");
 }
 
 function TimerItem({
@@ -125,7 +122,10 @@ function TimerItem({
   const queryClient = useQueryClient();
   const { t, i18n } = useLingui();
   const [failed, setFailed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [now] = useState(() => Date.now());
   const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const menu = useItemMenu();
   const submittingRef = useRef(false);
   const id = useId();
   const headingId = `${id}-heading`;
@@ -136,6 +136,7 @@ function TimerItem({
     timeStyle: "short",
     timeZone: timer.timeZone,
   }).format(timer.nextRunAt);
+  const nextRunRelative = formatRelative(timer.nextRunAt, now, i18n.locale);
   const remove = useMutation({
     mutationFn: () => client.timer.delete({ id: timer.id }),
     gcTime: 0,
@@ -172,70 +173,81 @@ function TimerItem({
   }
 
   return (
-    <article
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded-lg border bg-card p-4"
-    >
-      <h3 id={headingId} className="text-base font-semibold break-words">
-        {title}
-      </h3>
-      {title === timer.note ? null : (
-        <p className="text-sm break-words whitespace-pre-wrap">{timer.note}</p>
-      )}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
-          <Trans>Schedule</Trans>
-        </dt>
-        <dd>
-          {timer.kind === "once" ? (
-            <Trans>Once</Trans>
-          ) : (
-            <Trans>
-              Repeats on cron schedule{" "}
-              <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">
-                {cron}
-              </code>
-            </Trans>
-          )}
-        </dd>
-        <dt className="text-muted-foreground">
-          <Trans>Next run</Trans>
-        </dt>
-        <dd>{nextRun}</dd>
-        <dt className="text-muted-foreground">
-          <Trans>Time zone</Trans>
-        </dt>
-        <dd>{timer.timeZone}</dd>
-      </dl>
-      <div className="flex flex-wrap gap-3">
-        <ConfirmDialog
-          trigger={
-            <Button
-              type="button"
-              variant="outline"
-              aria-describedby={headingId}
-              isPending={remove.isPending}
-            />
-          }
-          triggerLabel={t`Delete timer`}
-          title={t`Delete the timer “${title}”?`}
-          confirmLabel={t`Delete timer`}
-          onConfirm={() => void deleteTimer()}
-        >
-          <Trans>
-            The assistant is not woken by this timer again. It is not told that
-            you deleted it.
-          </Trans>
-        </ConfirmDialog>
-      </div>
-      <p
-        ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className="text-sm text-destructive outline-none empty:hidden"
+    <ItemCard labelledBy={headingId} className="gap-3">
+      <ItemTitle
+        id={headingId}
+        menu={
+          <>
+            <ItemMenu label={t`Actions for ${title}`} control={menu}>
+              <MenuItem
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => {
+                  menu.focusOnClose("none");
+                  setConfirming(true);
+                }}
+              >
+                <Trans>Delete timer</Trans>
+              </MenuItem>
+            </ItemMenu>
+            <ConfirmDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              finalFocus={menu.triggerRef}
+              title={t`Delete the timer “${title}”?`}
+              confirmLabel={t`Delete timer`}
+              onConfirm={() => void deleteTimer()}
+            >
+              <Trans>
+                The assistant is not woken by this timer again. It is not told
+                that you deleted it.
+              </Trans>
+            </ConfirmDialog>
+          </>
+        }
       >
-        {failed ? <Trans>Could not delete the timer. Try again.</Trans> : null}
+        {title}
+      </ItemTitle>
+      <p className="flex items-start gap-2 text-sm">
+        <CalendarClockIcon
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="flex flex-wrap gap-x-2">
+          <span className="font-medium">
+            <Trans>Next run {nextRunRelative}</Trans>
+          </span>
+          <time
+            dateTime={timer.nextRunAt.toISOString()}
+            className="text-muted-foreground"
+          >
+            {nextRun}
+          </time>
+        </span>
       </p>
-    </article>
+      <div className="flex flex-wrap items-center gap-2">
+        {timer.kind === "once" ? (
+          <StatusBadge>
+            <Trans>Once</Trans>
+          </StatusBadge>
+        ) : (
+          <>
+            <StatusBadge>
+              <Trans>Repeats</Trans>
+            </StatusBadge>
+            <CodeBadge>{cron}</CodeBadge>
+          </>
+        )}
+        <span className="text-xs text-muted-foreground">{timer.timeZone}</span>
+      </div>
+      {title === timer.note ? null : (
+        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+          {timer.note}
+        </p>
+      )}
+      <StatusMessage ref={feedbackRef} tone="error">
+        {failed ? <Trans>Could not delete the timer. Try again.</Trans> : null}
+      </StatusMessage>
+    </ItemCard>
   );
 }

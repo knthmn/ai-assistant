@@ -37,13 +37,15 @@ test.describe("Agent memory", () => {
     const changed = `Likes black tea ${marker}`;
     seedNote(content);
 
-    await page.goto("/settings");
+    await page.goto("/memory/notes");
     await waitForHydration(page);
     const item = page.getByRole("article").filter({ hasText: marker });
     await expect(item.getByText(content)).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await item.getByRole("button", { name: "Edit note" }).click();
+    await page.getByRole("button", { name: `Actions for ${content}` }).click();
+    await page.getByRole("menuitem", { name: "Edit note" }).click();
+    await expect(item.getByLabel("Note", { exact: true })).toBeFocused();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
     await item.getByLabel("Note", { exact: true }).fill(changed);
     await item
@@ -55,9 +57,11 @@ test.describe("Agent memory", () => {
     await page.reload();
     await waitForHydration(page);
     await expect(item.getByText(changed)).toBeVisible();
-    await expect(item.getByText(/^Pinned · Updated/)).toBeVisible();
+    await expect(item.getByText("Pinned", { exact: true })).toBeVisible();
+    await expect(item.getByText(/^Updated /)).toBeVisible();
 
-    await item.getByRole("button", { name: "Delete note" }).click();
+    await page.getByRole("button", { name: `Actions for ${changed}` }).click();
+    await page.getByRole("menuitem", { name: "Delete note" }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.getByRole("button", { name: "Delete note" }).click();
     await expect(item).toHaveCount(0);

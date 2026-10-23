@@ -5,10 +5,24 @@ import {
   useLingui as useLinguiMacro,
 } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { Trash2Icon } from "lucide-react";
+import { type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import {
+  Actions,
+  Detail,
+  DetailList,
+  Disclosure,
+  Field,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  ItemSubheading,
+  StatusMessage,
+} from "@/components/settings";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   OAuthClientInput,
   type OAuthIntegrationDto,
@@ -25,16 +39,15 @@ const passwordManagerIgnore = {
   "data-form-type": "other",
 };
 
-const inputClass =
-  "h-10 rounded-md border border-input bg-background px-3 text-base outline-none read-only:opacity-50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
-
 type Feedback = "saved" | "cleared" | "changed" | "invalid" | "error";
 type ClientIdProblem = "empty" | "long";
 
 export function OAuthClientForm({
   integration,
+  redirect,
 }: {
   integration: OAuthIntegrationDto;
+  redirect: ReactNode;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -49,7 +62,9 @@ export function OAuthClientForm({
   >(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmingChange, setConfirmingChange] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const id = useId();
+  const headingId = `${id}-heading`;
   const clientIdInputId = `${id}-client-id`;
   const clientIdErrorId = `${id}-client-id-error`;
   const secretInputId = `${id}-secret`;
@@ -59,7 +74,8 @@ export function OAuthClientForm({
     OAuthClientInput.shape.clientSecret.unwrap().maxLength ?? 0,
   );
   const clientIdRef = useRef<HTMLInputElement>(null);
-  const secretRef = useRef<HTMLInputElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  const secretRef = useRef<HTMLInputElement | null>(null);
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const submitting = useRef(false);
   const accountCount = integration.accounts.length;
@@ -77,10 +93,11 @@ export function OAuthClientForm({
     if (secretRef.current !== null) secretRef.current.value = "";
   }
 
-  useEffect(() => {
-    const input = secretRef.current;
+  const attachSecret = useCallback((input: HTMLInputElement) => {
+    secretRef.current = input;
     return () => {
-      if (input !== null) input.value = "";
+      input.value = "";
+      if (secretRef.current === input) secretRef.current = null;
     };
   }, []);
 
@@ -184,9 +201,18 @@ export function OAuthClientForm({
     }
   }
 
-  return (
+  const clientAuth = (
+    integration.activeConfiguration ?? integration.pendingConfiguration
+  )?.clientAuth;
+  const complete =
+    integration.clientId !== null &&
+    (integration.clientSecretSet || clientAuth === "none");
+  const isError =
+    feedback === "changed" || feedback === "invalid" || feedback === "error";
+
+  const form = (
     <form
-      className="mt-2 flex flex-col gap-3"
+      className="flex flex-col gap-4"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -200,11 +226,11 @@ export function OAuthClientForm({
         setFeedback(null);
       }}
     >
-      <div className="flex flex-col gap-2">
-        <label htmlFor={clientIdInputId} className="font-medium">
+      <Field>
+        <FieldLabel htmlFor={clientIdInputId}>
           <Trans>Client ID</Trans>
-        </label>
-        <input
+        </FieldLabel>
+        <Input
           ref={clientIdRef}
           id={clientIdInputId}
           name={`oauth-client-${integration.key}`}
@@ -219,10 +245,9 @@ export function OAuthClientForm({
             setClientId(event.target.value);
             setProblem(null);
           }}
-          className={inputClass}
         />
         {problem === null ? null : (
-          <p id={clientIdErrorId} className="text-sm text-destructive">
+          <FieldError id={clientIdErrorId}>
             {problem === "empty" ? (
               <Trans>Enter the client ID.</Trans>
             ) : (
@@ -230,14 +255,14 @@ export function OAuthClientForm({
                 Enter a client ID of at most {maxLength} characters.
               </Trans>
             )}
-          </p>
+          </FieldError>
         )}
-      </div>
-      <div className="flex flex-col gap-2">
-        <label htmlFor={secretInputId} className="font-medium">
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={secretInputId}>
           <Trans>Client secret</Trans>
-        </label>
-        <p id={secretHelpId} className="text-sm text-muted-foreground">
+        </FieldLabel>
+        <FieldHelp id={secretHelpId}>
           {integration.clientSecretSet ? (
             <Trans>
               A client secret is saved. Leave this blank to keep it.
@@ -248,29 +273,46 @@ export function OAuthClientForm({
               requires one.
             </Trans>
           )}
-        </p>
-        <input
-          ref={secretRef}
-          id={secretInputId}
-          name={`oauth-credential-${integration.key}`}
-          type="password"
-          readOnly={mutation.isPending}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={secretProblem === null ? undefined : true}
-          aria-describedby={
-            secretProblem === null
-              ? secretHelpId
-              : `${secretHelpId} ${secretErrorId}`
-          }
-          {...passwordManagerIgnore}
-          onChange={() => {
-            setSecretProblem(null);
-          }}
-          className={inputClass}
-        />
+        </FieldHelp>
+        <div className="flex items-center gap-2">
+          <Input
+            ref={attachSecret}
+            className="min-w-0 flex-1"
+            id={secretInputId}
+            name={`oauth-credential-${integration.key}`}
+            type="password"
+            placeholder={integration.clientSecretSet ? "••••••••" : undefined}
+            readOnly={mutation.isPending}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={secretProblem === null ? undefined : true}
+            aria-describedby={
+              secretProblem === null
+                ? secretHelpId
+                : `${secretHelpId} ${secretErrorId}`
+            }
+            {...passwordManagerIgnore}
+            onChange={() => {
+              setSecretProblem(null);
+            }}
+          />
+          {integration.clientSecretSet ? (
+            <Button
+              ref={clearRef}
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={t`Clear client secret`}
+              onClick={() => {
+                setConfirmingClear(true);
+              }}
+            >
+              <Trash2Icon aria-hidden />
+            </Button>
+          ) : null}
+        </div>
         {secretProblem === null ? null : (
-          <p id={secretErrorId} className="text-sm text-destructive">
+          <FieldError id={secretErrorId}>
             {secretProblem === "long" ? (
               <Trans>
                 Enter a client secret of at most {secretMaxLength} characters.
@@ -281,10 +323,10 @@ export function OAuthClientForm({
                 Paste it again from the service.
               </Trans>
             )}
-          </p>
+          </FieldError>
         )}
-      </div>
-      <div className="flex flex-wrap gap-3">
+      </Field>
+      <Actions>
         <Button type="submit" isPending={mutation.isPending}>
           <Trans>Save client settings</Trans>
         </Button>
@@ -296,21 +338,20 @@ export function OAuthClientForm({
         >
           <Trans>Cancel</Trans>
         </Button>
-        {integration.clientSecretSet ? (
-          <ConfirmDialog
-            trigger={<Button type="button" variant="outline" />}
-            triggerLabel={t`Clear client secret`}
-            title={t`Clear the saved client secret?`}
-            confirmLabel={t`Clear client secret`}
-            onConfirm={() => void clearSecret()}
-          >
-            <Trans>
-              Accounts may stop refreshing until you save a replacement secret.
-              Existing tokens and the client ID remain saved.
-            </Trans>
-          </ConfirmDialog>
-        ) : null}
-      </div>
+      </Actions>
+      <ConfirmDialog
+        open={confirmingClear}
+        onOpenChange={setConfirmingClear}
+        finalFocus={clearRef}
+        title={t`Clear the saved client secret?`}
+        confirmLabel={t`Clear client secret`}
+        onConfirm={() => void clearSecret()}
+      >
+        <Trans>
+          Accounts may stop refreshing until you save a replacement secret.
+          Existing tokens and the client ID remain saved.
+        </Trans>
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirmingChange}
         onOpenChange={setConfirmingChange}
@@ -325,16 +366,40 @@ export function OAuthClientForm({
           other="All # linked accounts are disconnected. Each account must reconnect before the assistant can use it again."
         />
       </ConfirmDialog>
-      <p
-        ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className={
-          feedback === "saved" || feedback === "cleared" || feedback === null
-            ? "text-sm text-muted-foreground outline-none"
-            : "text-sm text-destructive outline-none"
-        }
-      >
+    </form>
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <ItemSubheading id={headingId}>
+        <Trans>Client registration</Trans>
+      </ItemSubheading>
+      {complete ? (
+        <>
+          <DetailList>
+            <Detail label={<Trans>Client ID</Trans>}>
+              <span className="font-mono text-xs break-all">
+                {integration.clientId}
+              </span>
+            </Detail>
+            {integration.clientSecretSet ? (
+              <Detail label={<Trans>Client secret</Trans>}>
+                <Trans>Saved</Trans>
+              </Detail>
+            ) : null}
+          </DetailList>
+          <Disclosure summary={<Trans>Edit client registration</Trans>}>
+            {redirect}
+            {form}
+          </Disclosure>
+        </>
+      ) : (
+        <>
+          {redirect}
+          {form}
+        </>
+      )}
+      <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
         {feedback === "saved" ? <Trans>Client settings saved.</Trans> : null}
         {feedback === "cleared" ? <Trans>Client secret cleared.</Trans> : null}
         {feedback === "changed" ? (
@@ -352,7 +417,7 @@ export function OAuthClientForm({
         {feedback === "error" ? (
           <Trans>Could not save the client settings. Try again.</Trans>
         ) : null}
-      </p>
-    </form>
+      </StatusMessage>
+    </section>
   );
 }

@@ -347,7 +347,7 @@ describe("PushService", () => {
     expect(sentPayloads()[0]).toMatchObject({
       title: "AI Assistant",
       body: "Notifications work",
-      url: "/settings",
+      url: "/settings/general",
     });
   });
 

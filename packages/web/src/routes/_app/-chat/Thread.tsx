@@ -212,7 +212,7 @@ export function Thread({
         aria-label={t`Messages`}
         className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
-        <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-6 pb-4">
+        <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8">
           <div ref={topRef} aria-hidden />
           <div role="status">
             {olderFailed &&
@@ -275,7 +275,7 @@ export function Thread({
             />
           ))}
         </div>
-        <div role="status" className="mx-auto max-w-3xl px-4 pb-6 text-sm">
+        <div role="status" className="mx-auto max-w-4xl px-4 pb-6 text-sm">
           {working ? (
             <p className="text-muted-foreground motion-safe:animate-pulse">
               <Trans>Thinking…</Trans>
@@ -292,13 +292,17 @@ export function Thread({
           <p key={announcement.key}>{announcement.text}</p>
         </div>
       </section>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-linear-to-b from-background from-40% to-transparent md:hidden"
+      />
       {showJump && (
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           size="sm"
           onClick={jumpToLatest}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-md"
+          className="absolute bottom-3 left-1/2 h-9 -translate-x-1/2 rounded-full bg-card px-3.5 shadow-md hover:bg-card"
         >
           <ArrowDownIcon />
           <Trans>Jump to latest</Trans>

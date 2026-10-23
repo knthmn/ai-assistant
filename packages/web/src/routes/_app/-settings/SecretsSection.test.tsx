@@ -139,8 +139,13 @@ describe("SecretsSection", () => {
     expect(screen.getByText("*.tenant.github.io")).toBeVisible();
     expect(screen.getAllByRole("note")).toHaveLength(2);
     expect(
-      screen.getAllByText(/Unrelated users may control some subdomains/),
+      screen.getAllByText(/matches subdomains that others may control/),
     ).toHaveLength(2);
+    expect(screen.queryByText(/not the domain itself/)).not.toBeInTheDocument();
+
+    for (const details of screen.getAllByRole("button", { name: "Details" })) {
+      fireEvent.click(details);
+    }
     expect(screen.getAllByText(/not the domain itself/)).toHaveLength(2);
   });
 
@@ -158,7 +163,7 @@ describe("SecretsSection", () => {
     expect(screen.getByText("api.notion.com")).toBeVisible();
     expect(screen.getByText("*.example.com")).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent(
-      "Unrelated users may control some subdomains",
+      "matches subdomains that others may control",
     );
   });
 
@@ -169,9 +174,10 @@ describe("SecretsSection", () => {
     );
 
     expect(screen.getByText("Reveal to the machine")).toBeVisible();
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "can read this value and send it anywhere",
-    );
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("can read this value.");
+    fireEvent.click(within(note).getByRole("button", { name: "Details" }));
+    expect(note).toHaveTextContent("can read this value and send it anywhere");
   });
 
   it("shows a proposed change and approves the reviewed revision", async () => {
@@ -242,8 +248,12 @@ describe("SecretsSection", () => {
       valueSetAt: null,
     });
     render(<SecretItem secret={secret} />, { wrapper });
+    expect(screen.queryByLabelText("Value")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete value" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for notion" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete value" }),
+    );
     const dialog = await screen.findByRole("alertdialog", {
       name: "Delete the value of notion?",
     });
@@ -311,9 +321,15 @@ describe("SecretsSection", () => {
     mocks.setValue.mockResolvedValue({ ...secret, revision: 2 });
     render(<SecretItem secret={secret} />, { wrapper });
 
-    fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+    const menu = screen.getByRole("button", { name: "Actions for notion" });
+    fireEvent.click(menu);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Replace value" }),
+    );
     const input = screen.getByLabelText("New value");
-    expect(input).toHaveFocus();
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
     fireEvent.change(input, { target: { value: "replacement-value" } });
     fireEvent.click(screen.getByRole("button", { name: "Save value" }));
 
@@ -332,12 +348,10 @@ describe("SecretsSection", () => {
         value: "replacement-value",
       });
     });
-    const replace = await screen.findByRole("button", {
-      name: "Replace value",
-    });
     await waitFor(() => {
-      expect(replace).toHaveFocus();
+      expect(menu).toHaveFocus();
     });
+    expect(screen.queryByLabelText("New value")).toBeNull();
   });
 
   it("shows the value form when the value disappears from the data", () => {
@@ -380,11 +394,14 @@ describe("SecretsSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save value" }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Replace value" }),
+        screen.getByRole("button", { name: "Actions for notion" }),
       ).toHaveFocus();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete value" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for notion" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete value" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete value" }),

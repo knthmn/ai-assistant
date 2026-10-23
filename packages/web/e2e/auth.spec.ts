@@ -1,12 +1,12 @@
 import test from "@playwright/test";
 
-import { openNavigation } from "./helpers/navigation";
 import {
   addVirtualAuthenticator,
   createSetupLink,
   registerPasskey,
   signedOut,
 } from "./helpers/passkey";
+import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
 
@@ -34,7 +34,8 @@ test.describe("Authentication", () => {
   test("signs out and in again with the passkey", async ({ page }) => {
     await addVirtualAuthenticator(page);
     await registerPasskey(page);
-    await openNavigation(page);
+    await page.goto("/settings/general");
+    await waitForHydration(page);
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL("/login");

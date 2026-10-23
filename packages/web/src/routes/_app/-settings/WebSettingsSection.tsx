@@ -1,18 +1,22 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
+import { ExternalLinkIcon, Undo2Icon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Field,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  LoadState,
+  SettingsSection,
+  StatusMessage,
+  textLinkClass,
+} from "@/components/settings";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
 import type {
   WebSearchProvider,
   WebSettingsDto,
@@ -30,38 +34,14 @@ export function WebSettingsSection() {
 
   if (settings.data === undefined) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <Trans>Web search</Trans>
-          </CardTitle>
-          <CardDescription>
-            <Trans>Choose how the assistant searches the web.</Trans>
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div role="status" className="flex flex-col items-start gap-3">
-            {settings.isError && !settings.isFetching ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load web search settings. Try again.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void settings.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading web search settings…</Trans>
-              </p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      <WebSearchSection>
+        <LoadState
+          failed={settings.isError && !settings.isFetching}
+          onRetry={() => void settings.refetch()}
+          loading={<Trans>Loading web search settings…</Trans>}
+          error={<Trans>Could not load web search settings. Try again.</Trans>}
+        />
+      </WebSearchSection>
     );
   }
 
@@ -74,6 +54,7 @@ export function WebSettingsForm({
   initialSettings: WebSettingsDto;
 }) {
   const queryClient = useQueryClient();
+  const { t } = useLingui();
   const [provider, setProvider] = useState(initialSettings.provider);
   const [apiKey, setApiKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
@@ -120,97 +101,84 @@ export function WebSettingsForm({
     }
   }
 
-  const providerName = provider === "exa" ? "Exa" : "Brave";
   const keyDescriptionId = `${provider}-key-description`;
+  const removeNoticeId = `${provider}-key-remove-notice`;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <Trans>Web search</Trans>
-        </CardTitle>
-        <CardDescription>
-          <Trans>Choose how the assistant searches the web.</Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex max-w-xl flex-col gap-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <div className="flex flex-col gap-2">
-            <label htmlFor="web-search-provider" className="font-medium">
-              <Trans>Default search provider</Trans>
-            </label>
-            <select
-              id="web-search-provider"
-              name="web-search-provider"
-              value={provider}
-              disabled={mutation.isPending}
-              onChange={(event) => {
-                clearDraft(event.target.value as WebSearchProvider);
-              }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
-            >
-              <option value="exa">Exa</option>
-              <option value="brave">Brave</option>
-            </select>
-            <p className="text-sm text-muted-foreground" role="status">
-              {configured ? (
-                <Trans>{providerName} API key saved.</Trans>
-              ) : provider === "exa" ? (
-                <Trans>Exa is ready without an API key.</Trans>
-              ) : (
-                <Trans>Brave requires an API key.</Trans>
-              )}
-            </p>
-          </div>
+    <WebSearchSection>
+      <form
+        className="flex max-w-xl flex-col gap-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="web-search-provider">
+            <Trans>Default search provider</Trans>
+          </FieldLabel>
+          <NativeSelect
+            id="web-search-provider"
+            name="web-search-provider"
+            value={provider}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              clearDraft(event.target.value as WebSearchProvider);
+            }}
+          >
+            <option value="exa">Exa</option>
+            <option value="brave">Brave</option>
+          </NativeSelect>
+        </Field>
 
-          {provider === "exa" ? <ExaNotice /> : <BraveNotice />}
-
-          <div className="flex flex-col gap-2">
-            <label htmlFor="web-search-api-key" className="font-medium">
-              {provider === "exa" ? (
-                <Trans>Exa API key (optional)</Trans>
-              ) : (
-                <Trans>Brave API key</Trans>
-              )}
-            </label>
-            <p id={keyDescriptionId} className="text-sm text-muted-foreground">
-              {configured ? (
-                <Trans>Leave this blank to keep the saved key.</Trans>
-              ) : provider === "exa" ? (
-                <Trans>Leave this blank to use keyless Exa search.</Trans>
-              ) : (
-                <Trans>Enter a key to enable Brave search.</Trans>
-              )}
-            </p>
-            <input
+        <Field>
+          <FieldLabel htmlFor="web-search-api-key">
+            {provider === "exa" ? (
+              <Trans>Exa API key (optional)</Trans>
+            ) : (
+              <Trans>Brave API key</Trans>
+            )}
+          </FieldLabel>
+          <FieldHelp id={keyDescriptionId}>
+            {configured ? (
+              <Trans>A key is saved. Leave this blank to keep it.</Trans>
+            ) : provider === "exa" ? (
+              <Trans>
+                Without a key, Exa search is free with rate limits. Add a key
+                for higher limits.
+              </Trans>
+            ) : (
+              <Trans>Brave search needs an API key.</Trans>
+            )}
+          </FieldHelp>
+          <div className="flex gap-2">
+            <Input
               id="web-search-api-key"
               name="web-search-api-key"
               type="password"
               value={apiKey}
+              placeholder={configured && !removeKey ? "••••••••" : undefined}
               disabled={mutation.isPending || removeKey}
-              aria-describedby={keyDescriptionId}
+              aria-describedby={
+                removeKey
+                  ? `${keyDescriptionId} ${removeNoticeId}`
+                  : keyDescriptionId
+              }
               autoComplete="off"
               spellCheck={false}
+              className="min-w-0 flex-1"
               onChange={(event) => {
                 setApiKey(event.target.value);
                 setFeedback(null);
                 mutation.reset();
               }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
             />
-          </div>
-
-          {configured ? (
-            <div className="flex flex-col items-start gap-2">
+            {configured ? (
               <Button
                 type="button"
-                variant={removeKey ? "outline" : "destructive"}
+                variant="outline"
+                size="lg"
+                aria-label={removeKey ? t`Keep saved key` : t`Remove saved key`}
                 disabled={mutation.isPending}
                 onClick={() => {
                   setRemoveKey((current) => !current);
@@ -220,88 +188,75 @@ export function WebSettingsForm({
                 }}
               >
                 {removeKey ? (
-                  <Trans>Keep saved key</Trans>
+                  <>
+                    <Undo2Icon aria-hidden />
+                    <Trans>Keep</Trans>
+                  </>
                 ) : (
-                  <Trans>Remove saved key</Trans>
+                  <>
+                    <XIcon aria-hidden />
+                    <Trans>Remove</Trans>
+                  </>
                 )}
               </Button>
-              {removeKey ? (
-                <p className="text-sm text-destructive">
-                  <Trans>The saved key will be removed when you save.</Trans>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" isPending={mutation.isPending}>
-              <Trans>Save web search settings</Trans>
-            </Button>
-            <p
-              ref={feedbackRef}
-              tabIndex={feedback === "error" ? -1 : undefined}
-              role="status"
-              className={
-                feedback === "error"
-                  ? "text-sm text-destructive outline-none"
-                  : "text-sm text-muted-foreground"
-              }
-            >
-              {feedback === "saved" ? (
-                <Trans>Web search settings saved.</Trans>
-              ) : feedback === "error" ? (
-                <Trans>Could not save web search settings. Try again.</Trans>
-              ) : null}
-            </p>
+            ) : null}
           </div>
-        </form>
-      </CardContent>
-    </Card>
+          {removeKey ? (
+            <FieldError id={removeNoticeId}>
+              <Trans>The saved key will be removed when you save.</Trans>
+            </FieldError>
+          ) : null}
+          <ProviderLinks provider={provider} />
+        </Field>
+
+        <div className="flex flex-col items-start gap-3">
+          <Button type="submit" isPending={mutation.isPending}>
+            <Trans>Save web search settings</Trans>
+          </Button>
+          <StatusMessage
+            ref={feedbackRef}
+            tone={feedback === "error" ? "error" : "muted"}
+          >
+            {feedback === "saved" ? (
+              <Trans>Web search settings saved.</Trans>
+            ) : feedback === "error" ? (
+              <Trans>Could not save web search settings. Try again.</Trans>
+            ) : null}
+          </StatusMessage>
+        </div>
+      </form>
+    </WebSearchSection>
   );
 }
 
-function ExaNotice() {
+function WebSearchSection({ children }: { children: ReactNode }) {
   return (
-    <div
-      role="note"
-      className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-amber-950 dark:text-amber-100"
+    <SettingsSection
+      title={<Trans>Web search</Trans>}
+      description={<Trans>Choose how the assistant searches the web.</Trans>}
     >
-      <TriangleAlertIcon
-        className="mt-0.5 size-5 shrink-0"
-        aria-hidden="true"
-      />
-      <div className="flex flex-col gap-2 text-sm text-pretty">
-        <p>
-          <Trans>
-            Exa works without an API key with free, rate-limited access. Add an
-            API key for higher limits.
-          </Trans>
-        </p>
+      {children}
+    </SettingsSection>
+  );
+}
+
+function ProviderLinks({ provider }: { provider: WebSearchProvider }) {
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {provider === "exa" ? (
         <ProviderLink href="https://dashboard.exa.ai/api-keys">
           <Trans>Manage Exa API keys</Trans>
         </ProviderLink>
-      </div>
-    </div>
-  );
-}
-
-function BraveNotice() {
-  return (
-    <div className="flex flex-col gap-2 text-sm text-pretty">
-      <p>
-        <Trans>
-          Brave Search requires an API key, as described in the official API
-          documentation.
-        </Trans>
-      </p>
-      <div className="flex flex-wrap gap-x-4 gap-y-2">
-        <ProviderLink href="https://api.search.brave.com/app/keys">
-          <Trans>Manage Brave API keys</Trans>
-        </ProviderLink>
-        <ProviderLink href="https://api-dashboard.search.brave.com/app/documentation">
-          <Trans>Read the Brave Search API documentation</Trans>
-        </ProviderLink>
-      </div>
+      ) : (
+        <>
+          <ProviderLink href="https://api.search.brave.com/app/keys">
+            <Trans>Manage Brave API keys</Trans>
+          </ProviderLink>
+          <ProviderLink href="https://api-dashboard.search.brave.com/app/documentation">
+            <Trans>Read the Brave Search API documentation</Trans>
+          </ProviderLink>
+        </>
+      )}
     </div>
   );
 }
@@ -314,12 +269,7 @@ function ProviderLink({
   children: ReactNode;
 }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex min-h-6 items-center gap-1 font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
-    >
+    <a href={href} target="_blank" rel="noreferrer" className={textLinkClass}>
       {children}
       <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
     </a>

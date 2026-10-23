@@ -74,16 +74,19 @@ test.describe("Notifications", () => {
     const system = `Phone ${randomBytes(4).toString("hex")}`;
     seedOtherDevice(system);
 
-    await page.goto("/settings");
+    await page.goto("/settings/general");
     await waitForHydration(page);
     await expect(
       page.getByRole("button", { name: "Turn on notifications" }),
     ).toBeVisible();
     const item = page.getByRole("article", { name: `Safari on ${system}` });
-    await expect(item.getByText("Shown")).toBeVisible();
+    await expect(item.getByText("Message content shown")).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await item.getByRole("button", { name: "Remove device" }).click();
+    await item
+      .getByRole("button", { name: `Actions for Safari on ${system}` })
+      .click();
+    await page.getByRole("menuitem", { name: "Remove device" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Remove device" })
@@ -109,7 +112,7 @@ test.describe("Notifications", () => {
   test("opens a tapped message in an open app", async ({ page }) => {
     const ids = seedOldMessages(60);
     const target = ids[0] ?? "";
-    await page.goto("/settings");
+    await page.goto("/settings/general");
     await waitForHydration(page);
     await page.evaluate(() => navigator.serviceWorker.ready);
 

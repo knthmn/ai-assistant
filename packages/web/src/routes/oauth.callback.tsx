@@ -79,7 +79,7 @@ export function OAuthCallbackPage() {
         }
         await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
         await navigate({
-          to: "/settings",
+          to: "/settings/accounts",
           search: { oauth: "connected" },
           hash: `oauth-${output.integrationId}`,
         });
@@ -195,7 +195,7 @@ export function OAuthCallbackPage() {
 function SettingsLink() {
   return (
     <Button
-      render={<Link to="/settings" />}
+      render={<Link to="/settings/accounts" />}
       nativeButton={false}
       variant="outline"
     >

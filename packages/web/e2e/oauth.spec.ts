@@ -11,7 +11,7 @@ import { SERVER_URL } from "./serverEnv";
 const expect = test.expect;
 
 async function settings(page: Parameters<typeof waitForHydration>[0]) {
-  await page.goto("/settings");
+  await page.goto("/settings/accounts");
   await waitForHydration(page);
 }
 
@@ -28,7 +28,7 @@ test.describe("OAuth settings", () => {
       "Approve the configuration before connecting an account.",
     );
     const proposal = item.getByRole("region", {
-      name: "The assistant asks you to approve this OAuth configuration",
+      name: "Configuration to approve",
     });
     await expect(
       proposal.getByText("https://consent.example.com/authorize"),
@@ -42,13 +42,15 @@ test.describe("OAuth settings", () => {
       item.getByText("Save the client ID before connecting an account."),
     ).toBeVisible();
     await item.getByLabel("Client ID").fill(" ");
-    await item.getByLabel("Client secret").fill("e2e-private-client-secret");
+    await item
+      .getByLabel("Client secret", { exact: true })
+      .fill("e2e-private-client-secret");
     await item.getByRole("button", { name: "Save client settings" }).click();
     await expect(item.getByLabel("Client ID")).toBeFocused();
     await expect(item.getByLabel("Client ID")).toHaveAccessibleDescription(
       "Enter the client ID.",
     );
-    await expect(item.getByLabel("Client secret")).toHaveValue(
+    await expect(item.getByLabel("Client secret", { exact: true })).toHaveValue(
       "e2e-private-client-secret",
     );
     await item.getByLabel("Client ID").fill("browser-client");
@@ -57,13 +59,31 @@ test.describe("OAuth settings", () => {
     await expect(
       item.getByRole("button", { name: "Connect account" }),
     ).toBeEnabled();
-    await expect(item.getByLabel("Client secret")).toHaveValue("");
+    await expect(item.getByText("browser-client")).toBeVisible();
+    await expect(
+      item
+        .getByRole("region", { name: "Requested scopes" })
+        .getByRole("listitem"),
+    ).toHaveText(["read", "write"]);
+    await item
+      .getByRole("button", { name: "Edit client registration" })
+      .click();
+    await expect(item.getByLabel("Client secret", { exact: true })).toHaveValue(
+      "",
+    );
     await page.reload();
     await waitForHydration(page);
+    await expect(item.getByLabel("Client ID")).toHaveCount(0);
+    await item.getByRole("button", { name: description, exact: true }).click();
+    await item
+      .getByRole("button", { name: "Edit client registration" })
+      .click();
     await expect(
       item.getByText("A client secret is saved. Leave this blank to keep it."),
     ).toBeVisible();
-    await expect(item.getByLabel("Client secret")).toHaveValue("");
+    await expect(item.getByLabel("Client secret", { exact: true })).toHaveValue(
+      "",
+    );
     expect(await page.content()).not.toContain("e2e-private-client-secret");
     const response = await page.request.post("/api/rpc/oauth/list", {
       headers: { "x-csrf-token": "orpc" },
@@ -87,24 +107,40 @@ test.describe("OAuth settings", () => {
     const ada = integration.getByRole("article", { name: "Ada" });
     const grace = integration.getByRole("article", { name: "Grace" });
     await expect(ada).toContainText(`oauth:${key}/1`);
-    await expect(ada).toContainText("read");
-    await expect(ada).toContainText("write");
+    await ada.getByRole("button", { name: "Granted scopes (1)" }).click();
+    await expect(ada.getByRole("list", { name: "Granted scopes" })).toHaveText(
+      "read",
+    );
+    await expect(
+      ada.getByRole("list", { name: "Missing requested scopes" }),
+    ).toHaveText("write");
     await expect(grace).toContainText(`oauth:${key}/2`);
     await expect(grace).toContainText("Reconnect required");
-    await ada.getByRole("button", { name: "Rename account" }).click();
+    await ada.getByRole("button", { name: "Actions for Ada" }).click();
+    await page.getByRole("menuitem", { name: "Rename account" }).click();
+    await expect(ada.getByLabel("Account name")).toBeFocused();
     await ada.getByLabel("Account name").fill("Ada renamed");
     await ada.getByRole("button", { name: "Save account name" }).click();
     const renamed = integration.getByRole("article", { name: "Ada renamed" });
     await expect(renamed.getByText("Account renamed.")).toBeFocused();
     await expect(renamed).toContainText(`oauth:${key}/1`);
-    await renamed.getByRole("button", { name: "Disconnect account" }).click();
+    const renamedMenu = renamed.getByRole("button", {
+      name: "Actions for Ada renamed",
+    });
+    const disconnect = page.getByRole("menuitem", {
+      name: "Disconnect account",
+    });
+    await renamedMenu.click();
+    await disconnect.click();
     const dialog = page.getByRole("alertdialog", {
       name: "Disconnect Ada renamed?",
     });
     await expect(dialog).toContainText("other links");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(renamed).toBeVisible();
-    await renamed.getByRole("button", { name: "Disconnect account" }).click();
+    await expect(renamedMenu).toBeFocused();
+    await renamedMenu.click();
+    await disconnect.click();
     await dialog.getByRole("button", { name: "Disconnect account" }).click();
     await expect(
       integration.getByRole("article", { name: "Ada renamed" }),
@@ -113,7 +149,7 @@ test.describe("OAuth settings", () => {
     await expect(grace).toContainText(`oauth:${key}/2`);
     await expect(
       grace.getByRole("button", { name: "Reconnect account" }),
-    ).toHaveAccessibleDescription(/cannot check that Reconnect account/);
+    ).toHaveAccessibleDescription(/sign in with the same account at the/);
   });
 
   test("warns about wildcard hosts and reveal, and confirms removal", async ({
@@ -127,40 +163,53 @@ test.describe("OAuth settings", () => {
     await settings(page);
     const item = page.getByRole("article", { name: description });
     const proposal = item.getByRole("region", {
-      name: "The assistant asks you to approve this OAuth configuration",
+      name: "Configuration to approve",
     });
     await expect(proposal.getByText("*.example.com")).toBeVisible();
     await expect(proposal.getByRole("note")).toHaveCount(2);
     await expect(proposal).toContainText(
-      "Unrelated users may control some subdomains",
+      "A wildcard also matches subdomains that others may control.",
     );
     await expect(proposal).toContainText(
-      "read a current access token and send it anywhere",
+      "Commands on the assistant’s machine can read the access token.",
     );
     await proposal
       .getByRole("button", { name: "Approve configuration" })
       .click();
     await expect(item.getByText("Configuration approved.")).toBeFocused();
     await expect(
-      item.getByText("Unrelated users may control some subdomains"),
+      item.getByText(
+        "A wildcard also matches subdomains that others may control.",
+      ),
     ).toBeVisible();
     await expect(
-      item.getByText("read a current access token and send it anywhere"),
+      item.getByText(
+        "Commands on the assistant’s machine can read the access token.",
+      ),
     ).toBeVisible();
-    await item.getByRole("button", { name: "Disable reveal access" }).click();
+    const menu = item.getByRole("button", {
+      name: `Actions for ${description}`,
+    });
+    const remove = page.getByRole("menuitem", {
+      name: "Remove OAuth integration",
+    });
+    await menu.click();
+    await page.getByRole("menuitem", { name: "Disable reveal access" }).click();
     await expect(item.getByText("Reveal access disabled.")).toBeFocused();
-    await item
-      .getByRole("button", { name: "Remove OAuth integration" })
-      .click();
+    await menu.click();
+    await expect(
+      page.getByRole("menuitem", { name: "Disable reveal access" }),
+    ).toHaveCount(0);
+    await remove.click();
     const dialog = page.getByRole("alertdialog", {
       name: `Remove ${description}?`,
     });
     await expect(dialog).toContainText("other links");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(item).toBeVisible();
-    await item
-      .getByRole("button", { name: "Remove OAuth integration" })
-      .click();
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await remove.click();
     await dialog
       .getByRole("button", { name: "Remove OAuth integration" })
       .click();
@@ -200,7 +249,9 @@ test.describe("OAuth settings", () => {
     await settings(page);
     const integration = page.getByRole("article", { name: description });
     await integration.getByLabel("Client ID").fill("cross-site-client");
-    await integration.getByLabel("Client secret").fill("cross-site-secret");
+    await integration
+      .getByLabel("Client secret", { exact: true })
+      .fill("cross-site-secret");
     await integration
       .getByRole("button", { name: "Save client settings" })
       .click();

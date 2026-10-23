@@ -20,7 +20,11 @@ function checkRoutes(routes: { name: string; path: string }[]) {
 test.describe("Accessibility", () => {
   checkRoutes([
     { name: "home", path: "/" },
-    { name: "settings", path: "/settings" },
+    { name: "general settings", path: "/settings/general" },
+    { name: "secrets and accounts settings", path: "/settings/accounts" },
+    { name: "trigger settings", path: "/settings/triggers" },
+    { name: "notes", path: "/memory/notes" },
+    { name: "skills", path: "/memory/skills" },
     { name: "browser", path: "/browser" },
   ]);
 });

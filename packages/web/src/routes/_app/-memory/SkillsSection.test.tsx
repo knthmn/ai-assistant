@@ -91,8 +91,13 @@ describe("SkillsSection", () => {
       item.getByText("/persist/skills/notion-tasks/SKILL.md"),
     ).toBeVisible();
     expect(mocks.read).not.toHaveBeenCalled();
+    expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(item.queryByRole("heading", { name: "Steps" })).toBeNull();
 
-    fireEvent.click(item.getByRole("button", { name: "Show instructions" }));
+    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
     expect(
       await item.findByRole("heading", { name: "Steps", level: 4 }),
     ).toBeVisible();
@@ -101,9 +106,10 @@ describe("SkillsSection", () => {
       source: "agent",
       name: "notion-tasks",
     });
-    expect(
-      item.getByRole("button", { name: "Hide instructions" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("shows built-in skills without delete", async () => {
@@ -112,7 +118,9 @@ describe("SkillsSection", () => {
 
     const item = await findSkill("secrets");
     expect(item.getByText("Built in")).toBeVisible();
-    expect(item.queryByRole("button", { name: "Delete skill" })).toBeNull();
+    expect(
+      item.queryByRole("button", { name: "Actions for secrets" }),
+    ).toBeNull();
   });
 
   it("explains a skill the assistant cannot use", async () => {
@@ -136,8 +144,13 @@ describe("SkillsSection", () => {
     mocks.delete.mockResolvedValue(undefined);
     render(<SkillsSection />, { wrapper });
 
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Delete skill" }));
+    await findSkill("notion-tasks");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for notion-tasks" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete skill" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText("Delete the skill notion-tasks?"),
@@ -162,8 +175,13 @@ describe("SkillsSection", () => {
     );
     render(<SkillsSection />, { wrapper });
 
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Delete skill" }));
+    await findSkill("notion-tasks");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for notion-tasks" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete skill" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete skill" }),
@@ -196,7 +214,7 @@ describe("SkillsSection", () => {
     render(<SkillsSection />, { wrapper });
 
     const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Show instructions" }));
+    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
     expect(
       await item.findByText("Could not load the instructions."),
     ).toBeVisible();
@@ -209,9 +227,7 @@ describe("SkillsSection", () => {
       await item.findByText("references/GUIDE.md", { selector: "code" }),
     ).toBeVisible();
     await waitFor(() => {
-      expect(
-        item.getByRole("button", { name: "Hide instructions" }),
-      ).toHaveFocus();
+      expect(item.getByRole("button", { name: "Instructions" })).toHaveFocus();
     });
     expect(item.queryByRole("link", { name: "the guide" })).toBeNull();
   });
@@ -225,7 +241,7 @@ describe("SkillsSection", () => {
     render(<SkillsSection />, { wrapper });
 
     const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Show instructions" }));
+    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
     expect(
       await item.findByText(
         "The instructions cannot be shown. See the problem above.",
@@ -242,7 +258,7 @@ describe("SkillsSection", () => {
     render(<SkillsSection />, { wrapper });
 
     const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Show instructions" }));
+    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
     const status = (
       await screen.findByText("This skill was deleted in the meantime.")
     ).parentElement;
@@ -255,7 +271,12 @@ describe("SkillsSection", () => {
     render(<SkillsSection />, { wrapper });
 
     const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Delete skill" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for notion-tasks" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete skill" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete skill" }),
@@ -308,9 +329,14 @@ describe("SkillsSection", () => {
     render(<SkillsSection />, { wrapper });
 
     const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Show instructions" }));
+    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
     expect(await item.findByText("Steps")).toBeVisible();
-    fireEvent.click(item.getByRole("button", { name: "Delete skill" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Actions for notion-tasks" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete skill" }),
+    );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete skill" }),

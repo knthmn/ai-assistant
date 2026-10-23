@@ -42,10 +42,10 @@ export function ConfirmDialog({
         </AlertDialog.Trigger>
       )}
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 min-h-dvh bg-black/40" />
+        <AlertDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/40" />
         <AlertDialog.Popup
           {...(finalFocus === undefined ? {} : { finalFocus })}
-          className="fixed top-1/2 left-1/2 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border bg-background p-6 text-foreground shadow-lg outline-none"
+          className="fixed top-1/2 left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-popover p-6 text-popover-foreground shadow-lg outline-none"
         >
           <AlertDialog.Title className="text-lg font-semibold">
             {title}

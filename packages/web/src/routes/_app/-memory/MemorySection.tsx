@@ -2,18 +2,28 @@ import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Actions,
+  EmptyState,
+  Field,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  ItemCard,
+  ItemList,
+  ItemMenu,
+  useItemMenu,
+  LoadState,
+  SettingsSection,
+  StatusBadge,
+  StatusMessage,
+} from "@/components/settings";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
   type MemoryEntryDto,
   NOTE_CONTENT_MAX_LENGTH,
@@ -21,13 +31,13 @@ import {
 } from "@/definitions/memory.defn";
 import { client } from "@/lib/orpc";
 
-import { ConfirmDialog } from "./ConfirmDialog";
+import { ConfirmDialog } from "../-settings/ConfirmDialog";
 import {
   type Removal,
   RemovalStatus,
   useFormatNumber,
   useRemovalStatus,
-} from "./settingsShared";
+} from "../-settings/settingsShared";
 
 const queryKey = ["memory"] as const;
 
@@ -47,85 +57,56 @@ export function MemorySection() {
   const limit = formatNumber(PINNED_NOTES_MAX_LENGTH);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Memory</Trans>
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          <Trans>
-            Notes the assistant keeps about you. Pinned notes are always in its
-            context. It searches the other notes when it needs them.
-          </Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <RemovalStatus
-          removal={removal.removal}
-          statusRef={removal.ref}
-          deleted={<Trans>Note deleted.</Trans>}
-          missing={<Trans>This note was deleted in the meantime.</Trans>}
+    <SettingsSection
+      title={<Trans>Notes</Trans>}
+      description={
+        <Trans>
+          Notes the assistant keeps about you. It always sees pinned notes and
+          searches the others when it needs them.
+        </Trans>
+      }
+    >
+      <RemovalStatus
+        removal={removal.removal}
+        statusRef={removal.ref}
+        deleted={<Trans>Note deleted.</Trans>}
+        missing={<Trans>This note was deleted in the meantime.</Trans>}
+      />
+      {memory.data === undefined ? (
+        <LoadState
+          failed={memory.isError && !memory.isFetching}
+          onRetry={() => void memory.refetch()}
+          loading={<Trans>Loading memory…</Trans>}
+          error={<Trans>Could not load the memory. Try again.</Trans>}
         />
-        {memory.data === undefined ? (
-          <div role="status" className="flex flex-col items-start gap-3">
-            {memory.isError && !memory.isFetching ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load the memory. Try again.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void memory.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading memory…</Trans>
-              </p>
-            )}
-          </div>
-        ) : notes.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 text-sm">
-            <p className="text-muted-foreground">
-              <Trans>
-                The assistant has no notes yet. Tell it about yourself, or ask
-                it to remember something.
-              </Trans>
-            </p>
-            <Link
-              to="/"
-              className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
-            >
-              <Trans>Talk to the assistant</Trans>
-            </Link>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <p className="text-sm text-muted-foreground">
-              <Trans>
-                Pinned notes use {used} of {limit} characters.
-              </Trans>
-            </p>
-            <ul className="flex flex-col gap-3">
-              {notes.map((note) => (
-                <li key={note.id}>
-                  <NoteItem
-                    note={note}
-                    onEditStart={removal.clear}
-                    onRemoved={removal.announce}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      ) : notes.length === 0 ? (
+        <EmptyState>
+          <Trans>
+            The assistant has no notes yet. Tell it about yourself, or ask it to
+            remember something.
+          </Trans>
+        </EmptyState>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">
+            <Trans>
+              Pinned notes use {used} of {limit} characters.
+            </Trans>
+          </p>
+          <ItemList>
+            {notes.map((note) => (
+              <li key={note.id}>
+                <NoteItem
+                  note={note}
+                  onEditStart={removal.clear}
+                  onRemoved={removal.announce}
+                />
+              </li>
+            ))}
+          </ItemList>
+        </div>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -158,9 +139,10 @@ function NoteItem({
   });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const submittingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const editRef = useRef<HTMLButtonElement>(null);
+  const menu = useItemMenu();
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const id = useId();
   const contentId = `${id}-content`;
@@ -202,6 +184,7 @@ function NoteItem({
     gcTime: 0,
   });
   const busy = update.isPending || remove.isPending;
+  const excerpt = noteExcerpt(note.content);
   const updatedAt = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -217,7 +200,6 @@ function NoteItem({
       setFeedback(null);
       setEditing(true);
     });
-    textareaRef.current?.focus();
   }
 
   function stopEditing(next: Feedback | null) {
@@ -226,7 +208,7 @@ function NoteItem({
       setProblem(null);
       setFeedback(next);
     });
-    if (next === null) editRef.current?.focus();
+    if (next === null) menu.triggerRef.current?.focus();
     else feedbackRef.current?.focus();
   }
 
@@ -307,141 +289,151 @@ function NoteItem({
   }
 
   return (
-    <article className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-      {editing ? (
-        <form
-          className="flex flex-col gap-3"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <div className="flex flex-col gap-2">
-            <label htmlFor={contentId} className="font-medium">
-              <Trans>Note</Trans>
-            </label>
-            <textarea
-              ref={textareaRef}
-              id={contentId}
-              value={content}
-              rows={3}
-              readOnly={busy}
-              aria-describedby={
-                problem === null ? countId : `${errorId} ${countId}`
-              }
-              aria-invalid={problem === null ? undefined : true}
-              onChange={(event) => {
-                setContent(event.target.value);
-                setProblem(null);
-              }}
-              className="rounded-md border border-input bg-background px-3 py-2 text-base outline-none read-only:opacity-50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
-            />
-            <p id={countId} className="text-sm text-muted-foreground">
-              {countText}
-            </p>
-            {problem === null ? null : (
-              <p id={errorId} className="text-sm text-destructive">
-                <ProblemText problem={problem} />
-              </p>
-            )}
-            <div aria-live="polite" className="sr-only">
-              <p key={spokenCount.key}>{spokenCount.text}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              id={pinnedId}
-              type="checkbox"
-              checked={pinned}
-              disabled={busy}
-              onChange={(event) => {
-                setPinned(event.target.checked);
-                if (problem?.kind === "budget") setProblem(null);
-              }}
-              className="size-5"
-            />
-            <label htmlFor={pinnedId}>
-              <Trans>Pin this note so the assistant always has it</Trans>
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button type="submit" isPending={update.isPending}>
-              <Trans>Save note</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              focusableWhenDisabled
-              onClick={() => {
-                stopEditing(null);
+    <ItemCard labelledBy={editing ? contentId : textId}>
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {editing ? (
+            <form
+              className="flex flex-col gap-4"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
               }}
             >
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <>
-          <p id={textId} className="text-base break-words whitespace-pre-wrap">
-            {note.content}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {note.pinned ? (
-              <Trans>Pinned · Updated {updatedAt}</Trans>
-            ) : (
-              <Trans>Updated {updatedAt}</Trans>
-            )}
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              ref={editRef}
-              type="button"
-              variant="outline"
-              aria-describedby={textId}
-              disabled={busy}
-              focusableWhenDisabled
-              onClick={startEditing}
-            >
-              <Trans>Edit note</Trans>
-            </Button>
-            <ConfirmDialog
-              trigger={
+              <Field>
+                <FieldLabel htmlFor={contentId}>
+                  <Trans>Note</Trans>
+                </FieldLabel>
+                <Textarea
+                  ref={textareaRef}
+                  id={contentId}
+                  value={content}
+                  rows={3}
+                  readOnly={busy}
+                  aria-describedby={
+                    problem === null ? countId : `${errorId} ${countId}`
+                  }
+                  aria-invalid={problem === null ? undefined : true}
+                  onChange={(event) => {
+                    setContent(event.target.value);
+                    setProblem(null);
+                  }}
+                />
+                <FieldHelp id={countId}>{countText}</FieldHelp>
+                {problem === null ? null : (
+                  <FieldError id={errorId}>
+                    <ProblemText problem={problem} />
+                  </FieldError>
+                )}
+                <div aria-live="polite" className="sr-only">
+                  <p key={spokenCount.key}>{spokenCount.text}</p>
+                </div>
+              </Field>
+              <div className="flex items-start gap-2">
+                <input
+                  id={pinnedId}
+                  type="checkbox"
+                  checked={pinned}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setPinned(event.target.checked);
+                    if (problem?.kind === "budget") setProblem(null);
+                  }}
+                  className="mt-0.5 size-5 shrink-0"
+                />
+                <label htmlFor={pinnedId} className="text-sm">
+                  <Trans>Pin this note so the assistant always has it</Trans>
+                </label>
+              </div>
+              <Actions>
+                <Button type="submit" size="sm" isPending={update.isPending}>
+                  <Trans>Save note</Trans>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  aria-describedby={textId}
+                  size="sm"
                   disabled={busy}
                   focusableWhenDisabled
-                />
-              }
-              triggerLabel={t`Delete note`}
-              title={t`Delete this note?`}
-              confirmLabel={t`Delete note`}
-              onConfirm={() => void deleteNote()}
-            >
-              <Trans>
-                The assistant forgets this note. You cannot restore it.
-              </Trans>
-            </ConfirmDialog>
-          </div>
-        </>
-      )}
-      <p
+                  onClick={() => {
+                    stopEditing(null);
+                  }}
+                >
+                  <Trans>Cancel</Trans>
+                </Button>
+              </Actions>
+            </form>
+          ) : (
+            <>
+              <p
+                id={textId}
+                className="text-base break-words whitespace-pre-wrap"
+              >
+                {note.content}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                {note.pinned ? (
+                  <StatusBadge>
+                    <Trans>Pinned</Trans>
+                  </StatusBadge>
+                ) : null}
+                <span>
+                  <Trans>Updated {updatedAt}</Trans>
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+        <ItemMenu label={t`Actions for ${excerpt}`} control={menu}>
+          <MenuItem
+            disabled={busy || editing}
+            onClick={() => {
+              menu.focusOnClose(textareaRef);
+              startEditing();
+            }}
+          >
+            <Trans>Edit note</Trans>
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              setConfirmingDelete(true);
+            }}
+          >
+            <Trans>Delete note</Trans>
+          </MenuItem>
+        </ItemMenu>
+      </div>
+      <ConfirmDialog
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        finalFocus={menu.triggerRef}
+        title={t`Delete this note?`}
+        confirmLabel={t`Delete note`}
+        onConfirm={() => void deleteNote()}
+      >
+        <Trans>The assistant forgets this note. You cannot restore it.</Trans>
+      </ConfirmDialog>
+      <StatusMessage
         ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className={
-          feedback === "saved" || feedback === null
-            ? "text-sm text-muted-foreground outline-none"
-            : "text-sm text-destructive outline-none"
-        }
+        tone={feedback === "error" ? "error" : "muted"}
       >
         <FeedbackText feedback={feedback} />
-      </p>
-    </article>
+      </StatusMessage>
+    </ItemCard>
   );
+}
+
+const EXCERPT_MAX_LENGTH = 40;
+
+function noteExcerpt(content: string): string {
+  const line = content.trim().split("\n", 1)[0] ?? "";
+  return line.length > EXCERPT_MAX_LENGTH
+    ? `${line.slice(0, EXCERPT_MAX_LENGTH).trimEnd()}…`
+    : line;
 }
 
 function budgetProblem(error: unknown): Problem {

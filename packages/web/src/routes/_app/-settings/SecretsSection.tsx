@@ -2,18 +2,33 @@ import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Actions,
+  CodeBadge,
+  CollapsibleItem,
+  Detail,
+  DetailList,
+  EmptyState,
+  Field,
+  FieldError,
+  FieldHelp,
+  FieldLabel,
+  InsetPanel,
+  ItemGroup,
+  ItemList,
+  ItemMenu,
+  useItemMenu,
+  LoadState,
+  SettingsSection,
+  StatusBadge,
+  StatusMessage,
+} from "@/components/settings";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
   findSecretValueProblem,
   SECRET_VALUE_MAX_BYTES,
@@ -48,63 +63,34 @@ export function SecretsSection() {
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>
-            <Trans>Agent secrets</Trans>
-          </h2>
-        </CardTitle>
-        <CardDescription>
+    <SettingsSection
+      title={<Trans>Agent secrets</Trans>}
+      description={
+        <Trans>
+          The assistant declares the secrets it needs. Enter their values here.
+          A saved value is never shown again.
+        </Trans>
+      }
+    >
+      {secrets.data === undefined ? (
+        <LoadState
+          failed={secrets.isError && !secrets.isFetching}
+          onRetry={() => void secrets.refetch()}
+          loading={<Trans>Loading secrets…</Trans>}
+          error={<Trans>Could not load the secrets. Try again.</Trans>}
+        />
+      ) : secrets.data.length === 0 ? (
+        <EmptyState>
           <Trans>
-            The assistant declares the secrets it needs. Enter their values
-            here. A saved value is never shown again.
+            There are no secrets yet. When you ask the assistant to set up an
+            integration that needs a key or a password, it declares a secret,
+            and you enter its value here.
           </Trans>
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {secrets.data === undefined ? (
-          <div role="status" className="flex flex-col items-start gap-3">
-            {secrets.isError && !secrets.isFetching ? (
-              <>
-                <p className="text-destructive">
-                  <Trans>Could not load the secrets. Try again.</Trans>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void secrets.refetch()}
-                >
-                  <Trans>Try again</Trans>
-                </Button>
-              </>
-            ) : (
-              <p className="text-muted-foreground">
-                <Trans>Loading secrets…</Trans>
-              </p>
-            )}
-          </div>
-        ) : secrets.data.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 text-sm">
-            <p className="text-muted-foreground">
-              <Trans>
-                There are no secrets yet. When you ask the assistant to set up
-                an integration that needs a key or a password, it declares a
-                secret, and you enter its value here.
-              </Trans>
-            </p>
-            <Link
-              to="/"
-              className="inline-flex min-h-6 items-center font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
-            >
-              <Trans>Talk to the assistant</Trans>
-            </Link>
-          </div>
-        ) : (
-          <SecretGroups secrets={secrets.data} />
-        )}
-      </CardContent>
-    </Card>
+        </EmptyState>
+      ) : (
+        <SecretGroups secrets={secrets.data} />
+      )}
+    </SettingsSection>
   );
 }
 
@@ -125,43 +111,32 @@ function groupSecrets(secrets: readonly SecretDto[]): SecretGroup[] {
 }
 
 function SecretGroups({ secrets }: { secrets: readonly SecretDto[] }) {
-  return (
-    <ul className="flex flex-col gap-4">
-      {groupSecrets(secrets).flatMap((group) =>
-        group.name === ""
-          ? group.secrets.map((secret) => (
-              <li key={secret.id}>
-                <SecretItem secret={secret} level={3} />
-              </li>
-            ))
-          : [
-              <li key={`group:${group.name}`}>
-                <GroupSection group={group} />
-              </li>,
-            ],
-      )}
-    </ul>
-  );
-}
+  const groups = groupSecrets(secrets);
+  const ungrouped = groups.find((group) => group.name === "");
 
-function GroupSection({ group }: { group: SecretGroup }) {
-  const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4"
-    >
-      <h3 id={id} className="text-base font-semibold break-words">
-        {group.name}
-      </h3>
-      <ul className="flex flex-col gap-3">
-        {group.secrets.map((secret) => (
-          <li key={secret.id}>
-            <SecretItem secret={secret} level={4} />
-          </li>
+    <div className="flex flex-col gap-6">
+      {groups
+        .filter((group) => group.name !== "")
+        .map((group) => (
+          <ItemGroup key={group.name} title={group.name}>
+            {group.secrets.map((secret) => (
+              <li key={secret.id}>
+                <SecretItem secret={secret} level={4} />
+              </li>
+            ))}
+          </ItemGroup>
         ))}
-      </ul>
-    </section>
+      {ungrouped === undefined ? null : (
+        <ItemList>
+          {ungrouped.secrets.map((secret) => (
+            <li key={secret.id}>
+              <SecretItem secret={secret} level={3} />
+            </li>
+          ))}
+        </ItemList>
+      )}
+    </div>
   );
 }
 
@@ -205,7 +180,6 @@ export function SecretItem({
   secret: SecretDto;
   level?: 3 | 4;
 }) {
-  const Heading = level === 3 ? "h3" : "h4";
   const queryClient = useQueryClient();
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -214,6 +188,7 @@ export function SecretItem({
   const [problem, setProblem] = useState<ValueProblem | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [local, setLocal] = useState<SecretDto | null>(null);
   const [editRevision, setEditRevision] = useState<number | null>(null);
   const secret =
@@ -228,7 +203,7 @@ export function SecretItem({
   }
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const replaceRef = useRef<HTMLButtonElement>(null);
+  const menu = useItemMenu();
   const submittingRef = useRef(false);
   const id = useId();
   const headingId = `${id}-name`;
@@ -253,7 +228,7 @@ export function SecretItem({
         }).format(secret.valueSetAt);
 
   function focusAfter(action: Action["kind"]) {
-    if (action === "set") replaceRef.current?.focus();
+    if (action === "set") menu.triggerRef.current?.focus();
     else if (action === "delete") inputRef.current?.focus();
     else feedbackRef.current?.focus();
   }
@@ -334,56 +309,95 @@ export function SecretItem({
   const isError = feedback === "changed" || feedback === "error";
 
   return (
-    <article
-      aria-labelledby={headingId}
-      className="flex flex-col gap-4 rounded-lg border bg-card p-4"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <Heading
-          id={headingId}
-          className={
-            secret.description === ""
-              ? "font-mono text-base font-semibold break-all"
-              : "text-base font-semibold break-words"
-          }
-        >
-          {name}
-        </Heading>
-        {secret.description === "" ? null : (
-          <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs break-all text-muted-foreground">
-            {secret.key}
-          </code>
-        )}
-      </div>
-
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
-          <Trans>Use</Trans>
-        </dt>
-        <dd>
-          <ModeLabel mode={secret.mode} />
-        </dd>
-        {secret.mode === "inject" ? (
+    <CollapsibleItem
+      titleId={headingId}
+      title={name}
+      level={level}
+      mono={secret.description === ""}
+      badge={
+        secret.description === "" ? undefined : (
+          <CodeBadge>{secret.key}</CodeBadge>
+        )
+      }
+      status={
+        secret.pending !== null ? (
+          <StatusBadge tone="attention">
+            <Trans>Change requested</Trans>
+          </StatusBadge>
+        ) : secret.valueSet ? null : (
+          <StatusBadge tone="attention">
+            <Trans>Needs a value</Trans>
+          </StatusBadge>
+        )
+      }
+      attention={secret.pending !== null || !secret.valueSet || editing}
+      menu={
+        secret.valueSet ? (
           <>
-            <dt className="text-muted-foreground">
-              <Trans>Sent only to</Trans>
-            </dt>
-            <dd>
-              <HostList hosts={secret.hosts} />
-            </dd>
+            <ItemMenu label={t`Actions for ${name}`} control={menu}>
+              {editing ? null : (
+                <>
+                  <MenuItem
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      menu.focusOnClose(inputRef);
+                      flushSync(() => {
+                        setEditing(true);
+                        setFeedback(null);
+                      });
+                    }}
+                  >
+                    <Trans>Replace value</Trans>
+                  </MenuItem>
+                  <MenuSeparator />
+                </>
+              )}
+              <MenuItem
+                variant="destructive"
+                disabled={mutation.isPending}
+                onClick={() => {
+                  menu.focusOnClose("none");
+                  setConfirmingDelete(true);
+                }}
+              >
+                <Trans>Delete value</Trans>
+              </MenuItem>
+            </ItemMenu>
+            <ConfirmDialog
+              open={confirmingDelete}
+              onOpenChange={setConfirmingDelete}
+              finalFocus={menu.triggerRef}
+              title={t`Delete the value of ${name}?`}
+              confirmLabel={t`Delete value`}
+              onConfirm={() => void perform({ kind: "delete" })}
+            >
+              <Trans>
+                The assistant can no longer use this secret until you enter a
+                value again. Copies that programs on its machine already have
+                are not removed.
+              </Trans>
+            </ConfirmDialog>
           </>
+        ) : undefined
+      }
+    >
+      <DetailList>
+        <Detail label={<Trans>Use</Trans>}>
+          <ModeLabel mode={secret.mode} />
+        </Detail>
+        {secret.mode === "inject" ? (
+          <Detail label={<Trans>Sent only to</Trans>}>
+            <HostList hosts={secret.hosts} />
+          </Detail>
         ) : null}
-        <dt className="text-muted-foreground">
-          <Trans>Value</Trans>
-        </dt>
-        <dd>
+        <Detail label={<Trans>Value</Trans>}>
           {setAt === undefined ? (
             <Trans>Not set</Trans>
           ) : (
             <Trans>Set on {setAt}</Trans>
           )}
-        </dd>
-      </dl>
+        </Detail>
+      </DetailList>
 
       {secret.mode === "inject" &&
       secret.hosts.some((host) => host.startsWith("*.")) ? (
@@ -411,15 +425,15 @@ export function SecretItem({
             submitValue();
           }}
         >
-          <div className="flex flex-col gap-2">
-            <label htmlFor={valueId} className="font-medium">
+          <Field>
+            <FieldLabel htmlFor={valueId}>
               {secret.valueSet ? (
                 <Trans>New value</Trans>
               ) : (
                 <Trans>Value</Trans>
               )}
-            </label>
-            <p id={valueHelpId} className="text-sm text-muted-foreground">
+            </FieldLabel>
+            <FieldHelp id={valueHelpId}>
               {secret.mode === "inject" ? (
                 <Trans>
                   The assistant’s machine gets only a placeholder. The app puts
@@ -433,8 +447,8 @@ export function SecretItem({
               <Trans>
                 Use {minLength} characters to {maxKib} KiB.
               </Trans>
-            </p>
-            <input
+            </FieldHelp>
+            <Input
               ref={inputRef}
               id={valueId}
               name={`secret-${secret.key}`}
@@ -456,16 +470,15 @@ export function SecretItem({
                 setProblem(null);
                 setFeedback(null);
               }}
-              className="h-10 rounded-md border border-input bg-background px-3 text-base outline-none read-only:opacity-50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
             {problem === null ? null : (
-              <p id={valueErrorId} className="text-sm text-destructive">
+              <FieldError id={valueErrorId}>
                 <ValueProblemText problem={problem} />
-              </p>
+              </FieldError>
             )}
-          </div>
+          </Field>
           {secret.mode === "reveal" ? <RevealWarning /> : null}
-          <div className="flex flex-wrap gap-3">
+          <Actions>
             <Button type="submit" isPending={mutation.isPending}>
               <Trans>Save value</Trans>
             </Button>
@@ -483,13 +496,13 @@ export function SecretItem({
                     setEditing(false);
                     setFeedback(null);
                   });
-                  replaceRef.current?.focus();
+                  menu.triggerRef.current?.focus();
                 }}
               >
                 <Trans>Cancel</Trans>
               </Button>
             ) : null}
-          </div>
+          </Actions>
           <ConfirmDialog
             open={confirmingReplace}
             onOpenChange={setConfirmingReplace}
@@ -503,60 +516,12 @@ export function SecretItem({
             </Trans>
           </ConfirmDialog>
         </form>
-      ) : (
-        <div className="flex flex-wrap gap-3">
-          <Button
-            ref={replaceRef}
-            type="button"
-            variant="outline"
-            disabled={mutation.isPending}
-            focusableWhenDisabled
-            onClick={() => {
-              flushSync(() => {
-                setEditing(true);
-                setFeedback(null);
-              });
-              inputRef.current?.focus();
-            }}
-          >
-            <Trans>Replace value</Trans>
-          </Button>
-          <ConfirmDialog
-            trigger={
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={mutation.isPending}
-                focusableWhenDisabled
-              />
-            }
-            triggerLabel={t`Delete value`}
-            title={t`Delete the value of ${name}?`}
-            confirmLabel={t`Delete value`}
-            onConfirm={() => void perform({ kind: "delete" })}
-          >
-            <Trans>
-              The assistant can no longer use this secret until you enter a
-              value again. Copies that programs on its machine already have are
-              not removed.
-            </Trans>
-          </ConfirmDialog>
-        </div>
-      )}
+      ) : null}
 
-      <p
-        ref={feedbackRef}
-        tabIndex={-1}
-        role="status"
-        className={
-          isError
-            ? "text-sm text-destructive outline-none"
-            : "text-sm text-muted-foreground outline-none"
-        }
-      >
+      <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
         <FeedbackText feedback={feedback} />
-      </p>
-    </article>
+      </StatusMessage>
+    </CollapsibleItem>
   );
 }
 
@@ -649,7 +614,11 @@ function HostList({ hosts }: { hosts: readonly string[] }) {
 
 function RevealWarning() {
   return (
-    <WarningNote>
+    <WarningNote
+      summary={
+        <Trans>Commands on the assistant’s machine can read this value.</Trans>
+      }
+    >
       <Trans>
         Commands on the assistant’s machine can read this value and send it
         anywhere. The app hides the exact value in tool output, but not a
@@ -676,16 +645,13 @@ function PendingChange({
   onApprove: () => void;
   onReject: () => void;
 }) {
-  const Heading = level === 4 ? "h4" : "h5";
-  const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      className="flex flex-col gap-3 rounded-lg border border-primary/40 p-4"
-    >
-      <Heading id={id} className="font-medium">
+    <InsetPanel
+      level={level}
+      title={
         <Trans>The assistant asks to change how this secret is used</Trans>
-      </Heading>
+      }
+    >
       <p className="text-sm text-muted-foreground">
         <Trans>
           The current use stays in effect until you approve the change.
@@ -696,24 +662,16 @@ function PendingChange({
           <Trans>The assistant changed this request. Review it again.</Trans>
         </p>
       ) : null}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">
-          <Trans>Proposed use</Trans>
-        </dt>
-        <dd>
+      <DetailList>
+        <Detail label={<Trans>Proposed use</Trans>}>
           <ModeLabel mode={pending.mode} />
-        </dd>
+        </Detail>
         {pending.mode === "inject" ? (
-          <>
-            <dt className="text-muted-foreground">
-              <Trans>Proposed hosts</Trans>
-            </dt>
-            <dd>
-              <HostList hosts={pending.hosts} />
-            </dd>
-          </>
+          <Detail label={<Trans>Proposed hosts</Trans>}>
+            <HostList hosts={pending.hosts} />
+          </Detail>
         ) : null}
-      </dl>
+      </DetailList>
       {pending.mode === "inject" &&
       pending.hosts.some((host) => host.startsWith("*.")) ? (
         <WildcardHostWarning />
@@ -721,7 +679,7 @@ function PendingChange({
       {pending.mode === "reveal" && secret.mode !== "reveal" ? (
         <RevealWarning />
       ) : null}
-      <div className="flex flex-wrap gap-3">
+      <Actions>
         <Button type="button" isPending={isPending} onClick={onApprove}>
           <Trans>Approve change</Trans>
         </Button>
@@ -734,7 +692,7 @@ function PendingChange({
         >
           <Trans>Reject change</Trans>
         </Button>
-      </div>
-    </section>
+      </Actions>
+    </InsetPanel>
   );
 }

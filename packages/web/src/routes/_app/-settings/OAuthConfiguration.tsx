@@ -1,6 +1,8 @@
 import { Plural, Trans } from "@lingui/react/macro";
-import { type ReactNode, useId } from "react";
+import { cn } from "cn";
+import type { ReactNode } from "react";
 
+import { Actions, Disclosure, InsetPanel } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import {
   changesOAuthCredentials,
@@ -67,7 +69,47 @@ function FieldName({ name }: { name: keyof OAuthConfiguration }) {
   return labels[name];
 }
 
-function DisplayValue({ value }: { value: unknown }) {
+export function ScopeList({
+  scopes,
+  labelledBy,
+  label,
+  className,
+}: {
+  scopes: readonly string[];
+  labelledBy?: string;
+  label?: string;
+  className?: string;
+}) {
+  if (scopes.length === 0) {
+    return (
+      <p className={cn("text-sm text-muted-foreground", className)}>
+        <Trans>None</Trans>
+      </p>
+    );
+  }
+  return (
+    <ul
+      aria-labelledby={labelledBy}
+      aria-label={label}
+      className={cn("flex flex-col font-mono text-xs break-all", className)}
+    >
+      {scopes.map((scope) => (
+        <li key={scope}>{scope}</li>
+      ))}
+    </ul>
+  );
+}
+
+function DisplayValue({
+  name,
+  value,
+}: {
+  name: keyof OAuthConfiguration;
+  value: unknown;
+}) {
+  if (name === "protocolScopes" && Array.isArray(value)) {
+    return <ScopeList scopes={value as string[]} />;
+  }
   if (value === null) return <Trans>Not configured</Trans>;
   if (typeof value === "boolean") {
     return value ? <Trans>Enabled</Trans> : <Trans>Disabled</Trans>;
@@ -79,20 +121,29 @@ function DisplayValue({ value }: { value: unknown }) {
   return JSON.stringify(value, null, 2);
 }
 
+const keyFields: (keyof OAuthConfiguration)[] = [
+  "authorizationEndpoint",
+  "tokenEndpoint",
+  "apiHosts",
+  "allowReveal",
+];
+
 export function OAuthConfigurationDetails({
   configuration,
+  only = fields,
 }: {
   configuration: OAuthConfiguration;
+  only?: (keyof OAuthConfiguration)[];
 }) {
   return (
-    <dl className="grid gap-3 text-sm sm:grid-cols-[minmax(10rem,auto)_1fr]">
-      {fields.map((key) => (
+    <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(10rem,auto)_1fr] sm:gap-y-2">
+      {only.map((key) => (
         <div key={key} className="contents">
           <dt className="text-muted-foreground">
             <FieldName name={key} />
           </dt>
-          <dd className="min-w-0 font-mono text-xs break-all whitespace-pre-wrap">
-            <DisplayValue value={configuration[key]} />
+          <dd className="mb-2 min-w-0 font-mono text-xs break-all whitespace-pre-wrap sm:mb-0">
+            <DisplayValue name={key} value={configuration[key]} />
           </dd>
         </div>
       ))}
@@ -117,10 +168,9 @@ export function OAuthConfigurationChange({
   onApprove: () => void;
   onReject: () => void;
 }) {
-  const headingId = useId();
   const changes = fields.filter(
     (key) =>
-      active === null || !oauthConfigurationEqual(active[key], pending[key]),
+      active !== null && !oauthConfigurationEqual(active[key], pending[key]),
   );
   const enablesReveal = pending.allowReveal && !active?.allowReveal;
   const wildcard = pending.apiHosts.some((host) => host.startsWith("*."));
@@ -133,15 +183,15 @@ export function OAuthConfigurationChange({
   const secretHostList = secretHosts.join(", ");
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-4 rounded-lg border border-primary/40 p-4"
+    <InsetPanel
+      title={
+        active === null ? (
+          <Trans>Configuration to approve</Trans>
+        ) : (
+          <Trans>Configuration change to approve</Trans>
+        )
+      }
     >
-      <h4 id={headingId} className="font-medium text-balance">
-        <Trans>
-          The assistant asks you to approve this OAuth configuration
-        </Trans>
-      </h4>
       <p className="text-sm text-pretty text-muted-foreground">
         {active === null ? (
           <Trans>
@@ -150,33 +200,44 @@ export function OAuthConfigurationChange({
         ) : (
           <Trans>
             The current configuration stays active until you approve this
-            change. Some changes disconnect existing access and require each
-            account to reconnect.
+            change.
           </Trans>
         )}
       </p>
-      <dl className="flex flex-col gap-4 text-sm">
-        {changes.map((key) => (
-          <div
-            key={key}
-            className="grid gap-1 sm:grid-cols-[minmax(10rem,auto)_1fr]"
-          >
-            <dt className="font-medium">
-              <FieldName name={key} />
-            </dt>
-            <dd className="min-w-0">
-              {active === null ? null : (
-                <p className="font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
-                  <Trans>Current:</Trans> <DisplayValue value={active[key]} />
-                </p>
-              )}
-              <p className="font-mono text-xs break-all whitespace-pre-wrap">
-                <Trans>Proposed:</Trans> <DisplayValue value={pending[key]} />
-              </p>
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {active === null ? (
+        <>
+          <OAuthConfigurationDetails configuration={pending} only={keyFields} />
+          <Disclosure summary={<Trans>All configuration settings</Trans>}>
+            <OAuthConfigurationDetails
+              configuration={pending}
+              only={fields.filter((key) => !keyFields.includes(key))}
+            />
+          </Disclosure>
+        </>
+      ) : (
+        <dl className="flex flex-col gap-3 text-sm">
+          {changes.map((key) => (
+            <div
+              key={key}
+              className="grid gap-1 sm:grid-cols-[minmax(10rem,auto)_1fr] sm:gap-4"
+            >
+              <dt className="text-muted-foreground">
+                <FieldName name={key} />
+              </dt>
+              <dd className="min-w-0">
+                <div className="font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
+                  <Trans>Current:</Trans>{" "}
+                  <DisplayValue name={key} value={active[key]} />
+                </div>
+                <div className="font-mono text-xs break-all whitespace-pre-wrap">
+                  <Trans>Proposed:</Trans>{" "}
+                  <DisplayValue name={key} value={pending[key]} />
+                </div>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {disconnects ? (
         <WarningNote>
           <Plural
@@ -196,7 +257,7 @@ export function OAuthConfigurationChange({
       ) : null}
       {enablesReveal ? <OAuthRevealWarning /> : null}
       {wildcard ? <WildcardHostWarning /> : null}
-      <div className="flex flex-wrap gap-3">
+      <Actions>
         <Button type="button" isPending={isPending} onClick={onApprove}>
           <Trans>Approve configuration</Trans>
         </Button>
@@ -209,14 +270,20 @@ export function OAuthConfigurationChange({
         >
           <Trans>Reject configuration</Trans>
         </Button>
-      </div>
-    </section>
+      </Actions>
+    </InsetPanel>
   );
 }
 
 export function OAuthRevealWarning() {
   return (
-    <WarningNote>
+    <WarningNote
+      summary={
+        <Trans>
+          Commands on the assistant’s machine can read the access token.
+        </Trans>
+      }
+    >
       <Trans>
         Reveal access lets commands on the assistant’s machine read a current
         access token and send it anywhere. The app cannot erase copies already

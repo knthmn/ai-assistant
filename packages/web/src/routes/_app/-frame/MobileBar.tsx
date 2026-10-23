@@ -1,12 +1,14 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
+import { AppLogo } from "./AppLogo";
+import { navItems } from "./navItems";
 import { visiblePageHeading } from "./pageHeading";
-import { SidebarNav } from "./SidebarNav";
 
 type CloseReason = "navigate" | "wide" | null;
 
@@ -23,7 +25,7 @@ function isPlainClick(event: MouseEvent) {
 export function MobileBar() {
   const [open, setOpen] = useState(false);
   const closeReason = useRef<CloseReason>(null);
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +47,7 @@ export function MobileBar() {
   }
 
   return (
-    <header className="flex items-center gap-2 border-b px-2 py-1 md:hidden">
+    <div className="pointer-events-none absolute start-0 top-0 z-20 p-2.5 md:hidden">
       <Drawer.Root
         open={open}
         onOpenChange={handleOpenChange}
@@ -57,16 +59,16 @@ export function MobileBar() {
               type="button"
               variant="ghost"
               size="icon-lg"
-              className="size-11"
+              className="pointer-events-auto size-11 rounded-full bg-card shadow-md hover:bg-card active:bg-muted"
               aria-label={t`Open menu`}
             />
           }
         >
-          <MenuIcon aria-hidden />
+          <MenuIcon aria-hidden className="size-5" />
         </Drawer.Trigger>
         <Drawer.Portal>
-          <Drawer.Backdrop className="fixed inset-0 min-h-dvh bg-black/40 opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none" />
-          <Drawer.Viewport className="fixed inset-0 flex items-stretch justify-start">
+          <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/30 opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none" />
+          <Drawer.Viewport className="fixed inset-0 z-50 flex items-stretch justify-start">
             <Drawer.Popup
               finalFocus={() => {
                 if (closeReason.current === "navigate") return false;
@@ -75,47 +77,69 @@ export function MobileBar() {
                 }
                 return true;
               }}
-              className="flex h-full w-72 max-w-[calc(100vw-3rem)] [transform:translateX(var(--drawer-swipe-movement-x))] flex-col border-r bg-background text-foreground shadow-lg transition-transform duration-150 ease-out outline-none data-ending-style:[transform:translateX(-100%)] data-starting-style:[transform:translateX(-100%)] data-swiping:select-none motion-reduce:transition-none"
+              className="flex h-full w-72 max-w-[calc(100vw-3rem)] [transform:translateX(var(--drawer-swipe-movement-x))] flex-col rounded-e-2xl bg-sidebar text-sidebar-foreground shadow-lg transition-transform duration-150 ease-out outline-none data-ending-style:[transform:translateX(-100%)] data-starting-style:[transform:translateX(-100%)] data-swiping:select-none motion-reduce:transition-none"
             >
-              <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-4 p-3">
+              <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-4 p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Drawer.Title className="px-2.5 font-semibold">
-                    <Trans>AI Assistant</Trans>
-                  </Drawer.Title>
+                  <div className="flex items-center gap-2.5 px-2">
+                    <AppLogo decorative className="size-7 rounded-md" />
+                    <Drawer.Title className="font-semibold">
+                      <Trans>AI Assistant</Trans>
+                    </Drawer.Title>
+                  </div>
                   <Drawer.Close
                     render={
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-lg"
-                        className="size-11"
+                        className="size-11 rounded-full hover:bg-sidebar-accent"
                         aria-label={t`Close menu`}
                       />
                     }
                   >
-                    <XIcon aria-hidden />
+                    <XIcon aria-hidden className="size-5" />
                   </Drawer.Close>
                 </div>
-                <SidebarNav
-                  onNavigate={(event) => {
-                    if (!isPlainClick(event)) return;
-                    if (
-                      event.currentTarget.getAttribute("aria-current") !==
-                      "page"
-                    ) {
-                      closeReason.current = "navigate";
-                    }
-                    setOpen(false);
-                  }}
-                />
+                <nav
+                  aria-label={t`Main`}
+                  className="min-h-0 flex-1 overflow-y-auto"
+                >
+                  <ul className="flex flex-col gap-1">
+                    {navItems.map((item) => (
+                      <li key={item.to}>
+                        <Link
+                          to={item.to}
+                          activeOptions={{ exact: item.exact }}
+                          className="flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium transition-[background-color,box-shadow] duration-100 outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 data-[status=active]:bg-card data-[status=active]:font-semibold data-[status=active]:shadow-sm"
+                          onClick={(event) => {
+                            if (!isPlainClick(event)) return;
+                            if (
+                              event.currentTarget.getAttribute(
+                                "aria-current",
+                              ) !== "page"
+                            ) {
+                              closeReason.current = "navigate";
+                            }
+                            setOpen(false);
+                          }}
+                        >
+                          <item.icon
+                            aria-hidden
+                            className="size-5"
+                            strokeWidth={1.75}
+                          />
+                          {i18n._(item.label)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
               </Drawer.Content>
             </Drawer.Popup>
           </Drawer.Viewport>
         </Drawer.Portal>
       </Drawer.Root>
-      <p className="font-semibold">
-        <Trans>AI Assistant</Trans>
-      </p>
-    </header>
+    </div>
   );
 }
