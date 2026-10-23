@@ -173,13 +173,15 @@ describe("webhook tool", () => {
       (context) => {
         result = toolText(context);
         return fauxAssistantMessage(
-          fauxToolCall("add_message", { text: "ok" }),
+          fauxToolCall("add_message", { text: "ok", level: "normal" }),
           { stopReason: "toolUse" },
         );
       },
     ]);
     const { message, assistant } = getContainer().cradle;
-    await assistant.replyTo(message.append({ author: "user", text: "go" }));
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text: "go" }),
+    );
     return result;
   }
 

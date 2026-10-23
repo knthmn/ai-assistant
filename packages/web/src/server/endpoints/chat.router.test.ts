@@ -46,7 +46,11 @@ describe("chatRouter", () => {
       context(),
     );
 
-    expect(message).toMatchObject({ author: "user", text: "Hello" });
+    expect(message).toMatchObject({
+      author: "user",
+      level: "normal",
+      text: "Hello",
+    });
   });
 
   it("submits a sent message to the agent", async () => {
@@ -145,6 +149,7 @@ describe("chatRouter", () => {
       "createdAt",
       "files",
       "id",
+      "level",
       "text",
     ]);
   });
@@ -153,6 +158,7 @@ describe("chatRouter", () => {
     for (let index = 0; index < 51; index++) {
       getContainer().cradle.message.append({
         author: "user",
+        level: "normal",
         text: String(index),
       });
     }
@@ -244,7 +250,11 @@ describe("chatRouter.stream", () => {
   }
 
   function append(text: string) {
-    return getContainer().cradle.message.append({ author: "user", text });
+    return getContainer().cradle.message.append({
+      author: "user",
+      level: "normal",
+      text,
+    });
   }
 
   it("starts with the agent status", async () => {
@@ -436,7 +446,11 @@ describe("chatRouter with a failing agent", () => {
       context,
     );
 
-    expect(message).toMatchObject({ author: "user", text: "Hello" });
+    expect(message).toMatchObject({
+      author: "user",
+      level: "normal",
+      text: "Hello",
+    });
     expect(getContainer().cradle.message.list({ limit: 10 }).messages).toEqual([
       message,
     ]);

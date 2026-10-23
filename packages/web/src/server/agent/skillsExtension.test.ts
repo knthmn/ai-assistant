@@ -51,12 +51,14 @@ describe("skills extension", () => {
   }
 
   function reply(text: string) {
-    return call("add_message", { text });
+    return call("add_message", { text, level: "normal" });
   }
 
   async function send(text: string) {
     const { message, assistant } = getContainer().cradle;
-    await assistant.replyTo(message.append({ author: "user", text }));
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   function skillFile(root: string, name: string) {

@@ -137,10 +137,12 @@ export class PushService {
       body: i18n._(msg`Notifications work`),
       tag: `test-${String(Date.now())}`,
       url: "/settings/general",
+      silent: false,
     };
     const result = await this.deps.pushSenders[row.transport](
       { endpoint: row.endpoint, keys: row.keys },
       JSON.stringify(payload),
+      { urgency: "high" },
     );
     if (result === "gone") this.#deleteRow(row.id);
     return result === "sent" ? ok(undefined) : err({ type: "PUSH_FAILED" });
@@ -155,10 +157,12 @@ export class PushService {
         i18n._(msg`New message`),
       tag: message.id,
       url: `/?message=${encodeURIComponent(message.id)}`,
+      silent: message.level === "normal",
     };
     const result = await this.deps.pushSenders[row.transport](
       { endpoint: row.endpoint, keys: row.keys },
       JSON.stringify(payload),
+      { urgency: message.level === "attention" ? "high" : "normal" },
     );
     if (result === "gone") {
       this.#deleteRow(row.id);

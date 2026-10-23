@@ -7,6 +7,7 @@ import { ensureSearchIndexes } from "@/server/database/searchIndex";
 function createBaseTables() {
   const client = new DatabaseSync(":memory:");
   client.exec(`
+    CREATE TABLE activity (id TEXT PRIMARY KEY, text TEXT NOT NULL);
     CREATE TABLE memory (id TEXT PRIMARY KEY, content TEXT NOT NULL);
     CREATE TABLE message (id TEXT PRIMARY KEY, text TEXT NOT NULL);
   `);
@@ -24,12 +25,16 @@ describe("ensureSearchIndexes", () => {
   it("fills new indexes from existing rows", () => {
     const client = createBaseTables();
     client.exec(`
+      INSERT INTO activity VALUES ('a1', 'archived the electricity bill');
       INSERT INTO memory VALUES ('m1', 'likes green tea');
       INSERT INTO message VALUES ('c1', 'see the dentist');
     `);
 
     ensureSearchIndexes(client);
 
+    expect(matches(client, "activity_fts", '"electricity"')).toEqual([
+      { activity_id: "a1", text: "archived the electricity bill" },
+    ]);
     expect(matches(client, "memory_fts", '"green"')).toEqual([
       { memory_id: "m1", content: "likes green tea" },
     ]);
@@ -41,15 +46,15 @@ describe("ensureSearchIndexes", () => {
   it("keeps indexes in sync and runs again without duplicates", () => {
     const client = createBaseTables();
     ensureSearchIndexes(client);
-    client.exec("INSERT INTO message VALUES ('c1', 'first text')");
+    client.exec("INSERT INTO activity VALUES ('a1', 'first result')");
     ensureSearchIndexes(client);
 
-    client.exec("UPDATE message SET text = 'second text' WHERE id = 'c1'");
-    expect(matches(client, "message_fts", '"first"')).toEqual([]);
-    expect(matches(client, "message_fts", '"second"')).toHaveLength(1);
+    client.exec("UPDATE activity SET text = 'second result' WHERE id = 'a1'");
+    expect(matches(client, "activity_fts", '"first"')).toEqual([]);
+    expect(matches(client, "activity_fts", '"second"')).toHaveLength(1);
 
-    client.exec("DELETE FROM message");
-    expect(matches(client, "message_fts", '"text"')).toEqual([]);
+    client.exec("DELETE FROM activity");
+    expect(matches(client, "activity_fts", '"result"')).toEqual([]);
   });
 
   it("rebuilds an index whose triggers were dropped with a rebuilt table", () => {
@@ -72,6 +77,28 @@ describe("ensureSearchIndexes", () => {
     ]);
     client.exec("INSERT INTO message VALUES ('c3', 'later rebuild')");
     expect(matches(client, "message_fts", '"later"')).toHaveLength(1);
+  });
+
+  it("repairs the activity index and its triggers after a table rebuild", () => {
+    const client = createBaseTables();
+    ensureSearchIndexes(client);
+    client.exec(`
+      INSERT INTO activity VALUES ('a1', 'before rebuild');
+      CREATE TABLE __new_activity (id TEXT PRIMARY KEY, text TEXT NOT NULL);
+      INSERT INTO __new_activity SELECT * FROM activity;
+      DROP TABLE activity;
+      ALTER TABLE __new_activity RENAME TO activity;
+      INSERT INTO activity VALUES ('a2', 'after rebuild');
+      DELETE FROM activity WHERE id = 'a1';
+    `);
+
+    ensureSearchIndexes(client);
+
+    expect(matches(client, "activity_fts", '"rebuild"')).toEqual([
+      { activity_id: "a2", text: "after rebuild" },
+    ]);
+    client.exec("INSERT INTO activity VALUES ('a3', 'later rebuild')");
+    expect(matches(client, "activity_fts", '"later"')).toHaveLength(1);
   });
 
   it("removes deleted text from the index storage", () => {

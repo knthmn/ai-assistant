@@ -121,7 +121,10 @@ describe("WebhookDeliveryService with the agent", () => {
     await cradle.assistant.start();
     faux.setResponses([
       fauxAssistantMessage(
-        fauxToolCall("add_message", { text: "Someone pushed to main" }),
+        fauxToolCall("add_message", {
+          text: "Someone pushed to main",
+          level: "normal",
+        }),
         { stopReason: "toolUse" },
       ),
     ]);
@@ -153,15 +156,18 @@ describe("WebhookDeliveryService with the agent", () => {
       }
       calls.push("user");
       await gate.promise;
-      return fauxAssistantMessage(fauxToolCall("add_message", { text: "Hi" }), {
-        stopReason: "toolUse",
-      });
+      return fauxAssistantMessage(
+        fauxToolCall("add_message", { text: "Hi", level: "normal" }),
+        {
+          stopReason: "toolUse",
+        },
+      );
     };
     faux.setResponses(Array.from({ length: 5 }, () => route));
     const webhook = createWebhook(cradle);
 
     const reply = cradle.assistant.replyTo(
-      cradle.message.append({ author: "user", text: "Hello" }),
+      cradle.message.append({ author: "user", level: "normal", text: "Hello" }),
     );
     await expect.poll(() => calls).toEqual(["user"]);
     await post(cradle, webhook.url, "{}");

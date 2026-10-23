@@ -47,6 +47,21 @@ describe("getDatabase", () => {
 
     expect(pushedTables).toEqual(schemaTables);
   });
+
+  it("starts with the activity search index and triggers", () => {
+    const objects = getContainer()
+      .cradle.database.all<{ name: string }>(
+        sql`SELECT name FROM sqlite_master WHERE name IN ('activity_fts', 'activity_fts_after_insert', 'activity_fts_after_delete', 'activity_fts_after_update') ORDER BY name`,
+      )
+      .map((row) => row.name);
+
+    expect(objects).toEqual([
+      "activity_fts",
+      "activity_fts_after_delete",
+      "activity_fts_after_insert",
+      "activity_fts_after_update",
+    ]);
+  });
 });
 
 describe("getSharedDatabase", () => {

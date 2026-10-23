@@ -1,10 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
-import type {
-  GenerationHooks,
-  HookApi,
-  ToolExecutionApi,
-} from "@earendil-works/pi-durable";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -35,6 +30,7 @@ describe("formatUserInput", () => {
     const input = formatUserInput({
       id: "01900001-0000-7000-8000-00000000004f",
       author: "user",
+      level: "normal",
       text: "Hello",
       clientKey: null,
       files: [],
@@ -50,6 +46,7 @@ describe("formatUserInput", () => {
     const input = formatUserInput({
       id: "01900001-0000-7000-8000-00000000004f",
       author: "user",
+      level: "normal",
       text: "Hello",
       clientKey: null,
       files: [],
@@ -65,6 +62,7 @@ describe("formatUserInput", () => {
     const input = formatUserInput({
       id: "01900001-0000-7000-8000-00000000004f",
       author: "user",
+      level: "normal",
       text: "",
       clientKey: null,
       files: [
@@ -92,64 +90,86 @@ describe("assistant replies", () => {
   });
 
   function setup() {
-    const { message, logger } = getContainer().cradle;
+    const { message } = getContainer().cradle;
     const extension = createAssistantExtension({
       sendMessage: (reply) => {
         message.append({
           author: "assistant",
+          level: reply.level,
           text: reply.text,
           sourceId: reply.sourceId,
         });
         return Promise.resolve(ok(undefined));
       },
-      logger,
     });
     const tool = extension.tools?.find((entry) => entry.name === "add_message");
-    const handlers: Partial<Pick<GenerationHooks, "onYield">> | undefined =
-      extension.hooks?.[0]?.handlers;
-    const onYield = handlers?.onYield;
-    if (tool === undefined || onYield === undefined) {
-      throw new Error("assistant extension incomplete");
-    }
-    const replies = () =>
-      message.list({ limit: 10 }).messages.map((entry) => entry.text);
-    return { tool, onYield, replies };
+    if (tool === undefined) throw new Error("assistant extension incomplete");
+    const replies = () => message.list({ limit: 10 }).messages;
+    return { extension, tool, replies };
   }
 
-  function api(sessionId: string) {
+  function api(sessionId: string, taskId = 7) {
     return {
-      taskId: 7,
+      taskId,
       conversationId: 0,
       snapshot: () => Promise.resolve({ sessionId }),
-    } as unknown as ToolExecutionApi & HookApi;
+    } as unknown as ToolExecutionApi;
   }
 
-  it("stores a replayed add_message call only once", async () => {
-    const { tool, replies } = setup();
+  it("requires an explicit level", () => {
+    const { tool } = setup();
 
-    await tool.execute({ text: "Hi" }, api("session"), BACKGROUND_CONTEXT);
-    await tool.execute({ text: "Hi" }, api("session"), BACKGROUND_CONTEXT);
-
-    expect(replies()).toEqual(["Hi"]);
-    expect(tool.replay).toBe("safe");
+    const parameters = tool.parameters as unknown as { required?: string[] };
+    expect(parameters.required).toContain("level");
   });
 
-  it("stores a replayed plain text answer only once", async () => {
-    const { onYield, replies } = setup();
-    const answer = fauxAssistantMessage(fauxText("Hi"));
+  it.each(["normal", "attention"] as const)(
+    "stores and deduplicates a %s message",
+    async (level) => {
+      const { tool, replies } = setup();
 
-    await onYield(answer, api("session"), BACKGROUND_CONTEXT);
-    await onYield(answer, api("session"), BACKGROUND_CONTEXT);
+      await tool.execute(
+        { level, text: "Hi" },
+        api(`session-${level}`),
+        BACKGROUND_CONTEXT,
+      );
+      await tool.execute(
+        { level, text: "Hi again" },
+        api(`session-${level}`),
+        BACKGROUND_CONTEXT,
+      );
 
-    expect(replies()).toEqual(["Hi"]);
-  });
+      expect(replies()).toEqual([
+        expect.objectContaining({ level, text: "Hi" }),
+      ]);
+      expect(tool.replay).toBe("safe");
+    },
+  );
 
   it("stores replies of a new agent database with the same task ids", async () => {
     const { tool, replies } = setup();
 
-    await tool.execute({ text: "Old" }, api("old"), BACKGROUND_CONTEXT);
-    await tool.execute({ text: "New" }, api("new"), BACKGROUND_CONTEXT);
+    await tool.execute(
+      { level: "normal", text: "Old" },
+      api("old"),
+      BACKGROUND_CONTEXT,
+    );
+    await tool.execute(
+      { level: "attention", text: "New" },
+      api("new"),
+      BACKGROUND_CONTEXT,
+    );
 
-    expect(replies()).toEqual(["New", "Old"]);
+    expect(replies()).toEqual([
+      expect.objectContaining({ level: "attention", text: "New" }),
+      expect.objectContaining({ level: "normal", text: "Old" }),
+    ]);
+  });
+
+  it("does not store plain final model text", () => {
+    const { extension, replies } = setup();
+
+    expect(extension.hooks).toBeUndefined();
+    expect(replies()).toEqual([]);
   });
 });

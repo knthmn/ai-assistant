@@ -7,6 +7,13 @@ export type SearchIndex = {
   columns: readonly { name: string; value: string }[];
 };
 
+export const activitySearchIndex: SearchIndex = {
+  table: "activity",
+  index: "activity_fts",
+  key: "activity_id",
+  columns: [{ name: "text", value: "row.text" }],
+};
+
 export const memorySearchIndex: SearchIndex = {
   table: "memory",
   index: "memory_fts",
@@ -21,7 +28,11 @@ export const messageSearchIndex: SearchIndex = {
   columns: [{ name: "text", value: "row.text" }],
 };
 
-const searchIndexes = [memorySearchIndex, messageSearchIndex];
+const searchIndexes = [
+  activitySearchIndex,
+  memorySearchIndex,
+  messageSearchIndex,
+];
 
 export function columnValues(search: SearchIndex, row: string): string[] {
   return search.columns.map((column) =>

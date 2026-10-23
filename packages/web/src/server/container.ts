@@ -106,6 +106,7 @@ export function createAppContainer(env: ServerEnv) {
       fetch: createPublicHttp({ origin: env.ORIGIN }),
     }),
     chatEvents: asValue(new EventPublisher()),
+    activityEvents: asValue(new EventPublisher()),
     chatPresence: asValue(getSharedChatPresence(paths.root)),
     vapidKeys: asValue(vapidKeys),
     pushSenders: asValue({

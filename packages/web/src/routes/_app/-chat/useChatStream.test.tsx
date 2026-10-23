@@ -46,6 +46,7 @@ function message(id: string): MessageDto {
   return {
     id,
     author: "assistant",
+    level: "normal",
     text: id,
     clientKey: null,
     files: [],

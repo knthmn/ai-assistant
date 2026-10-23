@@ -69,7 +69,11 @@ describe("OAuth agent tools", () => {
   async function send() {
     const { message, assistant } = getContainer().cradle;
     await assistant.replyTo(
-      message.append({ author: "user", text: "Use the linked account" }),
+      message.append({
+        author: "user",
+        level: "normal",
+        text: "Use the linked account",
+      }),
     );
   }
 
@@ -89,7 +93,10 @@ describe("OAuth agent tools", () => {
       },
       (context) => {
         seen.push(JSON.stringify(context.messages));
-        return call("add_message", { text: "Approve Mail in Settings." });
+        return call("add_message", {
+          text: "Approve Mail in Settings.",
+          level: "normal",
+        });
       },
     ]);
 
@@ -128,7 +135,7 @@ describe("OAuth agent tools", () => {
       },
       (context) => {
         seen.push(JSON.stringify(context.messages));
-        return call("add_message", { text: "Done" });
+        return call("add_message", { text: "Done", level: "normal" });
       },
     ]);
 
@@ -166,7 +173,7 @@ describe("OAuth agent tools", () => {
       }),
       (context) => {
         seen.push(context.messages);
-        return call("add_message", { text: "Done" });
+        return call("add_message", { text: "Done", level: "normal" });
       },
     ]);
 
@@ -192,7 +199,10 @@ describe("OAuth agent tools", () => {
       }),
       (context) => {
         result = JSON.stringify(context.messages.at(-1));
-        return call("add_message", { text: "Approve reveal in Settings." });
+        return call("add_message", {
+          text: "Approve reveal in Settings.",
+          level: "normal",
+        });
       },
     ]);
 

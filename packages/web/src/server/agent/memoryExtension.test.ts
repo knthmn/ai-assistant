@@ -52,7 +52,7 @@ describe("memory extension", () => {
   }
 
   function reply(text: string) {
-    return call("add_message", { text });
+    return call("add_message", { text, level: "normal" });
   }
 
   function lastToolText(context: ModelContext): string {
@@ -61,7 +61,9 @@ describe("memory extension", () => {
 
   async function send(text: string) {
     const { message, assistant } = getContainer().cradle;
-    await assistant.replyTo(message.append({ author: "user", text }));
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   async function startFreshContext() {
@@ -154,6 +156,7 @@ describe("memory extension", () => {
   it("searches older chat messages", async () => {
     getContainer().cradle.message.append({
       author: "user",
+      level: "normal",
       text: "The calendar ends in June 2040.",
     });
     let found = "";
@@ -177,6 +180,7 @@ describe("memory extension", () => {
     )._unsafeUnwrap();
     message.append({
       author: "user",
+      level: "normal",
       text: `calendar ${"x".repeat(1500)}`,
       files,
     });

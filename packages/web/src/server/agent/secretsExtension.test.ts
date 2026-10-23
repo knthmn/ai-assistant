@@ -72,7 +72,9 @@ describe("secrets extension", () => {
 
   async function send(text: string) {
     const { message, assistant } = getContainer().cradle;
-    await assistant.replyTo(message.append({ author: "user", text }));
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   function setValue(name: string, value: string) {
@@ -105,7 +107,10 @@ describe("secrets extension", () => {
       },
       (context) => {
         seen.push(lastToolText(context.messages));
-        return call("add_message", { text: "Enter it in Settings" });
+        return call("add_message", {
+          text: "Enter it in Settings",
+          level: "normal",
+        });
       },
     ]);
 
@@ -140,7 +145,7 @@ describe("secrets extension", () => {
       },
       (context) => {
         readText = lastToolText(context.messages);
-        return call("add_message", { text: "done" });
+        return call("add_message", { text: "done", level: "normal" });
       },
     ]);
 
@@ -158,7 +163,12 @@ describe("secrets extension", () => {
     setValue("anki", "hunter2-very-secret");
 
     await getContainer().cradle.assistant.sendReply(
-      { text: "pw hunter2-very-secret", sourceId: "s:tool:1", files: [] },
+      {
+        text: "pw hunter2-very-secret",
+        level: "normal",
+        sourceId: "s:tool:1",
+        files: [],
+      },
       undefined,
       BACKGROUND_CONTEXT,
     );
@@ -178,7 +188,7 @@ describe("secrets extension", () => {
       }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "ok" });
+        return call("add_message", { text: "ok", level: "normal" });
       },
     ]);
 
@@ -198,7 +208,10 @@ describe("secrets extension", () => {
       }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "Please enter it" });
+        return call("add_message", {
+          text: "Please enter it",
+          level: "normal",
+        });
       },
     ]);
 
@@ -217,7 +230,7 @@ describe("secrets extension", () => {
       call("bash", { command: "true", secrets: { "BAD-NAME": "anki" } }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "fixed" });
+        return call("add_message", { text: "fixed", level: "normal" });
       },
     ]);
 
@@ -235,7 +248,7 @@ describe("secrets extension", () => {
       call("bash", { command: "echo old-secret-value new-secret-value" }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "ok" });
+        return call("add_message", { text: "ok", level: "normal" });
       },
     ]);
 
@@ -267,7 +280,7 @@ describe("secrets extension", () => {
     });
 
     await assistant.replyTo(
-      cradle.message.append({ author: "user", text: "hi" }),
+      cradle.message.append({ author: "user", level: "normal", text: "hi" }),
     );
 
     const logged = lines.join("\n");

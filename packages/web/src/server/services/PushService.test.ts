@@ -10,10 +10,15 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { MessageLevel } from "@/definitions/message.defn";
 import type { PushPayload } from "@/definitions/push.defn";
 import { createSession, hashToken } from "@/server/auth/tokens";
 import { sessionTable } from "@/server/database/auth.schema";
-import type { PushSendResult, PushTarget } from "@/server/push/PushSender";
+import type {
+  PushSendOptions,
+  PushSendResult,
+  PushTarget,
+} from "@/server/push/PushSender";
 import { useTestDependencies } from "@/server/testUtils";
 
 const CHROME_MAC =
@@ -21,7 +26,13 @@ const CHROME_MAC =
 
 describe("PushService", () => {
   const sender =
-    vi.fn<(target: PushTarget, payload: string) => Promise<PushSendResult>>();
+    vi.fn<
+      (
+        target: PushTarget,
+        payload: string,
+        options: PushSendOptions,
+      ) => Promise<PushSendResult>
+    >();
   const { getContainer, nukeAppState } = useTestDependencies({
     pushSenders: { webpush: sender },
   });
@@ -60,9 +71,14 @@ describe("PushService", () => {
     );
   }
 
-  function appendAssistant(text: string, sourceId?: string) {
+  function appendAssistant(
+    text: string,
+    sourceId?: string,
+    level: MessageLevel = "normal",
+  ) {
     return getContainer().cradle.message.append({
       author: "assistant",
+      level,
       text,
       ...(sourceId === undefined ? {} : { sourceId }),
     });
@@ -245,41 +261,64 @@ describe("PushService", () => {
         body: "New message",
         tag: message.id,
         url: `/?message=${message.id}`,
+        silent: true,
       },
       {
         title: "AI Assistant",
         body: "New message",
         tag: message.id,
         url: `/?message=${message.id}`,
+        silent: true,
       },
     ]);
     expect(sender.mock.calls[0]?.[0]).toMatchObject({
       keys: { p256dh: "p256dh-key", auth: "auth-key" },
     });
+    expect(sender.mock.calls.map(([, , options]) => options)).toEqual([
+      { urgency: "normal" },
+      { urgency: "normal" },
+    ]);
   });
 
-  it("shows collapsed and shortened content when the device allows it", async () => {
-    const session = newSession();
-    const device = subscribe(session);
-    getContainer().cradle.push.update(session, {
-      id: device.id,
-      showContent: true,
-    });
+  it("sends attention messages with high urgency and sound enabled", async () => {
+    subscribe(newSession());
 
-    appendAssistant(`Line one\n\n  line   two ${"x".repeat(600)}`);
+    appendAssistant("Needs your decision", undefined, "attention");
 
     await expect.poll(() => sender.mock.calls.length).toBe(1);
-    const body = sentPayloads()[0]?.body ?? "";
-    expect(body.startsWith("Line one line two xxx")).toBe(true);
-    expect(body).toHaveLength(500);
-    expect(body.endsWith("…")).toBe(true);
+    expect(sentPayloads()[0]).toMatchObject({ silent: false });
+    expect(sender.mock.calls[0]?.[2]).toEqual({ urgency: "high" });
   });
+
+  it.each(["normal", "attention"] as const)(
+    "shows collapsed and shortened content for a %s message when allowed",
+    async (level) => {
+      const session = newSession();
+      const device = subscribe(session);
+      getContainer().cradle.push.update(session, {
+        id: device.id,
+        showContent: true,
+      });
+
+      appendAssistant(
+        `Line one\n\n  line   two ${"x".repeat(600)}`,
+        undefined,
+        level,
+      );
+
+      await expect.poll(() => sender.mock.calls.length).toBe(1);
+      const body = sentPayloads()[0]?.body ?? "";
+      expect(body.startsWith("Line one line two xxx")).toBe(true);
+      expect(body).toHaveLength(500);
+      expect(body.endsWith("…")).toBe(true);
+    },
+  );
 
   it("does not notify for user messages or replayed replies", async () => {
     subscribe(newSession());
     const { message } = getContainer().cradle;
 
-    message.append({ author: "user", text: "Hello" });
+    message.append({ author: "user", level: "normal", text: "Hello" });
     appendAssistant("Reply", "source-1");
     await expect.poll(() => sender.mock.calls.length).toBe(1);
     appendAssistant("Reply", "source-1");
@@ -288,16 +327,19 @@ describe("PushService", () => {
     expect(sender).toHaveBeenCalledTimes(1);
   });
 
-  it("does not notify while a chat is open", async () => {
-    subscribe(newSession());
-    const leave = getContainer().cradle.chatPresence.enter();
+  it.each(["normal", "attention"] as const)(
+    "does not notify for a %s message while a chat is open",
+    async (level) => {
+      subscribe(newSession());
+      const leave = getContainer().cradle.chatPresence.enter();
 
-    appendAssistant("Reply");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    leave();
+      appendAssistant("Reply", undefined, level);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      leave();
 
-    expect(sender).not.toHaveBeenCalled();
-  });
+      expect(sender).not.toHaveBeenCalled();
+    },
+  );
 
   it("records the send time and drops gone devices", async () => {
     const kept = newSession();
@@ -348,7 +390,9 @@ describe("PushService", () => {
       title: "AI Assistant",
       body: "Notifications work",
       url: "/settings/general",
+      silent: false,
     });
+    expect(sender.mock.calls[0]?.[2]).toEqual({ urgency: "high" });
   });
 
   it("reports a test notification without a device or with a failed send", async () => {

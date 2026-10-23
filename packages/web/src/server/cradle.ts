@@ -1,6 +1,7 @@
 import type { EventPublisher } from "@orpc/server";
 import type { Logger } from "pino";
 
+import type { ActivityChangedEvent } from "@/definitions/activity.defn";
 import type { ChatEventDto } from "@/definitions/message.defn";
 import type { AgentHarness } from "@/server/agent/agentHarness";
 import type { Redactor } from "@/server/agent/redaction";
@@ -15,6 +16,7 @@ import type { VapidKeys } from "@/server/push/vapid";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { SecretCipher } from "@/server/secrets/encryption";
 import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
+import type { ActivityService } from "@/server/services/ActivityService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { MemoryService } from "@/server/services/MemoryService";
@@ -45,11 +47,13 @@ export type Cradle = {
   agent: AgentHarness;
   sandbox: Pick<Sandbox, "hold" | "keepAwake" | "close" | "running" | "onStop">;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
+  activityEvents: EventPublisher<{ activity: ActivityChangedEvent }>;
   chatPresence: ChatPresence;
   pushSenders: PushSenders;
   vapidKeys: VapidKeys;
   push: PushService;
   message: MessageService;
+  activity: ActivityService;
   memory: MemoryService;
   skill: SkillService;
   webhook: WebhookService;

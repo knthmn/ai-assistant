@@ -7,15 +7,20 @@ import {
 } from "./attachment.defn";
 
 export const messageAuthors = ["user", "assistant"] as const;
+export const messageLevels = ["normal", "attention"] as const;
 
 export const MessageAuthor = z.enum(messageAuthors);
 export type MessageAuthor = z.infer<typeof MessageAuthor>;
+
+export const MessageLevel = z.enum(messageLevels);
+export type MessageLevel = z.infer<typeof MessageLevel>;
 
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
 
 export const MessageDto = z.object({
   id: z.uuid(),
   author: MessageAuthor,
+  level: MessageLevel,
   text: z.string(),
   clientKey: z.uuid().nullable(),
   files: z.array(AttachmentDto),

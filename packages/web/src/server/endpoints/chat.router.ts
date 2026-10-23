@@ -47,6 +47,7 @@ export const chatRouter = {
       try {
         message = messages.append({
           author: "user",
+          level: "normal",
           text: input.text,
           clientKey: input.clientKey,
           files,

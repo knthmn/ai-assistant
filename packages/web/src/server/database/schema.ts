@@ -1,5 +1,6 @@
 import { defineRelations } from "drizzle-orm";
 
+import { activityTable } from "./activity.schema";
 import { attachmentTable } from "./attachment.schema";
 import { passkeyTable, sessionTable, setupTokenTable } from "./auth.schema";
 import { memoryTable } from "./memory.schema";
@@ -15,6 +16,7 @@ import { timerTable } from "./timer.schema";
 import { webhookRequestTable, webhookTable } from "./webhook.schema";
 
 export const schema = {
+  activity: activityTable,
   attachment: attachmentTable,
   memory: memoryTable,
   message: messageTable,

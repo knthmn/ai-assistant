@@ -1,3 +1,4 @@
+import { activityRouter } from "@/server/endpoints/activity.router";
 import { authRouter } from "@/server/endpoints/auth.router";
 import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
@@ -11,6 +12,7 @@ import { webhookRouter } from "@/server/endpoints/webhook.router";
 import { webSettingsRouter } from "@/server/endpoints/webSettings.router";
 
 export const appRouter = {
+  activity: activityRouter,
   auth: authRouter,
   chat: chatRouter,
   memory: memoryRouter,

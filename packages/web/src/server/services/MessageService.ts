@@ -5,6 +5,7 @@ import type { AttachmentDto } from "@/definitions/attachment.defn";
 import type {
   MessageAuthor,
   MessageDto,
+  MessageLevel,
   MessagePageDto,
   MessageQuery,
 } from "@/definitions/message.defn";
@@ -20,6 +21,7 @@ const CLIENT_SOURCE_PREFIX = "client:";
 const messageColumns = {
   id: messageTable.id,
   author: messageTable.author,
+  level: messageTable.level,
   text: messageTable.text,
   sourceId: messageTable.sourceId,
   createdAt: messageTable.createdAt,
@@ -46,6 +48,7 @@ export class MessageService {
   public append(
     input: {
       author: MessageAuthor;
+      level: MessageLevel;
       text: string;
       files?: readonly StagedFile[];
     } & (
@@ -64,6 +67,7 @@ export class MessageService {
         .values({
           id: v7(),
           author: input.author,
+          level: input.level,
           text: input.text,
           sourceId: sourceId ?? null,
         })

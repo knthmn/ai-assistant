@@ -9,6 +9,7 @@ import {
 import { err, ok, type Result } from "neverthrow";
 
 import type { MessageDto } from "@/definitions/message.defn";
+import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
   type AssistantReply,
   createAssistantExtension,
@@ -69,8 +70,8 @@ export class AssistantService {
       createAssistantExtension({
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
-        logger: this.deps.logger,
       }),
+      createActivityExtension({ activity: this.deps.activity }),
       createSubagentExtension({
         hold: () => this.deps.sandbox.hold(),
         redactor,
@@ -119,6 +120,7 @@ export class AssistantService {
     if (reply.files.length === 0) {
       message.append({
         author: "assistant",
+        level: reply.level,
         text: reply.text,
         sourceId: reply.sourceId,
       });
@@ -140,6 +142,7 @@ export class AssistantService {
     try {
       message.append({
         author: "assistant",
+        level: reply.level,
         text: reply.text,
         sourceId: reply.sourceId,
         files,

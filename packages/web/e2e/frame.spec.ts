@@ -87,6 +87,33 @@ test.describe("App frame", () => {
 });
 
 test.describe("Page tabs", () => {
+  test("opens Monitoring on the Activity tab", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+
+    await openNavigation(page);
+    const navigation = page.getByRole("navigation", { name: "Main" });
+    await expect(navigation.getByRole("link")).toHaveText([
+      "Chat",
+      "Memory",
+      "Browser",
+      "Monitoring",
+      "Settings",
+    ]);
+    await navigation.getByRole("link", { name: "Monitoring" }).click();
+
+    await expect(page).toHaveURL("/monitoring/activity");
+    await expect(page).toHaveTitle("Activity · Monitoring · AI Assistant");
+    await expect(
+      page.getByRole("heading", { name: "Monitoring", level: 1 }),
+    ).toBeFocused();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Monitoring sections" })
+        .getByRole("link", { name: "Activity" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
   test("switches settings tabs and keeps the focus on the tab", async ({
     page,
   }) => {

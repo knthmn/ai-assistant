@@ -105,6 +105,7 @@ export function useTestDependencies(
       ),
       sandbox: asValue(options.sandbox ?? stoppedSandbox),
       chatEvents: asValue(new EventPublisher()),
+      activityEvents: asValue(new EventPublisher()),
       chatPresence: asValue(createChatPresence()),
       vapidKeys: asValue(loadVapidKeys(paths)),
       pushSenders: asValue(

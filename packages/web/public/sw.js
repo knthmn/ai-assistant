@@ -5,7 +5,7 @@ function readPayload(data) {
     const payload = data?.json();
     if (typeof payload?.title === "string") return payload;
   } catch {}
-  return { title: APP_TITLE, body: "", tag: "", url: "/" };
+  return { title: APP_TITLE, body: "", tag: "", url: "/", silent: false };
 }
 
 self.addEventListener("push", (event) => {
@@ -15,6 +15,7 @@ self.addEventListener("push", (event) => {
       body: payload.body,
       tag: payload.tag || undefined,
       icon: "/icon-192.png",
+      silent: payload.silent === true,
       data: { url: payload.url },
     }),
   );

@@ -77,7 +77,7 @@ The server does not start without a valid key, or with a key that cannot decrypt
 
 ### Agent
 
-The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent on `claude-sonnet-5-5`, through a Claude Pro/Max subscription and the Claude Code CLI. It replies to each chat message with the `add_message` tool.
+The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent on `claude-sonnet-5-5`, through a Claude Pro/Max subscription and the Claude Code CLI. It replies to each chat message with the `add_message` tool. Each message has a level: `attention` for information or decisions that need you now, and `normal` for information you can read later. The chat shows both levels the same way; only notifications differ. Text that the agent writes without `add_message` does not reach the chat.
 
 Install [Claude Code](https://code.claude.com/docs/en/setup) on the server, for example with `npm install -g @anthropic-ai/claude-code`, or set `CLAUDE_PATH` to the `claude` program. Then log in once from `packages/web`:
 
@@ -102,6 +102,12 @@ The agent can hand long work to subagents with the `subagent` tool and keep answ
 The agent can set timers for reminders, follow-ups and recurring work. A one-time timer has a local time; a recurring timer has a 5-field cron schedule that runs at most every 5 minutes. When a timer is due, the agent gets its note as a follow-up message, after the work it is doing. The user does not see the wake, only what the agent sends with `add_message`. Timers are stored in the `timer` table of the app database. At startup, each timer that came due while the app was not running wakes the agent once, with how late it is and how many runs were missed, and the agent decides whether to act. Settings > Triggers lists the timers and can delete them. The app keeps at most 100 timers.
 
 The time header of each message and the timers use the time zone of the server process. Set `TZ` (for example `TZ=Australia/Melbourne`) where the server runs in UTC. A change of `TZ` applies at the next start: recurring timers keep their local time in the new zone, and one-time timers keep their instant.
+
+### Activity
+
+The agent records the work it did in **Monitoring > Activity**, separate from the chat. It writes one short Markdown summary per workflow with the `log_activity` tool, with one level, from low to high: verbose (shown as Detail), info, warning (partly done, or something to look at) or failure (shown as Failed). A verbose entry explains why the agent took no action on a background input, for example an email that needed nothing. The page has a **Minimum level** filter and shows Info and above by default; select **Detail and above** to see verbose entries. Search covers all levels unless you select Warning and above or Failed only.
+
+Activity never sends a notification. When a failure needs you, the agent also sends an attention message in the chat. The agent can search the activity with `activity_search`. Subagents cannot write to or search the activity. Entries are written by the agent, so they are not a complete audit of its tool calls. Activity is stored in the `activity` table of the app database and is not deleted automatically.
 
 ### Agent sandbox
 
@@ -183,7 +189,7 @@ Handlers check signatures with the webhook's signing secret. The agent lets the 
 
 ### Notifications
 
-The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. A tap on a notification opens the chat at that message.
+The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. Attention messages send a high-priority notification. Normal messages send a normal-priority notification that asks the browser to stay silent; some browsers and systems still play a sound or vibrate. A tap on a notification opens the chat at that message.
 
 A device belongs to its sign-in: signing out, or 30 days without opening the app, turns its notifications off. On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later): open the app in Safari, use Share, then Add to Home Screen, open it from there and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `VITE_ORIGIN`; `localhost` works for development.
 

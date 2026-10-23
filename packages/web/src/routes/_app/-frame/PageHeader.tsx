@@ -7,12 +7,14 @@ export function PageHeader({
   headingId,
   headingRef,
   raised = false,
+  wide = false,
   children,
 }: {
   title: ReactNode;
   headingId?: string;
   headingRef?: Ref<HTMLHeadingElement>;
   raised?: boolean;
+  wide?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -22,7 +24,12 @@ export function PageHeader({
         raised && "shadow-bar",
       )}
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 md:px-6">
+      <div
+        className={cn(
+          "mx-auto flex flex-col gap-3 px-4 md:px-6",
+          !wide && "max-w-4xl",
+        )}
+      >
         <h1
           id={headingId}
           ref={headingRef}
@@ -73,10 +80,12 @@ export function PageTab({
 export function TabbedPage({
   title,
   tabs,
+  wide = false,
   children,
 }: {
   title: ReactNode;
   tabs: ReactNode;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const headingId = useId();
@@ -94,10 +103,20 @@ export function TabbedPage({
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title={title} headingId={headingId} raised={scrolled}>
+      <PageHeader
+        title={title}
+        headingId={headingId}
+        raised={scrolled}
+        wide={wide}
+      >
         {tabs}
       </PageHeader>
-      <PageBody key={pathname} labelledBy={headingId} onScroll={handleScroll}>
+      <PageBody
+        key={pathname}
+        labelledBy={headingId}
+        wide={wide}
+        onScroll={handleScroll}
+      >
         {children}
       </PageBody>
     </div>
@@ -106,10 +125,12 @@ export function TabbedPage({
 
 function PageBody({
   labelledBy,
+  wide,
   onScroll,
   children,
 }: {
   labelledBy: string;
+  wide: boolean;
   onScroll: (event: UIEvent<HTMLElement>) => void;
   children: ReactNode;
 }) {
@@ -121,7 +142,12 @@ function PageBody({
       tabIndex={0}
       className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 pt-3 pb-6 md:px-6">
+      <div
+        className={cn(
+          "mx-auto flex flex-col gap-6 px-4 pt-3 pb-6 md:px-6",
+          !wide && "max-w-4xl",
+        )}
+      >
         {children}
       </div>
     </section>

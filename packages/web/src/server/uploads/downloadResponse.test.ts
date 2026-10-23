@@ -30,7 +30,12 @@ describe("downloadResponse", () => {
     const files = (
       await upload.stage([{ name, type, chunks: chunks(bytes) }])
     )._unsafeUnwrap();
-    const [file] = message.append({ author: "user", text: "", files }).files;
+    const [file] = message.append({
+      author: "user",
+      level: "normal",
+      text: "",
+      files,
+    }).files;
     if (file === undefined) throw new Error("not stored");
     return file;
   }

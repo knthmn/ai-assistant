@@ -73,7 +73,9 @@ describe("timers extension", () => {
 
   async function send(text: string) {
     const { message, assistant } = getContainer().cradle;
-    await assistant.replyTo(message.append({ author: "user", text }));
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   function nextYear(time: string) {
@@ -104,7 +106,7 @@ describe("timers extension", () => {
         const id = getContainer().cradle.timer.list()[0]?.id ?? "";
         return call("cancel_timer", { id });
       }),
-      collect(() => call("add_message", { text: "Done" })),
+      collect(() => call("add_message", { text: "Done", level: "normal" })),
     ]);
 
     await send("Remind me to call the dentist");
@@ -131,7 +133,7 @@ describe("timers extension", () => {
       },
       (context) => {
         seen.push(lastText(context.messages));
-        return call("add_message", { text: "Sorry" });
+        return call("add_message", { text: "Sorry", level: "normal" });
       },
     ]);
 
@@ -161,7 +163,10 @@ describe("timers extension", () => {
     faux.setResponses([
       (context) => {
         wake = lastText(context.messages);
-        return call("add_message", { text: "Time to stretch" });
+        return call("add_message", {
+          text: "Time to stretch",
+          level: "normal",
+        });
       },
     ]);
 

@@ -23,7 +23,7 @@ function prompt(zone: string): string {
     `Times are in the user's time zone, ${zone}. For a one-time timer, give at as a local time YYYY-MM-DDTHH:mm. For a recurring timer, give cron with 5 fields (minute, hour, day of month, month, day of week), such as 0 8 * * 1-5 for 08:00 on weekdays. Work out relative times such as "in 2 hours" from the time of the latest message.`,
     "Write the note as a complete instruction to your future self: what to do, for whom and why. When the timer fires, you may not remember this conversation.",
     "If a recurring task continues from its last run, for example to report only new emails, keep that state yourself, such as in a file under /persist, and say in the note where it is.",
-    "A timer wakes you with a message that starts with [timer ID]. The user does not see it. Do the work, and send add_message only if the user should hear something. If there is nothing to tell, end your turn without text.",
+    "A timer wakes you with a message that starts with [timer ID]. The user does not see it. Do the work, and send add_message only if the user should hear something. Text without add_message is not shown to the user. If there is nothing to tell, log activity as the activity rules say, then end your turn.",
     "A wake that says Late came after its due time, for example because the app was not running. Decide whether it still makes sense: skip an outdated reminder, or tell the user that it is late.",
     "For long recurring work, give the work to a subagent, so that you stay free to answer the user.",
   ].join("\n");

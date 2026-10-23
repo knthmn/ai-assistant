@@ -1,31 +1,30 @@
 import type { Context } from "@earendil-works/chord";
 import { Type, type AssistantMessage } from "@earendil-works/pi-ai";
 import {
-  type ConversationId,
   defineExtension,
   defineTool,
-  GenerationTask,
-  hook,
-  ProviderDoc,
   section,
-  type DocumentReader,
-  type TaskId,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Result } from "neverthrow";
-import type { Logger } from "pino";
 
 import { FILES_PER_MESSAGE_MAX } from "@/definitions/attachment.defn";
-import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
-import type { MessageDto } from "@/definitions/message.defn";
+import {
+  MESSAGE_TEXT_MAX_LENGTH,
+  type MessageDto,
+  type MessageLevel,
+  messageLevels,
+} from "@/definitions/message.defn";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
+import { toolSourceId } from "@/server/agent/toolSourceId";
 import { formatSize } from "@/server/uploads/formatSize";
 
 const PROMPT = [
   "You are a personal assistant. You talk with one person in one continuous chat that never resets.",
   "Each user message starts with a line that gives its local time in brackets.",
   "The user only sees what you send with the add_message tool. Reply to every user message with add_message.",
+  "Set level to attention only for time-sensitive information or a decision or blocker that needs the user now. Set it to normal for information the user can read later.",
   "Keep replies short and plain, like a chat message.",
   "To send files to the user, put their paths on your machine in the files field of add_message.",
 ].join("\n");
@@ -33,6 +32,7 @@ const PROMPT = [
 export const ASSISTANT_EXTENSION_NAME = "assistant";
 
 export type AssistantReply = {
+  level: MessageLevel;
   text: string;
   sourceId: string;
   files: readonly string[];
@@ -44,13 +44,13 @@ export function createAssistantExtension(deps: {
     env: ExecutionEnv | undefined,
     context: Context,
   ) => Promise<Result<void, EnvFileError>>;
-  logger: Logger;
 }) {
   const addMessage = defineTool({
     name: "add_message",
     description:
-      "Send a chat message to the user. This is the only way the user sees your reply.",
+      "Send a chat message to the user. Use attention only for time-sensitive information or a decision or blocker that needs the user now. Use normal for information the user can read later. This is the only way the user sees your reply. It ends your run, so call log_activity before it when you need both.",
     parameters: Type.Object({
+      level: Type.Union(messageLevels.map((level) => Type.Literal(level))),
       text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
       files: Type.Optional(
         Type.Array(Type.String({ minLength: 1 }), {
@@ -65,8 +65,9 @@ export function createAssistantExtension(deps: {
       const files = args.files ?? [];
       const result = await deps.sendMessage(
         {
+          level: args.level,
           text: args.text,
-          sourceId: await replySourceId(api, "tool", context),
+          sourceId: await toolSourceId(api, "tool", context),
           files,
         },
         api.env,
@@ -102,52 +103,7 @@ export function createAssistantExtension(deps: {
     name: ASSISTANT_EXTENSION_NAME,
     sections: [section("identity", () => PROMPT, { tag: false })],
     tools: [addMessage],
-    hooks: [
-      hook(GenerationTask, {
-        onYield: async (answer, api, context) => {
-          const text = answerText(answer);
-          if (text === "") {
-            return undefined;
-          }
-          if (answer.stopReason !== "stop") {
-            deps.logger.warn(
-              { stopReason: answer.stopReason },
-              "The agent answer was cut off and is not sent",
-            );
-            return undefined;
-          }
-          const result = await deps.sendMessage(
-            {
-              text,
-              sourceId: await replySourceId(api, "answer", context),
-              files: [],
-            },
-            undefined,
-            context,
-          );
-          if (result.isErr()) {
-            deps.logger.error(
-              { error: result.error.data.message },
-              "Could not send the agent answer",
-            );
-          }
-          return undefined;
-        },
-      }),
-    ],
   });
-}
-
-async function replySourceId(
-  api: DocumentReader & {
-    conversationId: ConversationId;
-    taskId: TaskId;
-  },
-  kind: "tool" | "answer",
-  context: Context,
-): Promise<string> {
-  const provider = await api.snapshot(ProviderDoc, api.conversationId, context);
-  return `${provider?.sessionId ?? "none"}:${kind}:${String(api.taskId)}`;
 }
 
 export const UPLOADS_VM_DIR = "/uploads";

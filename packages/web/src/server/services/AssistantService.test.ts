@@ -98,7 +98,9 @@ describe("AssistantService", () => {
 
   function sendUserMessage(text: string) {
     const { message, assistant } = getContainer().cradle;
-    return assistant.replyTo(message.append({ author: "user", text }));
+    return assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   function chat() {
@@ -108,14 +110,38 @@ describe("AssistantService", () => {
       .reverse();
   }
 
-  function addMessage(text: string, files?: string[]) {
+  function addMessage(
+    text: string,
+    files?: string[],
+    level: "normal" | "attention" = "normal",
+  ) {
     return fauxAssistantMessage(
       fauxToolCall(
         "add_message",
-        files === undefined ? { text } : { text, files },
+        files === undefined ? { text, level } : { text, level, files },
       ),
       { stopReason: "toolUse" },
     );
+  }
+
+  function logActivity(text: string) {
+    return fauxAssistantMessage(
+      fauxToolCall("log_activity", {
+        level: "info",
+        text,
+      }),
+      { stopReason: "toolUse" },
+    );
+  }
+
+  function activityTexts() {
+    return getContainer()
+      .cradle.activity.list({
+        cursor: undefined,
+        limit: 100,
+        minLevel: "verbose",
+      })
+      .entries.map((entry) => entry.text);
   }
 
   async function withMachineDir(test: (dir: string) => Promise<void>) {
@@ -145,6 +171,25 @@ describe("AssistantService", () => {
       await expect(
         readFile(getContainer().cradle.upload.filePath(file), "utf8"),
       ).resolves.toBe("the report");
+    });
+  });
+
+  it("attaches files to an attention reply", async () => {
+    await withMachineDir(async (dir) => {
+      await writeFile(join(dir, "report.txt"), "the report");
+      faux.setResponses([
+        addMessage("Look now", [join(dir, "report.txt")], "attention"),
+      ]);
+
+      await sendUserMessage("Send the report");
+
+      const [reply] = getContainer().cradle.message.list({ limit: 1 }).messages;
+      expect(reply).toMatchObject({
+        author: "assistant",
+        level: "attention",
+        text: "Look now",
+        files: [{ name: "report.txt", size: 10, mediaType: "text/plain" }],
+      });
     });
   });
 
@@ -237,7 +282,12 @@ describe("AssistantService", () => {
       await writeFile(path, "a");
       const { assistant, paths } = getContainer().cradle;
       const env = new NodeExecutionEnv({ cwd: dir });
-      const reply = { text: "Here", sourceId: "s:tool:1", files: [path] };
+      const reply = {
+        text: "Here",
+        level: "normal" as const,
+        sourceId: "s:tool:1",
+        files: [path],
+      };
 
       await assistant.sendReply(reply, env, BACKGROUND_CONTEXT);
       await assistant.sendReply(reply, env, BACKGROUND_CONTEXT);
@@ -266,7 +316,12 @@ describe("AssistantService", () => {
       },
     ]);
     const files = staged._unsafeUnwrap();
-    const sent = message.append({ author: "user", text: "Read this", files });
+    const sent = message.append({
+      author: "user",
+      level: "normal",
+      text: "Read this",
+      files,
+    });
 
     await assistant.replyTo(sent);
 
@@ -351,18 +406,60 @@ describe("AssistantService", () => {
     );
   });
 
-  it("sends a plain text answer as the reply", async () => {
+  it("logs activity without sending a chat message", async () => {
+    faux.setResponses([
+      logActivity("Archived the receipt"),
+      fauxAssistantMessage(fauxText("Done")),
+    ]);
+
+    await sendUserMessage("Archive the receipt");
+
+    expect(activityTexts()).toEqual(["Archived the receipt"]);
+    expect(chat()).toEqual(["user: Archive the receipt"]);
+  });
+
+  it("logs activity and then sends an attention message", async () => {
+    faux.setResponses([
+      logActivity("Paid the bill"),
+      addMessage(
+        "The bill is paid, but the card expires soon",
+        undefined,
+        "attention",
+      ),
+    ]);
+
+    await sendUserMessage("Pay the bill");
+
+    expect(activityTexts()).toEqual(["Paid the bill"]);
+    const [reply] = getContainer().cradle.message.list({ limit: 1 }).messages;
+    expect(reply).toMatchObject({
+      author: "assistant",
+      level: "attention",
+      text: "The bill is paid, but the card expires soon",
+    });
+    expect(chat()).toEqual([
+      "user: Pay the bill",
+      "assistant: The bill is paid, but the card expires soon",
+    ]);
+    expect(faux.getPendingResponseCount()).toBe(0);
+  });
+
+  it("does not send a plain text answer to the chat", async () => {
     faux.setResponses([fauxAssistantMessage(fauxText("Plain answer"))]);
 
     await sendUserMessage("Hello");
 
-    expect(chat()).toEqual(["user: Hello", "assistant: Plain answer"]);
+    expect(chat()).toEqual(["user: Hello"]);
   });
 
   it("answers a message only once when it is submitted twice", async () => {
     faux.setResponses([addMessage("Once"), addMessage("Twice")]);
     const { message, assistant } = getContainer().cradle;
-    const sent = message.append({ author: "user", text: "Hello" });
+    const sent = message.append({
+      author: "user",
+      level: "normal",
+      text: "Hello",
+    });
 
     await Promise.all([assistant.replyTo(sent), assistant.replyTo(sent)]);
 
@@ -543,7 +640,9 @@ describe("AssistantService status", () => {
 
   function reply(text: string) {
     const { message, assistant } = getContainer().cradle;
-    return assistant.replyTo(message.append({ author: "user", text }));
+    return assistant.replyTo(
+      message.append({ author: "user", level: "normal", text }),
+    );
   }
 
   it("reports working while replies run", async () => {

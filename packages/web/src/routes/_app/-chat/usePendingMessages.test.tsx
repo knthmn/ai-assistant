@@ -48,6 +48,7 @@ describe("usePendingMessages", () => {
       Promise.resolve({
         id: "01900002-0000-7000-8000-0000000000b3",
         author: "user",
+        level: "normal",
         text,
         clientKey,
         files: [],

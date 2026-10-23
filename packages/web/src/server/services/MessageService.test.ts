@@ -22,19 +22,41 @@ describe("MessageService", () => {
   }
 
   it("appends a message", () => {
-    const message = service().append({ author: "user", text: "Hello" });
+    const message = service().append({
+      author: "user",
+      level: "normal",
+      text: "Hello",
+    });
 
-    expect(message).toMatchObject({ author: "user", text: "Hello" });
+    expect(message).toMatchObject({
+      author: "user",
+      level: "normal",
+      text: "Hello",
+    });
     expect(message.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(message.createdAt).toBeInstanceOf(Date);
     expect(service().list({ limit: 50 }).messages).toEqual([message]);
   });
 
-  it("rejects an unknown author in the database", () => {
+  it("uses normal for rows created before attention levels existed", () => {
+    getContainer().cradle.database.run(
+      sql`INSERT INTO message (id, author, text, created_at) VALUES ('historical', 'user', 'Hello', 0)`,
+    );
+
+    expect(service().list({ limit: 10 }).messages[0]).toMatchObject({
+      id: "historical",
+      level: "normal",
+    });
+  });
+
+  it.each([
+    ["author", "system", "normal"],
+    ["level", "user", "urgent"],
+  ])("rejects an unknown %s in the database", (_, author, level) => {
     let failure: unknown;
     try {
       getContainer().cradle.database.run(
-        sql`INSERT INTO message (id, author, text, created_at) VALUES ('x', 'system', 'Hello', 0)`,
+        sql`INSERT INTO message (id, author, level, text, created_at) VALUES ('x', ${author}, ${level}, 'Hello', 0)`,
       );
     } catch (error) {
       failure = error;
@@ -44,14 +66,31 @@ describe("MessageService", () => {
     expect(String((failure as Error).cause)).toMatch(/CHECK constraint failed/);
   });
 
+  it("stores both message levels", () => {
+    const normal = service().append({
+      author: "assistant",
+      level: "normal",
+      text: "Later",
+    });
+    const attention = service().append({
+      author: "assistant",
+      level: "attention",
+      text: "Now",
+    });
+
+    expect([normal.level, attention.level]).toEqual(["normal", "attention"]);
+  });
+
   it("stores a message with a source only once", () => {
     const first = service().append({
       author: "assistant",
+      level: "normal",
       text: "Hi",
       sourceId: "tool:1",
     });
     const again = service().append({
       author: "assistant",
+      level: "normal",
       text: "Hi again",
       sourceId: "tool:1",
     });
@@ -68,15 +107,27 @@ describe("MessageService", () => {
   });
 
   it("lists messages newest first", () => {
-    const first = service().append({ author: "user", text: "first" });
-    const second = service().append({ author: "assistant", text: "second" });
+    const first = service().append({
+      author: "user",
+      level: "normal",
+      text: "first",
+    });
+    const second = service().append({
+      author: "assistant",
+      level: "normal",
+      text: "second",
+    });
 
     expect(service().list({ limit: 50 }).messages).toEqual([second, first]);
   });
 
   it("pages through all messages without gaps or duplicates", () => {
     const appended = Array.from({ length: 5 }, (_, index) =>
-      service().append({ author: "user", text: String(index) }),
+      service().append({
+        author: "user",
+        level: "normal",
+        text: String(index),
+      }),
     );
 
     const first = service().list({ limit: 2 });
@@ -103,7 +154,11 @@ describe("MessageService", () => {
 
   it("reports no more messages when the last page is full", () => {
     Array.from({ length: 4 }, (_, index) =>
-      service().append({ author: "user", text: String(index) }),
+      service().append({
+        author: "user",
+        level: "normal",
+        text: String(index),
+      }),
     );
 
     const first = service().list({ limit: 2 });
@@ -118,7 +173,11 @@ describe("MessageService", () => {
 
   it("keeps the order of messages appended in the same millisecond", () => {
     const appended = Array.from({ length: 50 }, (_, index) =>
-      service().append({ author: "user", text: String(index) }),
+      service().append({
+        author: "user",
+        level: "normal",
+        text: String(index),
+      }),
     );
 
     expect(
@@ -138,10 +197,16 @@ describe("MessageService", () => {
     try {
       const message = service().append({
         author: "assistant",
+        level: "normal",
         text: "Hi",
         sourceId: "source",
       });
-      service().append({ author: "assistant", text: "Hi", sourceId: "source" });
+      service().append({
+        author: "assistant",
+        level: "normal",
+        text: "Hi",
+        sourceId: "source",
+      });
 
       expect(message.clientKey).toBeNull();
       expect(events).toEqual([{ type: "messageAdded" }]);
@@ -151,9 +216,21 @@ describe("MessageService", () => {
   });
 
   it("lists the messages after an id, oldest first", () => {
-    const first = service().append({ author: "user", text: "first" });
-    const second = service().append({ author: "user", text: "second" });
-    const third = service().append({ author: "user", text: "third" });
+    const first = service().append({
+      author: "user",
+      level: "normal",
+      text: "first",
+    });
+    const second = service().append({
+      author: "user",
+      level: "normal",
+      text: "second",
+    });
+    const third = service().append({
+      author: "user",
+      level: "normal",
+      text: "third",
+    });
 
     expect(service().listAfter(first.id, 10)).toEqual([second, third]);
     expect(service().listAfter(undefined, 10)).toEqual([first, second, third]);
@@ -164,8 +241,18 @@ describe("MessageService", () => {
   it("returns the client key of a user message", () => {
     const clientKey = "0d3b4c8e-6f1a-4b2c-9d7e-123456789abc";
 
-    const message = service().append({ author: "user", text: "Hi", clientKey });
-    const again = service().append({ author: "user", text: "Hi", clientKey });
+    const message = service().append({
+      author: "user",
+      level: "normal",
+      text: "Hi",
+      clientKey,
+    });
+    const again = service().append({
+      author: "user",
+      level: "normal",
+      text: "Hi",
+      clientKey,
+    });
 
     expect(message.clientKey).toBe(clientKey);
     expect(again).toEqual(message);
@@ -182,8 +269,17 @@ describe("MessageService", () => {
   it("stores files with a message and lists them in order", async () => {
     const files = await stage("b.txt", "a.txt");
 
-    const message = service().append({ author: "user", text: "", files });
-    const other = service().append({ author: "user", text: "No files" });
+    const message = service().append({
+      author: "user",
+      level: "normal",
+      text: "",
+      files,
+    });
+    const other = service().append({
+      author: "user",
+      level: "normal",
+      text: "No files",
+    });
 
     expect(message.files).toEqual(
       files.map(({ id, name, size, mediaType }) => ({
@@ -207,6 +303,7 @@ describe("MessageService", () => {
     const { upload } = getContainer().cradle;
     const first = service().append({
       author: "user",
+      level: "normal",
       text: "Hi",
       clientKey,
       files: await stage("first.txt"),
@@ -217,6 +314,7 @@ describe("MessageService", () => {
 
     const again = service().append({
       author: "user",
+      level: "normal",
       text: "Hi",
       clientKey,
       files: duplicate,
@@ -231,6 +329,7 @@ describe("MessageService", () => {
   it("finds a message by its source", () => {
     const message = service().append({
       author: "assistant",
+      level: "normal",
       text: "Hi",
       sourceId: "tool:9",
     });
@@ -249,13 +348,15 @@ describe("MessageService", () => {
     it("finds user and assistant messages by any word", () => {
       const question = service().append({
         author: "user",
+        level: "normal",
         text: "When is the dentist?",
       });
       const answer = service().append({
         author: "assistant",
+        level: "normal",
         text: "Your appointment is on Tuesday",
       });
-      service().append({ author: "user", text: "Thanks" });
+      service().append({ author: "user", level: "normal", text: "Thanks" });
 
       expect(
         service()
@@ -272,9 +373,14 @@ describe("MessageService", () => {
     });
 
     it("filters by date", () => {
-      const old = service().append({ author: "user", text: "old dentist" });
+      const old = service().append({
+        author: "user",
+        level: "normal",
+        text: "old dentist",
+      });
       const recent = service().append({
         author: "user",
+        level: "normal",
         text: "recent dentist",
       });
       setCreatedAt(old.id, new Date(2026, 0, 1, 12));
@@ -293,8 +399,16 @@ describe("MessageService", () => {
     });
 
     it("applies the dates to short words", () => {
-      const old = service().append({ author: "user", text: "ok then" });
-      const recent = service().append({ author: "user", text: "ok sure" });
+      const old = service().append({
+        author: "user",
+        level: "normal",
+        text: "ok then",
+      });
+      const recent = service().append({
+        author: "user",
+        level: "normal",
+        text: "ok sure",
+      });
       setCreatedAt(old.id, new Date(2026, 0, 1, 12));
       setCreatedAt(recent.id, new Date(2026, 5, 1, 12));
 
@@ -306,8 +420,16 @@ describe("MessageService", () => {
     });
 
     it("puts the newer of two equal matches first", () => {
-      const older = service().append({ author: "user", text: "dentist" });
-      const newer = service().append({ author: "user", text: "dentist" });
+      const older = service().append({
+        author: "user",
+        level: "normal",
+        text: "dentist",
+      });
+      const newer = service().append({
+        author: "user",
+        level: "normal",
+        text: "dentist",
+      });
 
       expect(
         service()
@@ -318,7 +440,11 @@ describe("MessageService", () => {
 
     it("limits the results", () => {
       for (let index = 0; index < 4; index++) {
-        service().append({ author: "user", text: `note ${String(index)}` });
+        service().append({
+          author: "user",
+          level: "normal",
+          text: `note ${String(index)}`,
+        });
       }
 
       expect(service().search({ text: "note", limit: 2 })).toHaveLength(2);

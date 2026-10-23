@@ -14,9 +14,14 @@ export type PushTarget = {
 
 export type PushSendResult = "sent" | "gone" | "failed";
 
+export type PushSendOptions = {
+  urgency: "normal" | "high";
+};
+
 export type PushSender = (
   target: PushTarget,
   payload: string,
+  options: PushSendOptions,
 ) => Promise<PushSendResult>;
 
 export type PushSenders = Record<PushTransport, PushSender>;
@@ -26,7 +31,7 @@ export function createWebPushSender(options: {
   subject: string;
   logger: Logger;
 }): PushSender {
-  return async (target, payload) => {
+  return async (target, payload, sendOptions) => {
     try {
       await webpush.sendNotification(target, payload, {
         vapidDetails: {
@@ -35,7 +40,7 @@ export function createWebPushSender(options: {
           privateKey: options.keys.privateKey,
         },
         TTL: PUSH_TTL_SECONDS,
-        urgency: "high",
+        urgency: sendOptions.urgency,
         timeout: PUSH_TIMEOUT_MS,
       });
       return "sent";

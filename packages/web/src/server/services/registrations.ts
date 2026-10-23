@@ -1,6 +1,7 @@
 import { asClass, type NameAndRegistrationPair } from "awilix";
 
 import type { Cradle } from "@/server/cradle";
+import { ActivityService } from "@/server/services/ActivityService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { MemoryService } from "@/server/services/MemoryService";
@@ -18,6 +19,7 @@ import { WebService } from "@/server/services/WebService";
 import { WebSettingsService } from "@/server/services/WebSettingsService";
 
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
+  activity: asClass(ActivityService).singleton(),
   message: asClass(MessageService).singleton(),
   push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),

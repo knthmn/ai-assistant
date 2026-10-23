@@ -32,6 +32,7 @@ import { createBashTool } from "@earendil-works/pi-durable/tools";
 import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
 import {
   createSubagentExtension,
@@ -140,6 +141,25 @@ describe("subagent extension", () => {
             name: "add_message",
             description: "Send a chat message.",
             parameters: Type.Object({ text: Type.String() }),
+            execute: () => Promise.resolve({ output: [] }),
+          }),
+        ],
+      }),
+    );
+    registry.install(
+      defineExtension({
+        name: ACTIVITY_EXTENSION_NAME,
+        tools: [
+          defineTool({
+            name: "log_activity",
+            description: "Log activity.",
+            parameters: Type.Object({}),
+            execute: () => Promise.resolve({ output: [] }),
+          }),
+          defineTool({
+            name: "activity_search",
+            description: "Search activity.",
+            parameters: Type.Object({}),
             execute: () => Promise.resolve({ output: [] }),
           }),
         ],
@@ -283,7 +303,7 @@ describe("subagent extension", () => {
     expect(holds).toEqual({ active: 0, total: 2 });
   });
 
-  it("gives the subagent only its task, the same model and no chat, subagent or timer tools", async () => {
+  it("gives the subagent only its task, the same model and no chat, activity, subagent or timer tools", async () => {
     scriptMain({
       go: { action: "start", name: "worker", message: "Count the files" },
     });

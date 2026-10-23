@@ -17,6 +17,7 @@ function message(id: string): MessageDto {
   return {
     id,
     author: "user",
+    level: "normal",
     text: id,
     clientKey: null,
     files: [],

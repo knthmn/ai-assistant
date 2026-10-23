@@ -36,27 +36,32 @@ describe("createWebPushSender", () => {
     mocks.sendNotification.mockReset();
   });
 
-  it("sends with VAPID details, a TTL and high urgency", async () => {
-    mocks.sendNotification.mockResolvedValue({ statusCode: 201 });
+  it.each(["normal", "high"] as const)(
+    "sends with VAPID details, a TTL and %s urgency",
+    async (urgency) => {
+      mocks.sendNotification.mockResolvedValue({ statusCode: 201 });
 
-    await expect(send(target, "payload")).resolves.toBe("sent");
+      await expect(send(target, "payload", { urgency })).resolves.toBe("sent");
 
-    expect(mocks.sendNotification).toHaveBeenCalledWith(target, "payload", {
-      vapidDetails: {
-        subject: "https://assistant.example",
-        publicKey: "public",
-        privateKey: "private",
-      },
-      TTL: 24 * 60 * 60,
-      urgency: "high",
-      timeout: 10_000,
-    });
-  });
+      expect(mocks.sendNotification).toHaveBeenCalledWith(target, "payload", {
+        vapidDetails: {
+          subject: "https://assistant.example",
+          publicKey: "public",
+          privateKey: "private",
+        },
+        TTL: 24 * 60 * 60,
+        urgency,
+        timeout: 10_000,
+      });
+    },
+  );
 
   it.each([404, 410])("reports status %i as gone", async (status) => {
     mocks.sendNotification.mockRejectedValue(new mocks.WebPushError(status));
 
-    await expect(send(target, "payload")).resolves.toBe("gone");
+    await expect(send(target, "payload", { urgency: "high" })).resolves.toBe(
+      "gone",
+    );
   });
 
   it.each([
@@ -67,7 +72,9 @@ describe("createWebPushSender", () => {
     mocks.sendNotification.mockRejectedValue(error);
     const warn = vi.spyOn(logger, "warn");
 
-    await expect(send(target, "payload")).resolves.toBe("failed");
+    await expect(send(target, "payload", { urgency: "high" })).resolves.toBe(
+      "failed",
+    );
 
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token");
     expect(warn.mock.calls[0]?.[0]).toMatchObject({ host: "push.example" });

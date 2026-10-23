@@ -2,7 +2,12 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  type LucideIcon,
+} from "lucide-react";
 import {
   type ReactNode,
   type Ref,
@@ -161,17 +166,20 @@ const itemCardClass = "flex flex-col rounded-xl bg-card shadow-sm";
 export function ItemCard({
   labelledBy,
   id,
+  tabIndex,
   className,
   children,
 }: {
   labelledBy: string;
   id?: string;
+  tabIndex?: -1;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <article
       id={id}
+      tabIndex={tabIndex}
       aria-labelledby={labelledBy}
       className={cn(itemCardClass, "gap-4 p-4", className)}
     >
@@ -331,24 +339,33 @@ export function CodeBadge({ children }: { children: ReactNode }) {
 
 const statusToneClass = {
   neutral: "bg-muted text-muted-foreground",
+  success: "bg-emerald-500/15 text-emerald-900 dark:text-emerald-100",
   attention: "bg-amber-500/15 text-amber-900 dark:text-amber-100",
   error: "bg-destructive/10 text-red-800 dark:text-red-100",
 } as const;
 
 export function StatusBadge({
+  id,
   tone = "neutral",
+  icon: Icon,
   children,
 }: {
+  id?: string;
   tone?: keyof typeof statusToneClass;
+  icon?: LucideIcon;
   children: ReactNode;
 }) {
   return (
     <span
+      id={id}
       className={cn(
-        "inline-flex min-h-6 shrink-0 items-center rounded-full px-2 py-1 text-xs leading-4 font-medium whitespace-nowrap",
+        "inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs leading-4 font-medium whitespace-nowrap",
         statusToneClass[tone],
       )}
     >
+      {Icon === undefined ? null : (
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+      )}
       {children}
     </span>
   );
