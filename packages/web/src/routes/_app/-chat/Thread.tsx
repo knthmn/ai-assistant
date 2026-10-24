@@ -210,7 +210,7 @@ export function Thread({
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         aria-label={t`Messages`}
-        className="h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="relative h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8">
           <div ref={topRef} aria-hidden />
