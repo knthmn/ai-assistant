@@ -20,7 +20,6 @@ export const getDatabase = (deps: Pick<Cradle, "logger">, file: string) =>
   wrapClient(deps, openSqliteClient(file));
 
 export type Drizzle = ReturnType<typeof getDatabase>;
-export type Transaction = Parameters<Parameters<Drizzle["transaction"]>[0]>[0];
 
 declare global {
   var sharedDatabaseClients: Map<string, DatabaseSync> | undefined;

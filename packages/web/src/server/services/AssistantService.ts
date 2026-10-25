@@ -17,6 +17,7 @@ import {
 } from "@/server/agent/assistantExtension";
 import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
+import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
 import { createMachineExtension } from "@/server/agent/machineExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
@@ -113,6 +114,7 @@ export class AssistantService {
         message: this.deps.message,
       }),
       createSkillsExtension({ skill: this.deps.skill }),
+      createInstructionsExtension({ instructions: this.deps.instructions }),
       createTimersExtension({ timer: this.deps.timer }),
       createKeepAwakeExtension({
         keepAwake: this.deps.keepAwake,

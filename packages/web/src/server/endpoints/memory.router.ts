@@ -15,22 +15,20 @@ const INVALID_MEMORY = {
   message: "The note is not valid",
   data: z.object({ message: z.string() }),
 };
-const PINNED_BUDGET_EXCEEDED = {
-  status: 409,
-  message: "Pinned notes would exceed their length limit",
-  data: z.object({ used: z.int(), limit: z.int(), needed: z.int() }),
-};
 
 export const memoryRouter = {
   list: authedProcedure
     .output(MemoryListDto)
     .handler(({ context }) => context.cradle.memory.list()),
   updateNote: authedProcedure
-    .errors({ MEMORY_NOT_FOUND, INVALID_MEMORY, PINNED_BUDGET_EXCEEDED })
+    .errors({ MEMORY_NOT_FOUND, INVALID_MEMORY })
     .input(MemoryUpdateInput)
     .output(MemoryEntryDto)
-    .handler(({ context, input: { id, ...changes }, errors }) =>
-      unwrapOrThrowORPC(context.cradle.memory.updateNote(id, changes), errors),
+    .handler(({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        context.cradle.memory.updateNote(input.id, input.content),
+        errors,
+      ),
     ),
   delete: authedProcedure
     .errors({ MEMORY_NOT_FOUND })

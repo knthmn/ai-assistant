@@ -21,6 +21,7 @@ import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { ActivityService } from "@/server/services/ActivityService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
+import type { InstructionsService } from "@/server/services/InstructionsService";
 import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { ModelSettingsService } from "@/server/services/ModelSettingsService";
@@ -67,6 +68,7 @@ export type Cradle = {
   message: MessageService;
   activity: ActivityService;
   memory: MemoryService;
+  instructions: InstructionsService;
   skill: SkillService;
   webhook: WebhookService;
   webhookDelivery: WebhookDeliveryService;

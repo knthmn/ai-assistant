@@ -19,8 +19,8 @@ function seedNote(content: string) {
     const now = Date.now();
     database
       .prepare(
-        `insert into memory (id, content, pinned, created_at, updated_at)
-         values (?, ?, 0, ?, ?)`,
+        `insert into memory (id, content, created_at, updated_at)
+         values (?, ?, ?, ?)`,
       )
       .run(v7(), content, now, now);
   } finally {
@@ -28,8 +28,8 @@ function seedNote(content: string) {
   }
 }
 
-test.describe("Agent memory", () => {
-  test("edits, pins and deletes a note without WCAG AA violations", async ({
+test.describe("Behavior", () => {
+  test("edits and deletes a note without WCAG AA violations", async ({
     page,
   }) => {
     const marker = randomBytes(4).toString("hex");
@@ -37,7 +37,7 @@ test.describe("Agent memory", () => {
     const changed = `Likes black tea ${marker}`;
     seedNote(content);
 
-    await page.goto("/memory/notes");
+    await page.goto("/behavior/notes");
     await waitForHydration(page);
     const item = page.getByRole("article").filter({ hasText: marker });
     await expect(item.getByText(content)).toBeVisible();
@@ -48,18 +48,12 @@ test.describe("Agent memory", () => {
     await expect(item.getByLabel("Note", { exact: true })).toBeFocused();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
     await item.getByLabel("Note", { exact: true }).fill(changed);
-    await item
-      .getByRole("checkbox", {
-        name: "Pin this note so the assistant always has it",
-      })
-      .check();
     await item.getByRole("button", { name: "Save note" }).click();
     await expect(item.getByText("Note saved.")).toBeVisible();
 
     await page.reload();
     await waitForHydration(page);
     await expect(item.getByText(changed)).toBeVisible();
-    await expect(item.getByText("Pinned", { exact: true })).toBeVisible();
     await expect(item.getByText(/^Updated /)).toBeVisible();
 
     await page.getByRole("button", { name: `Actions for ${changed}` }).click();

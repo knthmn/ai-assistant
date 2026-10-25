@@ -23,8 +23,9 @@ test.describe("Accessibility", () => {
     { name: "general settings", path: "/settings/general" },
     { name: "secrets and accounts settings", path: "/settings/accounts" },
     { name: "trigger settings", path: "/settings/triggers" },
-    { name: "notes", path: "/memory/notes" },
-    { name: "skills", path: "/memory/skills" },
+    { name: "instructions", path: "/behavior/instructions" },
+    { name: "notes", path: "/behavior/notes" },
+    { name: "skills", path: "/behavior/skills" },
     { name: "browser", path: "/browser" },
     { name: "activity", path: "/monitoring/activity" },
   ]);

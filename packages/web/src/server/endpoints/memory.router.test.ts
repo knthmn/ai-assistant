@@ -1,7 +1,6 @@
 import { call } from "@orpc/server";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { PINNED_NOTES_MAX_LENGTH } from "@/definitions/memory.defn";
 import type { Cradle } from "@/server/cradle";
 import { memoryRouter } from "@/server/endpoints/memory.router";
 import { useTestDependencies } from "@/server/testUtils";
@@ -17,10 +16,8 @@ describe("memoryRouter", () => {
     return { context: { headers: signedInHeaders(), cradle } };
   }
 
-  function add(content: string, pinned = false) {
-    return getContainer()
-      .cradle.memory.addNote({ content, pinned })
-      ._unsafeUnwrap();
+  function add(content: string) {
+    return getContainer().cradle.memory.addNote(content)._unsafeUnwrap();
   }
 
   it("lists, updates and deletes notes", async () => {
@@ -28,24 +25,21 @@ describe("memoryRouter", () => {
 
     const updated = await call(
       memoryRouter.updateNote,
-      { id: note.id, content: "Likes coffee", pinned: true },
+      { id: note.id, content: "Likes coffee" },
       context(),
     );
     const list = await call(memoryRouter.list, undefined, context());
     await call(memoryRouter.delete, { id: note.id }, context());
 
-    expect(updated).toMatchObject({ content: "Likes coffee", pinned: true });
-    expect(list).toEqual({ entries: [updated], pinnedLength: 12 });
+    expect(updated).toMatchObject({ content: "Likes coffee" });
+    expect(list).toEqual({ entries: [updated] });
     expect(await call(memoryRouter.list, undefined, context())).toEqual({
       entries: [],
-      pinnedLength: 0,
     });
   });
 
   it("maps service errors", async () => {
-    const note = add("x".repeat(PINNED_NOTES_MAX_LENGTH / 2), true);
-    add("y".repeat(PINNED_NOTES_MAX_LENGTH / 2), true);
-    const other = add("Likes tea");
+    const note = add("Likes tea");
 
     await expect(
       call(memoryRouter.delete, { id: "missing" }, context()),
@@ -54,12 +48,12 @@ describe("memoryRouter", () => {
       call(memoryRouter.updateNote, { id: note.id, content: " " }, context()),
     ).rejects.toMatchObject({ code: "INVALID_MEMORY", status: 400 });
     await expect(
-      call(memoryRouter.updateNote, { id: other.id, pinned: true }, context()),
-    ).rejects.toMatchObject({
-      code: "PINNED_BUDGET_EXCEEDED",
-      status: 409,
-      data: { used: PINNED_NOTES_MAX_LENGTH, limit: PINNED_NOTES_MAX_LENGTH },
-    });
+      call(
+        memoryRouter.updateNote,
+        { id: "missing", content: "Likes coffee" },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "MEMORY_NOT_FOUND", status: 404 });
   });
 
   it("strips undeclared service fields from output", async () => {
@@ -71,13 +65,11 @@ describe("memoryRouter", () => {
             {
               id: "1",
               content: "c",
-              pinned: false,
               createdAt: new Date(),
               updatedAt: new Date(),
               internal: "must-not-leak",
             },
           ],
-          pinnedLength: 0,
         }),
       },
     } as unknown as Cradle;

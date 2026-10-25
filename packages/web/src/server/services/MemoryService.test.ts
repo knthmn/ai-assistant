@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  NOTE_CONTENT_MAX_LENGTH,
-  PINNED_NOTES_MAX_LENGTH,
-} from "@/definitions/memory.defn";
+import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
 import { useTestDependencies } from "@/server/testUtils";
 
 describe("MemoryService", () => {
@@ -17,97 +14,53 @@ describe("MemoryService", () => {
     return getContainer().cradle.memory;
   }
 
-  function add(content: string, pinned = false) {
-    return memory().addNote({ content, pinned })._unsafeUnwrap();
+  function add(content: string) {
+    return memory().addNote(content)._unsafeUnwrap();
   }
 
   it("adds, updates and deletes a note", () => {
     const note = add("  Likes green tea  ");
-    expect(note).toMatchObject({
-      content: "Likes green tea",
-      pinned: false,
-    });
+    expect(note).toMatchObject({ content: "Likes green tea" });
 
     const updated = memory()
-      .updateNote(note.id, { content: "Likes black tea", pinned: true })
+      .updateNote(note.id, "Likes black tea")
       ._unsafeUnwrap();
-    expect(updated).toMatchObject({ content: "Likes black tea", pinned: true });
-    expect(
-      memory()
-        .pinnedNotes()
-        .map((entry) => entry.id),
-    ).toEqual([note.id]);
+    expect(updated).toMatchObject({ content: "Likes black tea" });
 
     expect(memory().delete(note.id).isOk()).toBe(true);
-    expect(memory().list()).toEqual({ entries: [], pinnedLength: 0 });
+    expect(memory().list()).toEqual({ entries: [] });
     expect(memory().delete(note.id)._unsafeUnwrapErr()).toEqual({
       type: "MEMORY_NOT_FOUND",
     });
     expect(
-      memory().updateNote(note.id, { pinned: false })._unsafeUnwrapErr(),
+      memory().updateNote(note.id, "Likes tea")._unsafeUnwrapErr(),
     ).toEqual({ type: "MEMORY_NOT_FOUND" });
   });
 
   it("rejects empty and long notes", () => {
-    expect(
-      memory().addNote({ content: "  ", pinned: false })._unsafeUnwrapErr(),
-    ).toMatchObject({ type: "INVALID_MEMORY" });
-    expect(
-      memory()
-        .addNote({
-          content: "x".repeat(NOTE_CONTENT_MAX_LENGTH + 1),
-          pinned: false,
-        })
-        ._unsafeUnwrapErr(),
-    ).toMatchObject({ type: "INVALID_MEMORY" });
-  });
-
-  it("limits the total length of pinned notes", () => {
-    const quarter = "x".repeat(PINNED_NOTES_MAX_LENGTH / 4);
-    const [first, second] = [0, 1, 2, 3].map(() => add(quarter, true));
-    if (first === undefined || second === undefined)
-      throw new Error("no notes");
-
-    expect(
-      memory()
-        .addNote({ content: "one more", pinned: true })
-        ._unsafeUnwrapErr(),
-    ).toEqual({
-      type: "PINNED_BUDGET_EXCEEDED",
-      data: {
-        used: PINNED_NOTES_MAX_LENGTH,
-        limit: PINNED_NOTES_MAX_LENGTH,
-        needed: 8,
-      },
+    const note = add("Likes tea");
+    expect(memory().addNote("  ")._unsafeUnwrapErr()).toMatchObject({
+      type: "INVALID_MEMORY",
     });
-    const extra = add("one more");
-    expect(
-      memory().updateNote(extra.id, { pinned: true })._unsafeUnwrapErr(),
-    ).toMatchObject({ type: "PINNED_BUDGET_EXCEEDED" });
     expect(
       memory()
-        .updateNote(first.id, { content: `${quarter}y` })
+        .addNote("x".repeat(NOTE_CONTENT_MAX_LENGTH + 1))
         ._unsafeUnwrapErr(),
-    ).toMatchObject({ type: "PINNED_BUDGET_EXCEEDED" });
-
-    memory().updateNote(first.id, { content: "short" })._unsafeUnwrap();
-    memory().updateNote(extra.id, { pinned: true })._unsafeUnwrap();
-    expect(memory().list().pinnedLength).toBe(quarter.length * 3 + 5 + 8);
-
-    memory().updateNote(second.id, { pinned: false })._unsafeUnwrap();
-    expect(memory().list().pinnedLength).toBe(quarter.length * 2 + 5 + 8);
+    ).toMatchObject({ type: "INVALID_MEMORY" });
+    expect(memory().updateNote(note.id, " ")._unsafeUnwrapErr()).toMatchObject({
+      type: "INVALID_MEMORY",
+    });
   });
 
-  it("lists pinned notes first, then the newest", () => {
+  it("lists the newest notes first", () => {
     const old = add("old");
-    const pinned = add("pinned", true);
     const latest = add("latest");
 
     expect(
       memory()
         .list()
         .entries.map((entry) => entry.id),
-    ).toEqual([pinned.id, latest.id, old.id]);
+    ).toEqual([latest.id, old.id]);
   });
 
   it("finds notes by any word and keeps the index in sync", () => {
@@ -122,7 +75,7 @@ describe("MemoryService", () => {
         .sort(),
     ).toEqual([tea.id, dentist.id].sort());
 
-    memory().updateNote(tea.id, { content: "Likes coffee" })._unsafeUnwrap();
+    memory().updateNote(tea.id, "Likes coffee")._unsafeUnwrap();
     expect(memory().search({ query: "green", limit: 10 })).toEqual([]);
     expect(
       memory()

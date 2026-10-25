@@ -4,6 +4,7 @@ import type { Cradle } from "@/server/cradle";
 import { ActivityService } from "@/server/services/ActivityService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
+import { InstructionsService } from "@/server/services/InstructionsService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { ModelSettingsService } from "@/server/services/ModelSettingsService";
@@ -24,6 +25,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   message: asClass(MessageService).singleton(),
   push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),
+  instructions: asClass(InstructionsService).singleton(),
   skill: asClass(SkillService).singleton(),
   webhook: asClass(WebhookService).singleton(),
   webhookDelivery: asClass(WebhookDeliveryService).singleton(),

@@ -23,6 +23,7 @@ export function getPaths(dataDir: string) {
     modelSettingsFile: join(config, "models.json"),
     webSettingsFile: join(config, "web.json"),
     pushConfigFile: join(config, "push.json"),
+    instructionsFile: join(config, "instructions.md"),
     db,
     appDatabaseFile: join(db, "app.sqlite"),
     agentDatabaseFile: join(db, "agent.sqlite"),

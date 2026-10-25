@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MemoryEntryDto } from "@/definitions/memory.defn";
 
-import { MemorySection } from "./MemorySection";
+import { NotesSection } from "./NotesSection";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -31,7 +31,6 @@ vi.mock("@tanstack/react-router", () => ({
 const note: MemoryEntryDto = {
   id: "1",
   content: "Likes green tea",
-  pinned: false,
   createdAt: new Date(2026, 0, 1),
   updatedAt: new Date(2026, 0, 1),
 };
@@ -58,7 +57,7 @@ async function findNote(text: string) {
   return within(item);
 }
 
-describe("MemorySection", () => {
+describe("NotesSection", () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     queryClient = new QueryClient({
@@ -70,8 +69,8 @@ describe("MemorySection", () => {
   });
 
   it("explains an empty memory", async () => {
-    mocks.list.mockResolvedValue({ entries: [], pinnedLength: 0 });
-    render(<MemorySection />, { wrapper });
+    mocks.list.mockResolvedValue({ entries: [] });
+    render(<NotesSection />, { wrapper });
 
     expect(
       await screen.findByText(/The assistant has no notes yet\./),
@@ -83,29 +82,22 @@ describe("MemorySection", () => {
 
   it("shows a load error and retries", async () => {
     mocks.list.mockRejectedValueOnce(new Error("offline"));
-    render(<MemorySection />, { wrapper });
+    render(<NotesSection />, { wrapper });
 
     expect(
-      await screen.findByText("Could not load the memory. Try again."),
+      await screen.findByText("Could not load the notes. Try again."),
     ).toBeVisible();
-    mocks.list.mockResolvedValueOnce({ entries: [note], pinnedLength: 0 });
+    mocks.list.mockResolvedValueOnce({ entries: [note] });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Likes green tea")).toBeVisible();
   });
 
-  it("shows notes and the pinned budget", async () => {
-    mocks.list.mockResolvedValue({
-      entries: [{ ...note, pinned: true }],
-      pinnedLength: 1234,
-    });
-    render(<MemorySection />, { wrapper });
+  it("shows notes with their update time", async () => {
+    mocks.list.mockResolvedValue({ entries: [note] });
+    render(<NotesSection />, { wrapper });
 
     const item = await findNote("Likes green tea");
-    expect(item.getByText("Pinned")).toBeVisible();
     expect(item.getByText(/^Updated /)).toBeVisible();
-    expect(
-      screen.getByText("Pinned notes use 1,234 of 4,000 characters."),
-    ).toBeVisible();
   });
 
   it("names the note menu with the start of the note", async () => {
@@ -114,8 +106,8 @@ describe("MemorySection", () => {
       id: "2",
       content: `${"word ".repeat(20)}\nsecond line`,
     };
-    mocks.list.mockResolvedValue({ entries: [note, long], pinnedLength: 0 });
-    render(<MemorySection />, { wrapper });
+    mocks.list.mockResolvedValue({ entries: [note, long] });
+    render(<NotesSection />, { wrapper });
 
     await findNote("Likes green tea");
     expect(
@@ -129,8 +121,8 @@ describe("MemorySection", () => {
   });
 
   it("announces the character count after typing, not on open", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
-    const { container } = render(<MemorySection />, { wrapper });
+    mocks.list.mockResolvedValue({ entries: [note] });
+    const { container } = render(<NotesSection />, { wrapper });
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
     vi.useFakeTimers();
@@ -158,34 +150,28 @@ describe("MemorySection", () => {
     }
   });
 
-  it("edits and pins a note", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
-    mocks.updateNote.mockResolvedValue({ ...note, pinned: true });
-    render(<MemorySection />, { wrapper });
+  it("edits a note", async () => {
+    mocks.list.mockResolvedValue({ entries: [note] });
+    mocks.updateNote.mockResolvedValue({ ...note, content: "Likes black tea" });
+    render(<NotesSection />, { wrapper });
 
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
     const field = item.getByLabelText("Note");
     expect(field).toHaveFocus();
     fireEvent.change(field, { target: { value: "Likes black tea" } });
-    fireEvent.click(
-      item.getByRole("checkbox", {
-        name: "Pin this note so the assistant always has it",
-      }),
-    );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
 
     expect(await item.findByText("Note saved.")).toBeVisible();
     expect(mocks.updateNote).toHaveBeenCalledWith({
       id: "1",
       content: "Likes black tea",
-      pinned: true,
     });
   });
 
   it("checks the note before it saves", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
-    render(<MemorySection />, { wrapper });
+    mocks.list.mockResolvedValue({ entries: [note] });
+    render(<NotesSection />, { wrapper });
 
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
@@ -206,36 +192,11 @@ describe("MemorySection", () => {
     expect(mocks.updateNote).not.toHaveBeenCalled();
   });
 
-  it("explains a full pinned budget and keeps the input", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 3990 });
-    mocks.updateNote.mockRejectedValue(
-      new ORPCError("PINNED_BUDGET_EXCEEDED", {
-        status: 409,
-        data: { used: 3990, limit: 4000, needed: 15 },
-      }),
-    );
-    render(<MemorySection />, { wrapper });
-
-    const item = await findNote("Likes green tea");
-    await chooseAction("Likes green tea", "Edit note");
-    fireEvent.click(
-      item.getByRole("checkbox", {
-        name: "Pin this note so the assistant always has it",
-      }),
-    );
-    fireEvent.click(item.getByRole("button", { name: "Save note" }));
-
-    expect(
-      await item.findByText(/Pinned notes would use 4,005 of 4,000 characters/),
-    ).toBeVisible();
-    expect(item.getByLabelText("Note")).toHaveValue("Likes green tea");
-  });
-
   it("deletes a note after confirmation", async () => {
-    mocks.list.mockResolvedValueOnce({ entries: [note], pinnedLength: 0 });
-    mocks.list.mockResolvedValue({ entries: [], pinnedLength: 0 });
+    mocks.list.mockResolvedValueOnce({ entries: [note] });
+    mocks.list.mockResolvedValue({ entries: [] });
     mocks.delete.mockResolvedValue(undefined);
-    render(<MemorySection />, { wrapper });
+    render(<NotesSection />, { wrapper });
 
     await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Delete note");
@@ -260,11 +221,10 @@ describe("MemorySection", () => {
     const other = { ...note, id: "2", content: "Uses blue ink" };
     mocks.list.mockResolvedValueOnce({
       entries: [note, other],
-      pinnedLength: 0,
     });
-    mocks.list.mockResolvedValue({ entries: [other], pinnedLength: 0 });
+    mocks.list.mockResolvedValue({ entries: [other] });
     mocks.delete.mockResolvedValue(undefined);
-    render(<MemorySection />, { wrapper });
+    render(<NotesSection />, { wrapper });
 
     await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Delete note");
@@ -280,12 +240,12 @@ describe("MemorySection", () => {
   });
 
   it("explains that a note was deleted while it was edited", async () => {
-    mocks.list.mockResolvedValueOnce({ entries: [note], pinnedLength: 0 });
-    mocks.list.mockResolvedValue({ entries: [], pinnedLength: 0 });
+    mocks.list.mockResolvedValueOnce({ entries: [note] });
+    mocks.list.mockResolvedValue({ entries: [] });
     mocks.updateNote.mockRejectedValue(
       new ORPCError("MEMORY_NOT_FOUND", { status: 404 }),
     );
-    render(<MemorySection />, { wrapper });
+    render(<NotesSection />, { wrapper });
 
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
@@ -300,52 +260,19 @@ describe("MemorySection", () => {
     ).toHaveFocus();
   });
 
-  it("keeps an agent change that arrives while the editor is open", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
-    mocks.updateNote.mockResolvedValue({ ...note, pinned: true });
-    render(<MemorySection />, { wrapper });
+  it("keeps an agent change when the user saves without changes", async () => {
+    mocks.list.mockResolvedValue({ entries: [note] });
+    render(<NotesSection />, { wrapper });
 
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
     mocks.list.mockResolvedValue({
       entries: [{ ...note, content: "Likes black tea" }],
-      pinnedLength: 0,
     });
     await act(() => queryClient.invalidateQueries({ queryKey: ["memory"] }));
-    fireEvent.click(
-      item.getByRole("checkbox", {
-        name: "Pin this note so the assistant always has it",
-      }),
-    );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
 
-    await waitFor(() => {
-      expect(mocks.updateNote).toHaveBeenCalledWith({ id: "1", pinned: true });
-    });
-  });
-
-  it("sends only the fields that changed", async () => {
-    mocks.list.mockResolvedValue({ entries: [note], pinnedLength: 0 });
-    mocks.updateNote.mockResolvedValue({ ...note, pinned: true });
-    render(<MemorySection />, { wrapper });
-
-    const item = await findNote("Likes green tea");
-    await chooseAction("Likes green tea", "Edit note");
-    fireEvent.click(item.getByRole("button", { name: "Save note" }));
-    expect(
-      screen.getByRole("button", { name: "Actions for Likes green tea" }),
-    ).toHaveFocus();
+    expect(await item.findByText("Likes black tea")).toBeVisible();
     expect(mocks.updateNote).not.toHaveBeenCalled();
-
-    await chooseAction("Likes green tea", "Edit note");
-    fireEvent.click(
-      item.getByRole("checkbox", {
-        name: "Pin this note so the assistant always has it",
-      }),
-    );
-    fireEvent.click(item.getByRole("button", { name: "Save note" }));
-    await waitFor(() => {
-      expect(mocks.updateNote).toHaveBeenCalledWith({ id: "1", pinned: true });
-    });
   });
 });

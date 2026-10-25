@@ -33,7 +33,7 @@ test.describe("Agent skills", () => {
     const name = `e2e-${randomBytes(4).toString("hex")}`;
     seedSkill(name);
 
-    await page.goto("/memory/skills");
+    await page.goto("/behavior/skills");
     await waitForHydration(page);
     const item = page.getByRole("article", { name });
     await expect(item.getByText("Add a task to Notion")).toBeVisible();

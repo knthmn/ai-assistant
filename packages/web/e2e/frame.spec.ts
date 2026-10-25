@@ -94,7 +94,7 @@ test.describe("Page tabs", () => {
     const navigation = page.getByRole("navigation", { name: "Main" });
     await expect(navigation.getByRole("link")).toHaveText([
       "Chat",
-      "Memory",
+      "Behavior",
       "Browser",
       "Monitoring",
       "Settings",
@@ -145,24 +145,29 @@ test.describe("Page tabs", () => {
     ).toBeVisible();
   });
 
-  test("opens memory with notes and skills tabs", async ({ page }) => {
+  test("opens behavior with instructions, notes and skills tabs", async ({
+    page,
+  }) => {
     await page.goto("/");
     await waitForHydration(page);
 
     await openNavigation(page);
-    await page.getByRole("link", { name: "Memory" }).click();
+    await page.getByRole("link", { name: "Behavior" }).click();
 
-    await expect(page).toHaveURL("/memory/notes");
-    await expect(page).toHaveTitle("Notes · Memory · AI Assistant");
+    await expect(page).toHaveURL("/behavior/instructions");
+    await expect(page).toHaveTitle("Instructions · Behavior · AI Assistant");
     await expect(
-      page.getByRole("heading", { name: "Memory", level: 1 }),
+      page.getByRole("heading", { name: "Behavior", level: 1 }),
     ).toBeFocused();
-    await page
-      .getByRole("navigation", { name: "Memory sections" })
-      .getByRole("link", { name: "Skills" })
-      .click();
+    const tabs = page.getByRole("navigation", { name: "Behavior sections" });
+    await expect(tabs.getByRole("link")).toHaveText([
+      "Instructions",
+      "Notes",
+      "Skills",
+    ]);
+    await tabs.getByRole("link", { name: "Skills" }).click();
 
-    await expect(page).toHaveURL("/memory/skills");
+    await expect(page).toHaveURL("/behavior/skills");
     await expect(
       page.getByRole("heading", { name: "Skills", level: 2 }),
     ).toBeVisible();

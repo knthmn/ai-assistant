@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 
 export type NavItem = {
-  to: "/" | "/memory" | "/browser" | "/monitoring" | "/settings";
+  to: "/" | "/behavior" | "/browser" | "/monitoring" | "/settings";
   exact: boolean;
   icon: LucideIcon;
   label: MessageDescriptor;
@@ -18,7 +18,7 @@ export type NavItem = {
 
 export const navItems: NavItem[] = [
   { to: "/", exact: true, icon: MessageSquareIcon, label: msg`Chat` },
-  { to: "/memory", exact: false, icon: BrainIcon, label: msg`Memory` },
+  { to: "/behavior", exact: false, icon: BrainIcon, label: msg`Behavior` },
   { to: "/browser", exact: false, icon: GlobeIcon, label: msg`Browser` },
   {
     to: "/monitoring",

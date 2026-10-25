@@ -2,6 +2,7 @@ import { activityRouter } from "@/server/endpoints/activity.router";
 import { authRouter } from "@/server/endpoints/auth.router";
 import { browserRouter } from "@/server/endpoints/browser.router";
 import { chatRouter } from "@/server/endpoints/chat.router";
+import { instructionsRouter } from "@/server/endpoints/instructions.router";
 import { memoryRouter } from "@/server/endpoints/memory.router";
 import { modelsRouter } from "@/server/endpoints/models.router";
 import { oauthRouter } from "@/server/endpoints/oauth.router";
@@ -16,6 +17,7 @@ export const appRouter = {
   activity: activityRouter,
   auth: authRouter,
   chat: chatRouter,
+  instructions: instructionsRouter,
   memory: memoryRouter,
   models: modelsRouter,
   oauth: oauthRouter,

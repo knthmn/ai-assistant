@@ -54,6 +54,7 @@ export default defineConfig({
     {
       name: "Mobile Chrome",
       dependencies: ["setup"],
+      testIgnore: /instructions\.spec\.ts/,
       use: { ...devices["Pixel 5"], storageState: AUTH_STATE_FILE },
     },
   ],

@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { ItemCard, ItemMenu, useItemMenu } from "@/components/layout/item";
@@ -12,21 +12,18 @@ import {
   LoadState,
   StatusMessage,
 } from "@/components/layout/status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  CheckboxField,
 } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
   type MemoryEntryDto,
   NOTE_CONTENT_MAX_LENGTH,
-  PINNED_NOTES_MAX_LENGTH,
 } from "@/definitions/memory.defn";
 import { client } from "@/lib/orpc";
 
@@ -37,13 +34,11 @@ import {
   useFormatNumber,
   useRemovalStatus,
 } from "../-settings/settingsShared";
+import { CountAnnouncement, useCharacterCountText } from "./characterCount";
 
 const queryKey = ["memory"] as const;
 
-const ANNOUNCE_DELAY_MS = 750;
-
-export function MemorySection() {
-  const formatNumber = useFormatNumber();
+export function NotesSection() {
   const removal = useRemovalStatus();
   const memory = useQuery({
     queryKey,
@@ -52,16 +47,14 @@ export function MemorySection() {
     refetchOnMount: "always",
   });
   const notes = memory.data?.entries ?? [];
-  const used = formatNumber(memory.data?.pinnedLength ?? 0);
-  const limit = formatNumber(PINNED_NOTES_MAX_LENGTH);
 
   return (
     <PageSection
       title={<Trans>Notes</Trans>}
       description={
         <Trans>
-          Notes the assistant keeps about you. It always sees pinned notes and
-          searches the others when it needs them.
+          Notes the assistant keeps about you. It searches them when it needs
+          them.
         </Trans>
       }
     >
@@ -75,8 +68,8 @@ export function MemorySection() {
         <LoadState
           failed={memory.isError && !memory.isFetching}
           onRetry={() => void memory.refetch()}
-          loading={<Trans>Loading memory…</Trans>}
-          error={<Trans>Could not load the memory. Try again.</Trans>}
+          loading={<Trans>Loading notes…</Trans>}
+          error={<Trans>Could not load the notes. Try again.</Trans>}
         />
       ) : notes.length === 0 ? (
         <EmptyState>
@@ -86,34 +79,23 @@ export function MemorySection() {
           </Trans>
         </EmptyState>
       ) : (
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
-            <Trans>
-              Pinned notes use {used} of {limit} characters.
-            </Trans>
-          </p>
-          <ItemList>
-            {notes.map((note) => (
-              <li key={note.id}>
-                <NoteItem
-                  note={note}
-                  onEditStart={removal.clear}
-                  onRemoved={removal.announce}
-                />
-              </li>
-            ))}
-          </ItemList>
-        </div>
+        <ItemList>
+          {notes.map((note) => (
+            <li key={note.id}>
+              <NoteItem
+                note={note}
+                onEditStart={removal.clear}
+                onRemoved={removal.announce}
+              />
+            </li>
+          ))}
+        </ItemList>
       )}
     </PageSection>
   );
 }
 
-type Problem =
-  | { kind: "empty" }
-  | { kind: "long" }
-  | { kind: "budget"; used: number; limit: number }
-  | { kind: "server" };
+type Problem = { kind: "empty" } | { kind: "long" } | { kind: "server" };
 
 type Feedback = "saved" | "error";
 
@@ -131,11 +113,7 @@ function NoteItem({
   const { t } = useLinguiMacro();
   const [editing, setEditing] = useState(false);
   const [content, setContent] = useState(note.content);
-  const [pinned, setPinned] = useState(note.pinned);
-  const [base, setBase] = useState({
-    content: note.content,
-    pinned: note.pinned,
-  });
+  const [base, setBase] = useState(note.content);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -149,32 +127,10 @@ function NoteItem({
   const errorId = `${id}-error`;
   const textId = `${id}-text`;
   const length = content.trim().length;
-  const countText = useCharacterCountText(length);
-  const [spokenCount, setSpokenCount] = useState({ key: 0, text: "" });
-
-  const announcedCountRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!editing) {
-      announcedCountRef.current = null;
-      return;
-    }
-    if (announcedCountRef.current === null) {
-      announcedCountRef.current = countText;
-      return;
-    }
-    if (announcedCountRef.current === countText) return;
-    const timer = setTimeout(() => {
-      announcedCountRef.current = countText;
-      setSpokenCount((current) => ({ key: current.key + 1, text: countText }));
-    }, ANNOUNCE_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [editing, countText]);
+  const countText = useCharacterCountText(length, NOTE_CONTENT_MAX_LENGTH);
   const update = useMutation({
-    mutationFn: (changes: { content?: string; pinned?: boolean }) =>
-      client.memory.updateNote({ id: note.id, ...changes }),
+    mutationFn: (value: string) =>
+      client.memory.updateNote({ id: note.id, content: value }),
     gcTime: 0,
   });
   const remove = useMutation({
@@ -191,9 +147,8 @@ function NoteItem({
   function startEditing() {
     onEditStart();
     flushSync(() => {
-      setBase({ content: note.content, pinned: note.pinned });
+      setBase(note.content);
       setContent(note.content);
-      setPinned(note.pinned);
       setProblem(null);
       setFeedback(null);
       setEditing(true);
@@ -228,17 +183,13 @@ function NoteItem({
       showProblem({ kind: "long" });
       return;
     }
-    const changes = {
-      ...(content.trim() === base.content ? {} : { content }),
-      ...(pinned === base.pinned ? {} : { pinned }),
-    };
-    if (Object.keys(changes).length === 0) {
+    if (content.trim() === base) {
       stopEditing(null);
       return;
     }
     submittingRef.current = true;
     try {
-      await update.mutateAsync(changes);
+      await update.mutateAsync(content);
       await queryClient.invalidateQueries({ queryKey });
       stopEditing("saved");
     } catch (error) {
@@ -246,8 +197,6 @@ function NoteItem({
       if (code === "MEMORY_NOT_FOUND") {
         await queryClient.invalidateQueries({ queryKey });
         onRemoved("missing");
-      } else if (code === "PINNED_BUDGET_EXCEEDED") {
-        showProblem(budgetProblem(error));
       } else if (code === "INVALID_MEMORY" || code === "BAD_REQUEST") {
         showProblem({ kind: "server" });
       } else {
@@ -324,21 +273,8 @@ function NoteItem({
                     <ProblemText problem={problem} />
                   </FieldError>
                 )}
-                <div aria-live="polite" className="sr-only">
-                  <p key={spokenCount.key}>{spokenCount.text}</p>
-                </div>
+                <CountAnnouncement text={countText} active={editing} />
               </Field>
-              <CheckboxField
-                checked={pinned}
-                disabled={busy}
-                onCheckedChange={(checked) => {
-                  setPinned(checked);
-                  if (problem?.kind === "budget") setProblem(null);
-                }}
-                label={
-                  <Trans>Pin this note so the assistant always has it</Trans>
-                }
-              />
               <Actions>
                 <Button type="submit" size="sm" isPending={update.isPending}>
                   <Trans>Save note</Trans>
@@ -365,16 +301,9 @@ function NoteItem({
               >
                 {note.content}
               </p>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                {note.pinned ? (
-                  <Badge variant="muted">
-                    <Trans>Pinned</Trans>
-                  </Badge>
-                ) : null}
-                <span>
-                  <Trans>Updated {updatedAt}</Trans>
-                </span>
-              </div>
+              <p className="text-sm text-muted-foreground">
+                <Trans>Updated {updatedAt}</Trans>
+              </p>
             </>
           )}
         </div>
@@ -429,36 +358,6 @@ function noteExcerpt(content: string): string {
     : line;
 }
 
-function budgetProblem(error: unknown): Problem {
-  const data: unknown = error instanceof ORPCError ? error.data : undefined;
-  if (
-    typeof data === "object" &&
-    data !== null &&
-    "used" in data &&
-    "needed" in data &&
-    "limit" in data &&
-    typeof data.used === "number" &&
-    typeof data.needed === "number" &&
-    typeof data.limit === "number"
-  ) {
-    return { kind: "budget", used: data.used + data.needed, limit: data.limit };
-  }
-  return { kind: "server" };
-}
-
-function useCharacterCountText(length: number): string {
-  const formatNumber = useFormatNumber();
-  const { t } = useLinguiMacro();
-  const max = formatNumber(NOTE_CONTENT_MAX_LENGTH);
-  const over = length - NOTE_CONTENT_MAX_LENGTH;
-  if (over > 0) {
-    const count = formatNumber(over);
-    return t`Over the limit by ${count}. Use at most ${max} characters.`;
-  }
-  const left = formatNumber(NOTE_CONTENT_MAX_LENGTH - length);
-  return t`${left} characters left.`;
-}
-
 function ProblemText({ problem }: { problem: Problem }) {
   const formatNumber = useFormatNumber();
   const max = formatNumber(NOTE_CONTENT_MAX_LENGTH);
@@ -467,16 +366,6 @@ function ProblemText({ problem }: { problem: Problem }) {
       return <Trans>Enter the note.</Trans>;
     case "long":
       return <Trans>Shorten the note to {max} characters or fewer.</Trans>;
-    case "budget": {
-      const used = formatNumber(problem.used);
-      const limit = formatNumber(problem.limit);
-      return (
-        <Trans>
-          Pinned notes would use {used} of {limit} characters. Shorten or unpin
-          other notes first, or save this note without a pin.
-        </Trans>
-      );
-    }
     case "server":
       return (
         <Trans>The app did not accept this note. Check it and retry.</Trans>

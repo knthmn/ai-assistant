@@ -29,11 +29,13 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
+import { ok } from "neverthrow";
 import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
+import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import {
   createSubagentExtension,
@@ -170,6 +172,11 @@ describe("subagent extension", () => {
     );
     registry.install(
       defineExtension({ name: "coding-tools", tools: [createBashTool()] }),
+    );
+    registry.install(
+      createInstructionsExtension({
+        instructions: { get: () => ok({ text: "Reply in German." }) },
+      }),
     );
     registry.install(
       defineExtension({
@@ -319,7 +326,7 @@ describe("subagent extension", () => {
     expect(holds).toEqual({ active: 0, total: 2 });
   });
 
-  it("gives the subagent only its task, the same model and no chat, activity, subagent or timer tools", async () => {
+  it("gives the subagent only its task, the user's instructions, the same model and no chat, activity, subagent or timer tools", async () => {
     scriptMain({
       go: { action: "start", name: "worker", message: "Count the files" },
     });
@@ -337,6 +344,8 @@ describe("subagent extension", () => {
     expect(JSON.stringify(request?.messages)).toContain(
       'You are the subagent \\"worker\\"',
     );
+    expect(JSON.stringify(request?.messages)).toContain("<user-instructions>");
+    expect(JSON.stringify(request?.messages)).toContain("Reply in German.");
   });
 
   it("moves a subagent to the main agent's model at its next instruction", async () => {
