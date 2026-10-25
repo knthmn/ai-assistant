@@ -1,3 +1,10 @@
-const PERSIST_VM_DIR = "/persist";
-export const AGENT_SKILLS_VM_DIR = `${PERSIST_VM_DIR}/skills`;
-export const DOCS_VM_DIR = "/app/docs";
+export const HOME_VM_DIR = "/root";
+export const WORKSPACE_VM_DIR = "/workspace";
+export const MOUNTS_VM_DIR = "/mounts";
+export const APP_VM_DIR = "/app";
+export const AGENT_SKILLS_VM_DIR = `${APP_VM_DIR}/skills`;
+export const BROWSER_VM_DIR = `${APP_VM_DIR}/browser`;
+export const UPLOADS_VM_DIR = `${APP_VM_DIR}/uploads`;
+export const DOCS_VM_DIR = `${APP_VM_DIR}/docs`;
+export const APP_BIN_VM_DIR = `${APP_VM_DIR}/bin`;
+export const TMP_VM_DIR = "/tmp";

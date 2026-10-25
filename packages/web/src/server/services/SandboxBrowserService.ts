@@ -132,7 +132,7 @@ export class SandboxBrowserService {
 
   public openViewer(onStop: () => void): () => void {
     const { sandbox } = this.deps;
-    const releaseAwake = sandbox.keepAwake();
+    const releaseAwake = sandbox.holdForViewer();
     let stopped = false;
     const unsubscribe = sandbox.onStop(() => {
       stopped = true;

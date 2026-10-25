@@ -331,7 +331,7 @@ describe("AssistantService", () => {
     await assistant.replyTo(sent);
 
     expect(userText).toContain(
-      `[file] /uploads/${files[0]?.id ?? ""}/notes.txt (text/plain, 2 B)`,
+      `[file] /app/uploads/${files[0]?.id ?? ""}/notes.txt (text/plain, 2 B)`,
     );
   });
 
@@ -382,7 +382,7 @@ describe("AssistantService", () => {
     expect(transcript).toContain("42-from-the-machine");
     expect(transcript).toContain("You have your own Linux machine");
     expect(transcript).toContain(
-      "The machine stops a minute after its last use",
+      "The machine stops 6 hours after its last use",
     );
     expect(chat()).toEqual(["user: Run something", "assistant: Done"]);
   });

@@ -20,11 +20,11 @@ The page says the browser is not running until the assistant uses it. The page n
 
 The assistant controls Chromium with the [agent-browser](https://github.com/vercel-labs/agent-browser) CLI in `bash`. The first command starts a KasmVNC display, openbox and Chromium in the VM. `agent-browser skills get core` prints the guide for the CLI.
 
-After the last `agent-browser` command, or after you close the viewer, the VM stays up for `sandbox.browserIdleStopSeconds` (default {{sandbox.browserIdleStop}}, configurable) instead of `sandbox.idleStopSeconds`, so you have time to take over on the same page. The VM counts this from what the browser reports, but never stays up longer than that per idle period. An open viewer also keeps the VM up, but does not delay a server shutdown. When the VM stops, the browser closes and the page shows it as not running.
+The browser stays open until the VM stops, `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) after the last use of the machine, so you have time to take over on the same page. An open viewer also keeps the VM up, but does not delay a server shutdown. When the VM stops, the browser closes and the page shows it as not running.
 
 What stays between restarts:
 
-- The profile is in `/persist/browser/profile` (`persist/sandbox/browser/` on the host). Logins and cookies stay and are backed up. Before the VM saves its disk, the server closes Chromium, so the latest cookies are written.
+- The profile is in `/app/browser/profile` (`persist/browser/` on the host). Logins and cookies stay and are backed up. Before the VM saves its disk, the server closes Chromium, so the latest cookies are written.
 - Open tabs come back the next time the assistant uses the browser. Page state, such as a half-filled form, does not.
 
 Downloads go to `/root/Downloads`. To give you a file, the assistant attaches it to a message. Chromium's password manager is off. The assistant types passwords with secret bindings, for example `agent-browser fill @e3 "$PASSWORD"` (see [Secrets](secrets.md)). It never asks for them in the chat.
@@ -46,7 +46,8 @@ The browser has the same network as the VM (see [The assistant's machine](machin
 
 ### What it does not protect against
 
-- Logins in backups. Chromium has no keyring in the VM, so the cookies in the backup are not encrypted. Anyone with a backup can use the saved sessions. To sign out of everything, stop the server and delete `persist/sandbox/browser/`.
+- Logins in backups. Chromium has no keyring in the VM, so the cookies in the backup are not encrypted. Anyone with a backup can use the saved sessions. To sign out of everything, stop the server and delete `persist/browser/`.
+- Open pages while the VM runs. Tabs keep their logged-in sessions until the VM stops: `sandbox.idleStopSeconds` after the last use, or later while the viewer is open or the assistant keeps the machine awake.
 - You and the assistant at the same time. There is no lock. The chat is the only coordination.
 - Prompt injection from page content. The assistant treats pages as data, but this is a rule for the model.
 - Sites that detect automation, passkeys and hardware security keys. The VM has no authenticator.

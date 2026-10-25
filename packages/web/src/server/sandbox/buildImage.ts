@@ -36,11 +36,11 @@ if (dataDir === undefined || dataDir === "") {
 
 const paths = getPaths(dataDir);
 ensureDataDirectories(paths);
-const workDir = mkdtempSync(join(paths.scratch, "sandbox-build-"));
+const workDir = mkdtempSync(join(paths.sandboxTemp, "sandbox-build-"));
 process.on("exit", () => {
   rmSync(workDir, { recursive: true, force: true });
 });
-process.env["XDG_CACHE_HOME"] = paths.sandboxCache;
+process.env["XDG_CACHE_HOME"] = paths.sandboxLocal;
 process.env["TMPDIR"] = workDir;
 configureGondolinState(paths);
 const { buildAssets, getDefaultArch } =

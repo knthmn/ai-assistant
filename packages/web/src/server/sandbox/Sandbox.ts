@@ -20,12 +20,13 @@ import {
   readSpecialModes,
 } from "./images.ts";
 import { removeOrphanedFiles, stopOrphanedVms } from "./leftovers.ts";
+import { APP_BIN_VM_DIR } from "./vmPaths.ts";
 
 export const SANDBOX_DAEMON_PATH = "/usr/local/lib/ai-assistant/pi-env";
 const SANDBOX_HOSTNAME = "sandbox";
+const GUEST_COMMAND_DIR = "/usr/local/bin";
 const CLOSE_TIMEOUT_MS = 30_000;
 const BEFORE_STOP_TIMEOUT_MS = 20_000;
-const STAY_AWAKE_TIMEOUT_MS = 10_000;
 const LONGEST_SOCKET_NAME = "gondolin-virtio-ingress-00000000.sock";
 const MAX_SOCKET_PATH_BYTES = 107;
 
@@ -38,11 +39,14 @@ export class SandboxUnavailableError extends Error {
 
 type SandboxPaths = Pick<
   Paths,
-  | "sandboxPersist"
+  | "workspace"
+  | "skills"
+  | "browserProfile"
   | "mounts"
   | "uploads"
   | "docs"
-  | "sandboxCache"
+  | "appBin"
+  | "sandboxLocal"
   | "sandboxImages"
   | "sandboxCurrentImageFile"
   | "sandboxRootDisk"
@@ -60,8 +64,6 @@ type SandboxDeps = {
   daemonFile: string;
   ingressPort?: number;
   beforeStop?: (vm: SandboxVm) => Promise<void>;
-  stayAwake?: (vm: SandboxVm) => Promise<number>;
-  stayAwakeLimitSeconds?: number;
   beforeStopTimeoutMs?: number;
   closeTimeoutMs?: number;
   leftovers?: Leftovers;
@@ -78,7 +80,7 @@ function systemLeftovers(paths: SandboxPaths): Leftovers {
   return {
     stopVms: () => stopOrphanedVms(paths.sandboxImages),
     removeFiles: () =>
-      removeOrphanedFiles(paths.sandboxCache, paths.sandboxTemp),
+      removeOrphanedFiles(paths.sandboxLocal, paths.sandboxTemp),
     onExit: (listener) => {
       process.once("exit", listener);
     },
@@ -108,8 +110,8 @@ type State =
 export class Sandbox {
   #state: State = { kind: "stopped" };
   #active = 0;
-  #awake = 0;
-  #stayAwakeBudgetSeconds: number | undefined;
+  #viewers = 0;
+  #awakeUntilMs: number | undefined;
   #idleTimer: ReturnType<typeof setTimeout> | undefined;
   #cleanedLeftovers = false;
   #closing: Promise<void> | undefined;
@@ -178,7 +180,6 @@ export class Sandbox {
 
   public hold(): () => void {
     this.#active++;
-    this.#stayAwakeBudgetSeconds = undefined;
     this.#cancelIdleStop();
     let released = false;
     return () => {
@@ -192,9 +193,8 @@ export class Sandbox {
     };
   }
 
-  public keepAwake(): () => void {
-    this.#awake++;
-    this.#stayAwakeBudgetSeconds = undefined;
+  public holdForViewer(): () => void {
+    this.#viewers++;
     this.#cancelIdleStop();
     let released = false;
     return () => {
@@ -202,9 +202,20 @@ export class Sandbox {
         return;
       }
       released = true;
-      this.#awake--;
+      this.#viewers--;
       this.#scheduleIdleStop();
     };
+  }
+
+  public awakeUntil(): Date | undefined {
+    return this.#awakeUntilMs === undefined || this.#awakeUntilMs <= Date.now()
+      ? undefined
+      : new Date(this.#awakeUntilMs);
+  }
+
+  public keepAwakeUntil(until: Date | undefined): void {
+    this.#awakeUntilMs = until?.getTime();
+    this.#scheduleIdleStop();
   }
 
   public close(): Promise<void> {
@@ -256,65 +267,29 @@ export class Sandbox {
   }
 
   #busy(): boolean {
-    return this.#active > 0 || this.#awake > 0;
+    return this.#active > 0 || this.#viewers > 0;
   }
 
-  #scheduleIdleStop(seconds = this.deps.config.idleStopSeconds) {
+  #scheduleIdleStop() {
     this.#cancelIdleStop();
     if (this.#busy() || this.#state.kind !== "running" || this.#closing) {
       return;
     }
+    const delayMs = Math.max(
+      this.deps.config.idleStopSeconds * 1000,
+      (this.#awakeUntilMs ?? 0) - Date.now(),
+    );
     this.#idleTimer = setTimeout(() => {
       this.#idleTimer = undefined;
-      void this.#idleExpired();
-    }, seconds * 1000);
+      this.#idleExpired();
+    }, delayMs);
   }
 
-  async #idleExpired() {
-    const state = this.#state;
-    if (this.#busy() || state.kind !== "running") {
+  #idleExpired() {
+    if (this.#busy() || this.#state.kind !== "running") {
       return;
     }
-    this.#stayAwakeBudgetSeconds ??= this.deps.stayAwakeLimitSeconds ?? 0;
-    const seconds = Math.min(
-      await this.#stayAwakeSeconds(state.running.vm),
-      this.#stayAwakeBudgetSeconds,
-    );
-    if (
-      this.#state !== state ||
-      this.#busy() ||
-      this.#closing !== undefined ||
-      this.#idleTimer !== undefined
-    ) {
-      return;
-    }
-    if (seconds > 0) {
-      this.#stayAwakeBudgetSeconds -= seconds;
-      this.#scheduleIdleStop(seconds);
-    } else {
-      void this.#stop();
-    }
-  }
-
-  async #stayAwakeSeconds(vm: SandboxVm): Promise<number> {
-    const hook = this.deps.stayAwake;
-    if (hook === undefined) {
-      return 0;
-    }
-    try {
-      const seconds = await withTimeout(
-        hook(vm),
-        STAY_AWAKE_TIMEOUT_MS,
-        "The stay-awake check timed out",
-      );
-      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-    } catch (error) {
-      this.deps.logger.warn(
-        { err: error },
-        "Could not check whether the sandbox should stay awake",
-      );
-      return 0;
-    }
+    void this.#stop();
   }
 
   #cancelIdleStop() {
@@ -330,6 +305,7 @@ export class Sandbox {
       return Promise.resolve();
     }
     const { vm } = state.running;
+    this.#awakeUntilMs = undefined;
     for (const listener of this.#stopListeners) {
       try {
         listener();
@@ -418,10 +394,13 @@ export class Sandbox {
       cpus: config.cpus,
       diskSize: config.diskSize,
       accel: accelerator.available ? accelerator.accel : undefined,
-      persistDir: paths.sandboxPersist,
+      workspaceDir: paths.workspace,
       mountsDir: paths.mounts,
+      skillsDir: paths.skills,
+      browserDir: paths.browserProfile,
       uploadsDir: paths.uploads,
       docsDir: paths.docs,
+      appBinDir: paths.appBin,
     });
     try {
       await this.#prepare(vm, source);
@@ -504,6 +483,8 @@ export class Sandbox {
       `echo ${SANDBOX_HOSTNAME} > /etc/hostname`,
       `grep -q ' ${SANDBOX_HOSTNAME}$' /etc/hosts || echo '127.0.1.1 ${SANDBOX_HOSTNAME}' >> /etc/hosts`,
       `mkdir -p ${SANDBOX_DAEMON_PATH.slice(0, SANDBOX_DAEMON_PATH.lastIndexOf("/"))}`,
+      `find ${GUEST_COMMAND_DIR} -maxdepth 1 -type l -lname '${APP_BIN_VM_DIR}/*' -delete`,
+      `for file in ${APP_BIN_VM_DIR}/*; do if [ -f "$file" ] && [ -x "$file" ]; then target=${GUEST_COMMAND_DIR}/\${file##*/}; rm -rf "$target"; ln -s "$file" "$target"; fi; done`,
     ].join("\n");
     await checkedExec(vm, ["/bin/sh", "-c", script]);
     await vm.writeFile(SANDBOX_DAEMON_PATH, readFileSync(this.deps.daemonFile));

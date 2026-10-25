@@ -19,7 +19,7 @@ import { getSharedChatPresence } from "@/server/push/chatPresence";
 import { createWebPushSender } from "@/server/push/PushSender";
 import { loadVapidKeys, vapidSubject } from "@/server/push/vapid";
 import { createSandboxEnv } from "@/server/sandbox/env";
-import { getSharedKeepAwake } from "@/server/sandbox/KeepAwake";
+import { installBundledGuestFilesOnce } from "@/server/sandbox/guestFiles";
 import { getSharedSandbox } from "@/server/sandbox/sharedSandbox";
 import {
   createSecretCipher,
@@ -37,6 +37,7 @@ export function prepareDataDirectory(env: Pick<ServerEnv, "DATA_DIR">) {
   ensureDataDirectories(paths);
   const config = loadConfig(paths);
   installBundledDocsOnce(paths.docs);
+  installBundledGuestFilesOnce(paths.appBin);
 
   return { paths, config };
 }
@@ -121,14 +122,6 @@ export function createAppContainer(env: ServerEnv) {
     ),
     modelRuntime: asValue(modelRuntime),
     sandbox: asValue(sandbox),
-    keepAwake: asValue(
-      getSharedKeepAwake(paths.root, {
-        sandbox,
-        logger,
-        redactor,
-        maxMinutes: config.sandbox.maxKeepAwakeMinutes,
-      }),
-    ),
     webTransport: asValue({
       search: searchWeb,
       fetch: createPublicHttp({ origin: env.ORIGIN }),

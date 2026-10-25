@@ -8,11 +8,10 @@ export function getPaths(dataDir: string) {
   const persist = join(root, "persist");
   const config = join(persist, "config");
   const db = join(persist, "db");
-  const cache = join(root, "cache");
-  const sandboxCache = join(cache, "sandbox");
-  const sandboxImages = join(sandboxCache, "images");
-  const sandboxGondolin = join(sandboxCache, "gondolin");
-  const scratch = join(root, "scratch");
+  const local = join(root, "local");
+  const sandboxLocal = join(local, "sandbox");
+  const sandboxImages = join(sandboxLocal, "images");
+  const sandboxGondolin = join(sandboxLocal, "gondolin");
 
   return {
     root,
@@ -28,23 +27,24 @@ export function getPaths(dataDir: string) {
     appDatabaseFile: join(db, "app.sqlite"),
     agentDatabaseFile: join(db, "agent.sqlite"),
     uploads: join(persist, "uploads"),
+    workspace: join(persist, "workspace"),
+    skills: join(persist, "skills"),
+    browserProfile: join(persist, "browser"),
     mounts: join(root, "mounts"),
-    cache,
-    claudeConfig: join(cache, "claude"),
-    scratch,
-    sandboxPersist: join(persist, "sandbox"),
-    sandboxSkills: join(persist, "sandbox", "skills"),
-    docs: join(cache, "docs"),
-    sandboxCache,
+    local,
+    claudeConfig: join(local, "claude"),
+    docs: join(local, "docs"),
+    appBin: join(local, "bin"),
+    sandboxLocal,
     sandboxImages,
     sandboxCurrentImageFile: join(sandboxImages, "current"),
-    sandboxRootDisk: join(sandboxCache, "root.qcow2"),
-    sandboxOrphanedRootDisk: join(sandboxCache, "root.qcow2.orphaned"),
+    sandboxRootDisk: join(sandboxLocal, "root.qcow2"),
+    sandboxOrphanedRootDisk: join(sandboxLocal, "root.qcow2.orphaned"),
     sandboxGondolinImages: join(sandboxGondolin, "images"),
     sandboxGondolinHelpers: join(sandboxGondolin, "helpers"),
     sandboxGondolinSessions: join(sandboxGondolin, "sessions"),
     sandboxGondolinCerts: join(sandboxGondolin, "ssl"),
-    sandboxTemp: join(scratch, "sandbox"),
+    sandboxTemp: join(local, "tmp"),
   };
 }
 
@@ -54,13 +54,15 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.config,
     paths.db,
     paths.uploads,
+    paths.workspace,
+    paths.skills,
+    paths.browserProfile,
     paths.mounts,
-    paths.cache,
+    paths.local,
     paths.claudeConfig,
-    paths.scratch,
-    paths.sandboxPersist,
     paths.docs,
-    paths.sandboxCache,
+    paths.appBin,
+    paths.sandboxLocal,
     paths.sandboxTemp,
   ];
 

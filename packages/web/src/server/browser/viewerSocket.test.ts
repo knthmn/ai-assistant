@@ -193,14 +193,14 @@ describe("viewer socket", () => {
     expect(upstreams).toHaveLength(0);
   });
 
-  it("relays both ways with the viewer password and keeps the machine awake", async () => {
+  it("relays both ways with the viewer password and keeps the machine up", async () => {
     sandbox.start("/images/a");
     const viewer = connect();
     const greeting = viewer.nextMessage();
     await viewer.opened;
     expect(viewer.socket.protocol).toBe("binary");
     expect(await greeting).toBe("RFB 003.008\n");
-    expect(sandbox.awake).toBe(1);
+    expect(sandbox.viewers).toBe(1);
     expect(sandbox.holds).toBe(0);
     expect(upstreams).toEqual([
       {
@@ -217,7 +217,7 @@ describe("viewer socket", () => {
 
     viewer.socket.close();
     await viewer.closed;
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
     expect(resets()).toBe(1);
   });
 
@@ -248,7 +248,7 @@ describe("viewer socket", () => {
     viewer.socket.send(new Uint8Array(MAX_VIEWER_MESSAGE_BYTES + 1));
 
     expect(await viewer.closed).toBe(1009);
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
     expect(received).toEqual([]);
   });
 
@@ -257,16 +257,16 @@ describe("viewer socket", () => {
     const first = connect();
     const second = connect();
     await Promise.all([first.nextMessage(), second.nextMessage()]);
-    expect(sandbox.awake).toBe(2);
+    expect(sandbox.viewers).toBe(2);
 
     first.socket.close();
     await first.closed;
-    await until(() => sandbox.awake === 1);
+    await until(() => sandbox.viewers === 1);
     expect(resets()).toBe(0);
 
     second.socket.close();
     await second.closed;
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
     expect(resets()).toBe(1);
   });
 
@@ -278,7 +278,7 @@ describe("viewer socket", () => {
     upstreamPeers[0]?.close(1000, "Xvnc stopped");
 
     expect(await viewer.closed).toBe(1011);
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
   });
 
   it("closes the viewer when the browser has no viewer password", async () => {
@@ -287,7 +287,7 @@ describe("viewer socket", () => {
     const viewer = connect();
 
     expect(await viewer.closed).toBe(1013);
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
     expect(upstreams).toHaveLength(0);
   });
 
@@ -299,7 +299,7 @@ describe("viewer socket", () => {
     sandbox.stop();
 
     expect(await viewer.closed).toBe(1001);
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
     expect(resets()).toBe(0);
   });
 
@@ -311,6 +311,6 @@ describe("viewer socket", () => {
     revokeAll(getContainer().cradle.database, { passkeys: false });
 
     expect(await viewer.closed).toBe(1008);
-    await until(() => sandbox.awake === 0);
+    await until(() => sandbox.viewers === 0);
   });
 });

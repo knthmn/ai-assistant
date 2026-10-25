@@ -30,7 +30,7 @@ vi.mock("@tanstack/react-router", () => ({
 const skill: SkillDto = {
   name: "notion-tasks",
   description: "Add a task to Notion",
-  path: "/persist/skills/notion-tasks/SKILL.md",
+  path: "/app/skills/notion-tasks/SKILL.md",
   problem: null,
 };
 
@@ -78,9 +78,7 @@ describe("SkillsSection", () => {
 
     const item = await findSkill("notion-tasks");
     expect(item.getByText("Add a task to Notion")).toBeVisible();
-    expect(
-      item.getByText("/persist/skills/notion-tasks/SKILL.md"),
-    ).toBeVisible();
+    expect(item.getByText("/app/skills/notion-tasks/SKILL.md")).toBeVisible();
     expect(mocks.read).not.toHaveBeenCalled();
     expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
       "aria-expanded",

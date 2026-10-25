@@ -38,20 +38,20 @@ describe("leftovers", () => {
   it("reads the backing file of a qcow2 overlay", async () => {
     await writeFile(
       join(dir, "a.qcow2"),
-      qcow2("/data/cache/sandbox/root.qcow2"),
+      qcow2("/data/local/sandbox/root.qcow2"),
     );
     await writeFile(join(dir, "b.qcow2"), qcow2(undefined));
     await writeFile(join(dir, "c.qcow2"), "not a disk");
 
     expect(readQcow2BackingFile(join(dir, "a.qcow2"))).toBe(
-      "/data/cache/sandbox/root.qcow2",
+      "/data/local/sandbox/root.qcow2",
     );
     expect(readQcow2BackingFile(join(dir, "b.qcow2"))).toBeUndefined();
     expect(readQcow2BackingFile(join(dir, "c.qcow2"))).toBeUndefined();
   });
 
   it("removes this data directory's temp files and overlays", async () => {
-    const cache = "/data/cache/sandbox";
+    const sandboxLocal = "/data/local/sandbox";
     const own = join(dir, "own");
     const shared = join(dir, "shared");
     await mkdir(join(own, "gondolin-ssh-1234"), { recursive: true });
@@ -61,26 +61,26 @@ describe("leftovers", () => {
     await mkdir(shared);
     await writeFile(
       join(shared, "gondolin-disk-0000aaaa.qcow2"),
-      qcow2(`${cache}/root.qcow2`),
+      qcow2(`${sandboxLocal}/root.qcow2`),
     );
     await writeFile(
       join(shared, "gondolin-disk-0000bbbb.qcow2"),
-      qcow2(`${cache}/images/x/rootfs.ext4`),
+      qcow2(`${sandboxLocal}/images/x/rootfs.ext4`),
     );
     await writeFile(
       join(shared, "gondolin-disk-0000cccc.qcow2"),
-      qcow2("/other/data/cache/sandbox/root.qcow2"),
+      qcow2("/other/data/local/sandbox/root.qcow2"),
     );
     await writeFile(
       join(shared, "gondolin-disk-0000dddd.qcow2"),
-      qcow2("/backup/data/cache/sandbox/root.qcow2"),
+      qcow2("/backup/data/local/sandbox/root.qcow2"),
     );
     await writeFile(
       join(shared, "unrelated.qcow2"),
-      qcow2(`${cache}/root.qcow2`),
+      qcow2(`${sandboxLocal}/root.qcow2`),
     );
 
-    const removed = removeOrphanedFiles(cache, own, shared);
+    const removed = removeOrphanedFiles(sandboxLocal, own, shared);
 
     expect(removed.sort()).toEqual([
       join(own, "gondolin-disk-0000aaaa.qcow2"),
@@ -96,7 +96,7 @@ describe("leftovers", () => {
 
   it("stops only QEMU processes that use this data directory's images", () => {
     const killed: number[] = [];
-    const images = "/Users/me/Application Support/data/cache/sandbox/images";
+    const images = "/Users/me/Application Support/data/local/sandbox/images";
 
     const stopped = stopOrphanedVms(
       images,

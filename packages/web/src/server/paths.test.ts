@@ -25,12 +25,17 @@ describe("getPaths", () => {
     expect(paths.appDatabaseFile).toBe("/srv/data/persist/db/app.sqlite");
   });
 
-  it("backs up the sandbox files and keeps its machine state in cache", () => {
+  it("backs up the agent's files and keeps its machine state in local", () => {
     const paths = getPaths("/srv/data");
 
-    expect(paths.sandboxPersist).toBe("/srv/data/persist/sandbox");
-    expect(paths.sandboxRootDisk).toBe("/srv/data/cache/sandbox/root.qcow2");
-    expect(paths.sandboxImages).toBe("/srv/data/cache/sandbox/images");
+    expect(paths.workspace).toBe("/srv/data/persist/workspace");
+    expect(paths.skills).toBe("/srv/data/persist/skills");
+    expect(paths.browserProfile).toBe("/srv/data/persist/browser");
+    expect(paths.sandboxRootDisk).toBe("/srv/data/local/sandbox/root.qcow2");
+    expect(paths.sandboxImages).toBe("/srv/data/local/sandbox/images");
+    expect(paths.sandboxTemp).toBe("/srv/data/local/tmp");
+    expect(paths.docs).toBe("/srv/data/local/docs");
+    expect(paths.appBin).toBe("/srv/data/local/bin");
   });
 
   it("keeps every path inside the data directory", () => {
@@ -76,12 +81,15 @@ describe("ensureDataDirectories", () => {
       paths.persist,
       paths.config,
       paths.db,
+      paths.uploads,
+      paths.workspace,
+      paths.skills,
+      paths.browserProfile,
       paths.mounts,
-      paths.cache,
-      paths.scratch,
-      paths.sandboxPersist,
+      paths.local,
       paths.docs,
-      paths.sandboxCache,
+      paths.appBin,
+      paths.sandboxLocal,
       paths.sandboxTemp,
     ]) {
       expect((await stat(directory)).isDirectory()).toBe(true);

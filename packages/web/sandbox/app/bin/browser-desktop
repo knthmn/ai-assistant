@@ -5,7 +5,7 @@ set -eu
 export PATH
 export DISPLAY=:1
 
-PROFILE=/persist/browser/profile
+PROFILE=/app/browser/profile
 DOWNLOADS=/root/Downloads
 CDP_PORT=9222
 VNC_PORT=6901
@@ -16,10 +16,10 @@ STATE_DIR=/run/browser-desktop
 EMPTY_WWW=$STATE_DIR/www
 VIEWER_SECRET=$STATE_DIR/viewer-secret
 VIEWER_PASSWORDS=$STATE_DIR/viewer-passwords
-LAST_USE=$STATE_DIR/last-use
 CA_FILE=/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
 NSS_DB=/root/.pki/nssdb
-LIB=/usr/local/lib/browser-desktop
+APP_BIN=/app/bin
+POLICY_FILE=/etc/chromium/policies/managed/assistant.json
 
 alive() {
   ps -eo stat=,comm= | awk -v name="$1" '$1 !~ /^Z/ && $2 == name { found = 1 } END { exit !found }'
@@ -95,6 +95,7 @@ start() {
   if ! cdp_ready; then
     pkill -x chromium 2>/dev/null || true
     trust_gondolin_ca
+    install -D -m 644 "$APP_BIN/policies.json" "$POLICY_FILE"
     rm -f "$PROFILE"/Singleton*
     setsid chromium \
       --no-sandbox \
@@ -112,30 +113,21 @@ start() {
       exit 1
     fi
   fi
-  touch "$LAST_USE"
 }
 
 stop() {
   if cdp_ready; then
-    node "$LIB/close.mjs" "$CDP_PORT" || true
+    node "$APP_BIN/close.mjs" "$CDP_PORT" || true
     wait_for 20 chromium_gone || true
   fi
   pkill -x chromium 2>/dev/null || true
   pkill -x openbox 2>/dev/null || true
   pkill -x Xvnc 2>/dev/null || true
-  rm -f "$LAST_USE"
 }
 
 reset_screen() {
   if alive Xvnc; then
     xrandr -s "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || xrandr --fb "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || true
-  fi
-}
-
-viewer_closed() {
-  if alive Xvnc; then
-    reset_screen
-    touch "$LAST_USE"
   fi
 }
 
@@ -145,20 +137,6 @@ viewer_secret() {
   else
     exit 3
   fi
-}
-
-awake_seconds() {
-  limit=$1
-  if ! alive Xvnc || [ ! -f "$LAST_USE" ]; then
-    echo 0
-    return
-  fi
-  idle=$(($(date +%s) - $(stat -c %Y "$LAST_USE")))
-  remaining=$((limit - idle))
-  if [ "$remaining" -lt 0 ]; then
-    remaining=0
-  fi
-  echo "$remaining"
 }
 
 command=${1:-}
@@ -173,11 +151,10 @@ esac
 case "$command" in
   start) start ;;
   stop) stop ;;
-  viewer-closed) viewer_closed ;;
+  viewer-closed) reset_screen ;;
   viewer-secret) viewer_secret ;;
-  awake-seconds) awake_seconds "${2:?Usage: browser-desktop awake-seconds SECONDS}" ;;
   *)
-    echo "Usage: browser-desktop start|stop|viewer-closed|viewer-secret|awake-seconds SECONDS" >&2
+    echo "Usage: browser-desktop start|stop|viewer-closed|viewer-secret" >&2
     exit 2
     ;;
 esac

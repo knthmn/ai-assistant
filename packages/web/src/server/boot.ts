@@ -9,16 +9,10 @@ import type { Cradle } from "@/server/cradle";
 export async function shutDown(
   cradle: Pick<Cradle, "agent" | "logger"> & {
     sandbox: Pick<Cradle["sandbox"], "close">;
-    keepAwake: Pick<Cradle["keepAwake"], "close">;
     timerScheduler: Pick<Cradle["timerScheduler"], "close">;
     webhookDelivery: Pick<Cradle["webhookDelivery"], "stop">;
   },
 ) {
-  try {
-    await cradle.keepAwake.close();
-  } catch (error) {
-    cradle.logger.error({ err: error }, "Could not stop the keep-awake lease");
-  }
   try {
     await cradle.timerScheduler.close();
   } catch (error) {

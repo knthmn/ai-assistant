@@ -3,8 +3,8 @@ import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 
 import type { SshEndpoint } from "./driver.ts";
 import { SANDBOX_DAEMON_PATH, type Sandbox } from "./Sandbox.ts";
+import { HOME_VM_DIR } from "./vmPaths.ts";
 
-export const SANDBOX_CWD = "/root";
 const SANDBOX_ENV_ID = "sandbox";
 
 type SandboxControl = Pick<Sandbox, "ensureRunning" | "hold" | "onStop">;
@@ -17,7 +17,7 @@ export function createSandboxEnv(
   sandbox: SandboxControl,
   options: SandboxEnvOptions = {},
 ): ExecutionEnv {
-  let cwd = SANDBOX_CWD;
+  let cwd = HOME_VM_DIR;
   let current: { connection: Connection; env: RemoteExecutionEnv } | undefined;
 
   const currentEnv = () => {
@@ -104,7 +104,7 @@ function openEnv(sandbox: SandboxControl, options: SandboxEnvOptions) {
   const env = new RemoteExecutionEnv({
     connection,
     id: SANDBOX_ENV_ID,
-    cwd: SANDBOX_CWD,
+    cwd: HOME_VM_DIR,
   });
   return { connection, env };
 }

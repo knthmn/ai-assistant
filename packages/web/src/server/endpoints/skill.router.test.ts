@@ -11,7 +11,7 @@ describe("skillRouter", () => {
   const { getContainer, signedInHeaders } = useTestDependencies();
 
   afterEach(async () => {
-    await rm(getContainer().cradle.paths.sandboxSkills, {
+    await rm(getContainer().cradle.paths.skills, {
       recursive: true,
       force: true,
     });
@@ -24,7 +24,7 @@ describe("skillRouter", () => {
   }
 
   async function addSkill(name: string) {
-    const directory = join(getContainer().cradle.paths.sandboxSkills, name);
+    const directory = join(getContainer().cradle.paths.skills, name);
     await mkdir(directory, { recursive: true });
     await writeFile(
       join(directory, "SKILL.md"),

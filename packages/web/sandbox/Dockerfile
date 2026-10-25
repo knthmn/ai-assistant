@@ -60,9 +60,4 @@ RUN mkdir -p /opt/agent-browser \
   && npm install --prefix /opt/agent-browser --no-fund --no-audit agent-browser@${AGENT_BROWSER_VERSION} \
   && /opt/agent-browser/node_modules/.bin/agent-browser --version
 
-COPY browser/browser-desktop browser/agent-browser /usr/local/bin/
-COPY browser/close.mjs /usr/local/lib/browser-desktop/close.mjs
-COPY browser/policies.json /etc/chromium/policies/managed/assistant.json
-RUN chmod 755 /usr/local/bin/browser-desktop /usr/local/bin/agent-browser
-
 RUN echo "PATH=\"$PATH\"" > /etc/environment

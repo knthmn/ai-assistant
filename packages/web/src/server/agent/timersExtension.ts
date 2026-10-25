@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-durable";
 
 import { TIMER_NOTE_MAX_LENGTH, type TimerDto } from "@/definitions/timer.defn";
-import { DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
+import { DOCS_VM_DIR, WORKSPACE_VM_DIR } from "@/server/sandbox/vmPaths";
 import {
   describeSchedule,
   type TimerError,
@@ -37,8 +37,7 @@ export function createTimersExtension(deps: {
             Type.String({
               minLength: 1,
               maxLength: TIMER_NOTE_MAX_LENGTH,
-              description:
-                "A complete instruction to your future self: what to do, for whom and why. You may not remember this conversation when the timer fires. For recurring work that continues from its last run, keep the state in a file under /persist and say where it is.",
+              description: `A complete instruction to your future self: what to do, for whom and why. You may not remember this conversation when the timer fires. For recurring work that continues from its last run, keep the state in a file under ${WORKSPACE_VM_DIR} and say where it is.`,
             }),
           ),
           at: Type.Optional(

@@ -106,6 +106,11 @@ class FakeDriver implements SandboxDriver {
   }
 }
 
+const LINK_GUEST_COMMANDS = [
+  "find /usr/local/bin -maxdepth 1 -type l -lname '/app/bin/*' -delete",
+  'for file in /app/bin/*; do if [ -f "$file" ] && [ -x "$file" ]; then target=/usr/local/bin/${file##*/}; rm -rf "$target"; ln -s "$file" "$target"; fi; done',
+].join("\n");
+
 describe("Sandbox", () => {
   let paths: Paths;
   let driver: FakeDriver;
@@ -138,8 +143,6 @@ describe("Sandbox", () => {
       ingressPort?: number;
       beforeStop?: (vm: SandboxVm) => Promise<void>;
       beforeStopTimeoutMs?: number;
-      stayAwake?: (vm: SandboxVm) => Promise<number>;
-      stayAwakeLimitSeconds?: number;
     } = {},
   ) {
     const sandbox = new Sandbox({
@@ -162,7 +165,7 @@ describe("Sandbox", () => {
     await writeFile(join(paths.root, "daemon"), "daemon-binary");
     driver = new FakeDriver();
     accelerator = { available: true, accel: "kvm" };
-    config = configSchema.parse({}).sandbox;
+    config = configSchema.parse({ sandbox: { idleStopSeconds: 60 } }).sandbox;
     leftovers = {
       stopVms: vi.fn(() => []),
       removeFiles: vi.fn(() => []),
@@ -207,7 +210,7 @@ describe("Sandbox", () => {
       paths: {
         ...paths,
         root: longRoot,
-        sandboxTemp: `${longRoot}/scratch/sandbox`,
+        sandboxTemp: `${longRoot}/local/tmp`,
       },
       config,
       logger: pino({ level: "silent" }),
@@ -219,7 +222,7 @@ describe("Sandbox", () => {
     created.push(sandbox);
 
     await expect(sandbox.ensureRunning()).rejects.toThrow(
-      "Use a DATA_DIR of at most 53 bytes",
+      "Use a DATA_DIR of at most 59 bytes",
     );
     expect(driver.boots).toHaveLength(0);
   });
@@ -244,10 +247,13 @@ describe("Sandbox", () => {
       memory: "2G",
       cpus: 2,
       diskSize: "16G",
-      persistDir: paths.sandboxPersist,
+      workspaceDir: paths.workspace,
       mountsDir: paths.mounts,
+      skillsDir: paths.skills,
+      browserDir: paths.browserProfile,
       uploadsDir: paths.uploads,
       docsDir: paths.docs,
+      appBinDir: paths.appBin,
     });
     const vm = driver.vms[0];
     const setup = vm?.commands[0]?.join(" ") ?? "";
@@ -258,6 +264,7 @@ describe("Sandbox", () => {
       "if [ -e /usr/bin/chage ]; then chmod 2755 /usr/bin/chage; fi",
     );
     expect(setup).toContain("hostname sandbox");
+    expect(setup).toContain(LINK_GUEST_COMMANDS);
     expect(new TextDecoder().decode(vm?.files.get(SANDBOX_DAEMON_PATH))).toBe(
       "daemon-binary",
     );
@@ -373,12 +380,12 @@ describe("Sandbox", () => {
     expect(driver.vms[1]?.checkpoints).toBe(1);
   });
 
-  it("stays awake while kept awake, but does not delay closing", async () => {
+  it("stays up for a viewer, but does not delay closing", async () => {
     vi.useFakeTimers();
     await addImage("image-a");
     const sandbox = createSandbox({ closeTimeoutMs: 30_000 });
     await sandbox.ensureRunning();
-    const release = sandbox.keepAwake();
+    const release = sandbox.holdForViewer();
     const stopped = vi.fn(release);
     sandbox.onStop(stopped);
 
@@ -393,103 +400,53 @@ describe("Sandbox", () => {
     expect(driver.vms[0]?.checkpoints).toBe(1);
   });
 
-  it("keeps running for as long as the stay-awake check asks", async () => {
+  it("stays up until the keep-awake time, then stops", async () => {
     vi.useFakeTimers();
     await addImage("image-a");
-    const answers = [120, 0];
-    const stayAwake = vi.fn(() => Promise.resolve(answers.shift() ?? 0));
-    const sandbox = createSandbox({ stayAwake, stayAwakeLimitSeconds: 600 });
+    const sandbox = createSandbox();
     await sandbox.ensureRunning();
+    const until = new Date(Date.now() + 600_000);
+    sandbox.keepAwakeUntil(until);
+    expect(sandbox.awakeUntil()).toEqual(until);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(stayAwake).toHaveBeenCalledTimes(1);
-    expect(stayAwake).toHaveBeenCalledWith(driver.vms[0]);
-    expect(sandbox.state).toBe("running");
-
-    await vi.advanceTimersByTimeAsync(119_000);
+    await vi.advanceTimersByTimeAsync(599_000);
     expect(sandbox.state).toBe("running");
 
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(stayAwake).toHaveBeenCalledTimes(2);
     expect(sandbox.state).toBe("stopped");
+    expect(sandbox.awakeUntil()).toBeUndefined();
   });
 
-  it("stays awake at most the limit per idle period", async () => {
+  it("waits the idle time after a use near the end of the keep-awake time", async () => {
     vi.useFakeTimers();
     await addImage("image-a");
-    const sandbox = createSandbox({
-      stayAwake: () => Promise.resolve(300),
-      stayAwakeLimitSeconds: 400,
-    });
+    const sandbox = createSandbox();
     await sandbox.ensureRunning();
-
-    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
-    expect(sandbox.state).toBe("running");
+    sandbox.keepAwakeUntil(new Date(Date.now() + 120_000));
 
     await vi.advanceTimersByTimeAsync(100_000);
-    expect(sandbox.state).toBe("stopped");
-
-    await sandbox.ensureRunning();
     sandbox.hold()();
-    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
-    expect(sandbox.state).toBe("running");
-  });
-
-  it("gives a full stay-awake period again after a viewer closes", async () => {
-    vi.useFakeTimers();
-    await addImage("image-a");
-    const sandbox = createSandbox({
-      stayAwake: () => Promise.resolve(300),
-      stayAwakeLimitSeconds: 400,
-    });
-    await sandbox.ensureRunning();
-    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
-
-    sandbox.keepAwake()();
-    await vi.advanceTimersByTimeAsync(60_000 + 300_000);
+    await vi.advanceTimersByTimeAsync(59_000);
     expect(sandbox.state).toBe("running");
 
-    await vi.advanceTimersByTimeAsync(100_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(sandbox.state).toBe("stopped");
   });
 
-  it("stops when the stay-awake check fails", async () => {
+  it("stops after the idle time once the keep-awake time is cleared", async () => {
     vi.useFakeTimers();
     await addImage("image-a");
-    const sandbox = createSandbox({
-      stayAwake: () => Promise.reject(new Error("no browser")),
-      stayAwakeLimitSeconds: 600,
-    });
+    const sandbox = createSandbox();
     await sandbox.ensureRunning();
+    sandbox.keepAwakeUntil(new Date(Date.now() + 600_000));
+    await vi.advanceTimersByTimeAsync(30_000);
 
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    expect(sandbox.state).toBe("stopped");
-  });
-
-  it("does not stop when work starts during the stay-awake check", async () => {
-    vi.useFakeTimers();
-    await addImage("image-a");
-    let answer: (seconds: number) => void = () => undefined;
-    const sandbox = createSandbox({
-      stayAwake: () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-      stayAwakeLimitSeconds: 600,
-    });
-    await sandbox.ensureRunning();
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    const release = sandbox.hold();
-    answer(0);
-    await vi.advanceTimersByTimeAsync(0);
+    sandbox.keepAwakeUntil(undefined);
+    expect(sandbox.awakeUntil()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(59_000);
     expect(sandbox.state).toBe("running");
 
-    release();
-    await vi.advanceTimersByTimeAsync(60_000);
-    answer(0);
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(sandbox.state).toBe("stopped");
   });
 
@@ -508,7 +465,9 @@ describe("Sandbox", () => {
       path: paths.sandboxRootDisk,
       imageDir: join(paths.sandboxImages, "image-a"),
     });
-    expect(driver.vms[1]?.commands[0]?.join(" ")).not.toContain("chmod 4755");
+    const setup = driver.vms[1]?.commands[0]?.join(" ") ?? "";
+    expect(setup).not.toContain("chmod 4755");
+    expect(setup).toContain(LINK_GUEST_COMMANDS);
   });
 
   it("cleans up after an earlier run once, before the first boot", async () => {

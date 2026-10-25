@@ -39,7 +39,7 @@ const daily: TimerDto = {
 
 const once: TimerDto = {
   id: "timer-2",
-  note: `Call the dentist about the appointment that was moved, and ask whether there is a slot next week\nThe number is in /persist/contacts.md.`,
+  note: `Call the dentist about the appointment that was moved, and ask whether there is a slot next week\nThe number is in /workspace/contacts.md.`,
   kind: "once",
   cron: null,
   localAt: "2026-07-03T09:30",
@@ -98,7 +98,7 @@ describe("TimersSection", () => {
       80,
     );
     expect(
-      single.getByText(/The number is in \/persist\/contacts\.md\./),
+      single.getByText(/The number is in \/workspace\/contacts\.md\./),
     ).toBeVisible();
     expect(single.getByText("Once")).toBeVisible();
     expect(single.getByText("Friday, July 3, 2026 at 9:30 AM")).toBeVisible();

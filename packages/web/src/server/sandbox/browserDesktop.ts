@@ -1,9 +1,10 @@
 import type { SandboxVm } from "./driver.ts";
+import { APP_BIN_VM_DIR } from "./vmPaths.ts";
 
 export const BROWSER_VIEWER_PORT = 6901;
 export const KASMVNC_SOCKET_PATH = "/websockify";
 export const KASMVNC_VIEWER_USER = "viewer";
-const BROWSER_DESKTOP = "/usr/local/bin/browser-desktop";
+const BROWSER_DESKTOP = `${APP_BIN_VM_DIR}/browser-desktop`;
 const NOT_INSTALLED = 3;
 
 type Exec = Pick<SandboxVm, "exec">;
@@ -29,22 +30,6 @@ export async function stopBrowserDesktop(vm: Exec): Promise<void> {
   }
 }
 
-export async function browserAwakeSeconds(
-  vm: Exec,
-  limitSeconds: number,
-): Promise<number> {
-  if (limitSeconds <= 0) {
-    return 0;
-  }
-  const result = await vm.exec(
-    desktopCommand("awake-seconds", String(limitSeconds)),
-  );
-  const seconds = Number(result.stdout.trim());
-  return result.exitCode === 0 && Number.isInteger(seconds)
-    ? Math.min(Math.max(seconds, 0), limitSeconds)
-    : 0;
-}
-
 export async function readViewerSecret(vm: Exec): Promise<string | undefined> {
   const result = await vm.exec(desktopCommand("viewer-secret"));
   const secret = result.stdout.trim();
@@ -53,14 +38,7 @@ export async function readViewerSecret(vm: Exec): Promise<string | undefined> {
     : undefined;
 }
 
-export function browserSandboxOptions(config: {
-  browserIdleStopSeconds: number;
-}) {
-  return {
-    ingressPort: BROWSER_VIEWER_PORT,
-    beforeStop: stopBrowserDesktop,
-    stayAwake: (vm: Exec) =>
-      browserAwakeSeconds(vm, config.browserIdleStopSeconds),
-    stayAwakeLimitSeconds: config.browserIdleStopSeconds,
-  };
-}
+export const BROWSER_SANDBOX_OPTIONS = {
+  ingressPort: BROWSER_VIEWER_PORT,
+  beforeStop: stopBrowserDesktop,
+};

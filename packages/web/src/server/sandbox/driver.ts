@@ -7,10 +7,13 @@ export type SandboxVmSettings = {
   cpus: number;
   diskSize: string;
   accel: string | undefined;
-  persistDir: string;
+  workspaceDir: string;
   mountsDir: string;
+  skillsDir: string;
+  browserDir: string;
   uploadsDir: string;
   docsDir: string;
+  appBinDir: string;
 };
 
 export type ExecResult = { exitCode: number; stdout: string; stderr: string };

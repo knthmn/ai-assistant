@@ -12,7 +12,8 @@ type FakeBrowserSandbox = Cradle["sandbox"] & {
   start(imageDir: string): void;
   stop(): void;
   holds: number;
-  awake: number;
+  viewers: number;
+  awakeUntilValue: Date | undefined;
   commands: string[][];
   viewerSecret: string | undefined;
 };
@@ -24,7 +25,8 @@ export function createFakeBrowserSandbox(
   const stopListeners = new Set<() => void>();
   const sandbox: FakeBrowserSandbox = {
     holds: 0,
-    awake: 0,
+    viewers: 0,
+    awakeUntilValue: undefined,
     commands: [],
     // bearer:disable javascript_lang_hardcoded_secret
     viewerSecret: "fakeviewersecret0123",
@@ -47,14 +49,18 @@ export function createFakeBrowserSandbox(
         sandbox.holds--;
       };
     },
-    keepAwake() {
-      sandbox.awake++;
+    holdForViewer() {
+      sandbox.viewers++;
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        sandbox.awake--;
+        sandbox.viewers--;
       };
+    },
+    awakeUntil: () => sandbox.awakeUntilValue,
+    keepAwakeUntil(until) {
+      sandbox.awakeUntilValue = until;
     },
     close: () => Promise.resolve(),
     onStop(listener) {
@@ -89,6 +95,7 @@ export function createFakeBrowserSandbox(
     stop() {
       for (const listener of stopListeners) listener();
       imageDir = undefined;
+      sandbox.awakeUntilValue = undefined;
     },
   };
   return sandbox;

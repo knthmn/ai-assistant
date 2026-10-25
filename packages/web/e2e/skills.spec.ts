@@ -13,7 +13,7 @@ const expect = test.expect;
 
 function skillDirectory(name: string) {
   const dataDir = readFileSync(DATA_DIR_FILE, "utf8");
-  return join(getPaths(dataDir).sandboxSkills, name);
+  return join(getPaths(dataDir).skills, name);
 }
 
 function seedSkill(name: string) {

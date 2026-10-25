@@ -18,7 +18,7 @@ To get a file from the assistant, ask for it. For example: "Send me the report a
 
 The browser sends the message and its files in one request. The server keeps each file in `persist/uploads/<attachmentId>/<name>`. It makes the name safe: it keeps only the base name and replaces characters that are not allowed.
 
-The assistant sees the files read-only in `/uploads` on its machine. Each message shows the assistant a line `[file] /uploads/<attachmentId>/<name>` with the media type and the size. The assistant opens images with its `read` tool to see them. It can copy a file to another folder to change it.
+The assistant sees the files read-only in `/app/uploads` on its machine. Each message shows the assistant a line `[file] /app/uploads/<attachmentId>/<name>` with the media type and the size. The assistant opens images with its `read` tool to see them. It can copy a file to another folder to change it.
 
 The assistant attaches files with the `files` field of `add_message`: absolute paths on its machine, with the same limits as your files. The server copies them into `persist/uploads/`. If one file fails, the whole message fails and the assistant can retry.
 
@@ -33,7 +33,7 @@ Chat files are never deleted automatically. They are backed up with `persist/`.
 - Uploaded HTML, SVG or scripts that run on the app's origin. Files that are not images are always downloads, and every file response has `X-Content-Type-Options: nosniff` and a `sandbox` Content Security Policy.
 - A false media type from the browser or the name. Only files whose first bytes are a PNG, JPEG, GIF or WebP image show inline.
 - File names that try to leave the upload folder.
-- Changes to chat files by the assistant. `/uploads` is read-only.
+- Changes to chat files by the assistant. `/app/uploads` is read-only.
 - Access to files without a sign-in.
 
 ### What it does not protect against

@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { configSchema } from "@/server/config";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
 import { createSandboxEnv } from "@/server/sandbox/env";
+import { GUEST_FILES, installGuestFiles } from "@/server/sandbox/guestFiles";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
 import { createGondolinSandbox } from "@/server/sandbox/sharedSandbox";
 import { SecretRuntime } from "@/server/secrets/SecretRuntime";
@@ -74,6 +75,7 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
     }
     paths = getPaths(await mkdtemp(join(tmpdir(), "ai-assistant-sbx-it-")));
     ensureDataDirectories(paths);
+    installGuestFiles(paths.appBin, GUEST_FILES);
     await writeFile(paths.configFile, '{"secret":"host-only"}');
     await symlink(
       resolve(getPaths(sourceDataDir).sandboxImages),
@@ -130,7 +132,7 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
   });
 
   it(
-    "keeps installs across a restart and shares /persist with the host",
+    "keeps installs across a restart and shares /workspace with the host",
     async () => {
       const first = createSandbox(paths, 2);
       const env = createSandboxEnv(first);
@@ -145,20 +147,20 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
 
       const install = await run(
         env,
-        "DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq jq >/dev/null && jq --version && su -c 'echo su-ok' root && echo hello > /persist/hello.txt",
+        "DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq jq >/dev/null && jq --version && su -c 'echo su-ok' root && echo hello > /workspace/hello.txt",
       );
       expect(install.exitCode, install.output).toBe(0);
       expect(install.output).toContain("su-ok");
-      expect(
-        await readFile(join(paths.sandboxPersist, "hello.txt"), "utf8"),
-      ).toBe("hello\n");
+      expect(await readFile(join(paths.workspace, "hello.txt"), "utf8")).toBe(
+        "hello\n",
+      );
 
       const uploadDir = join(paths.uploads, "upload-1");
       await mkdir(uploadDir, { recursive: true });
       await writeFile(join(uploadDir, "note.txt"), "from the chat");
       const upload = await run(
         env,
-        "cat /uploads/upload-1/note.txt && ! touch /uploads/upload-1/new.txt 2>/dev/null && echo read-only",
+        "cat /app/uploads/upload-1/note.txt && ! touch /app/uploads/upload-1/new.txt 2>/dev/null && echo read-only",
       );
       expect(upload.exitCode, upload.output).toBe(0);
       expect(upload.output).toContain("from the chat");
@@ -166,10 +168,14 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
 
       const skills = await run(
         env,
-        "! test -e /app/skills && mkdir -p /persist/skills/mine && echo ok > /persist/skills/mine/SKILL.md && echo writable",
+        "! test -e /persist && mkdir -p /app/skills/mine && echo ok > /app/skills/mine/SKILL.md && mkdir -p /app/browser/profile && echo writable",
       );
       expect(skills.exitCode, skills.output).toBe(0);
       expect(skills.output).toContain("writable");
+      expect(
+        await readFile(join(paths.skills, "mine", "SKILL.md"), "utf8"),
+      ).toBe("ok\n");
+      expect(existsSync(join(paths.browserProfile, "profile"))).toBe(true);
 
       await writeFile(join(paths.docs, "index.md"), "app docs");
       const docs = await run(
@@ -180,9 +186,25 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       expect(docs.output).toContain("app docs");
       expect(docs.output).toContain("read-only");
 
+      const appBin = await run(
+        env,
+        "readlink /usr/local/bin/browser-desktop /usr/local/bin/agent-browser && test -x /app/bin/browser-desktop && ! touch /app/bin/new 2>/dev/null && echo read-only",
+      );
+      expect(appBin.exitCode, appBin.output).toBe(0);
+      expect(appBin.output).toContain(
+        "/app/bin/browser-desktop\n/app/bin/agent-browser",
+      );
+      expect(appBin.output).toContain("read-only");
+
+      const oldImage = await run(
+        env,
+        "rm /usr/local/bin/browser-desktop && printf '#!/bin/sh\\necho old\\n' > /usr/local/bin/browser-desktop && chmod 755 /usr/local/bin/browser-desktop && ln -s /app/bin/removed /usr/local/bin/removed && echo planted",
+      );
+      expect(oldImage.output).toContain("planted");
+
       const escape = await run(
         env,
-        "ln -s ../config/config.json /persist/escape; cat /persist/escape",
+        "ln -s ../config/config.json /workspace/escape; cat /workspace/escape",
       );
       expect(escape.exitCode).not.toBe(0);
       expect(escape.output).not.toContain("host-only");
@@ -194,8 +216,12 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       expect(first.state).toBe("stopped");
       expect(existsSync(paths.sandboxRootDisk)).toBe(true);
 
-      const again = await run(env, "jq --version");
+      const again = await run(
+        env,
+        "jq --version && readlink /usr/local/bin/browser-desktop && ! test -L /usr/local/bin/removed && echo relinked",
+      );
       expect(again.exitCode, again.output).toBe(0);
+      expect(again.output).toContain("/app/bin/browser-desktop\nrelinked");
       await first.close();
 
       const second = createSandbox(paths);
@@ -303,13 +329,17 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
         );
         expect(unauthenticated.output).toBe("401");
 
-        const awake = await run(
+        const viewerClosed = await run(
           env,
-          'touch -d "-20 minutes" /run/browser-desktop/last-use && browser-desktop awake-seconds 600 && browser-desktop viewer-closed && browser-desktop awake-seconds 600',
+          "browser-desktop viewer-closed && echo reset",
         );
-        const [stale, fresh] = awake.output.trim().split("\n").map(Number);
-        expect(stale).toBe(0);
-        expect(fresh).toBeGreaterThan(590);
+        expect(viewerClosed.output).toContain("reset");
+
+        const policy = await run(
+          env,
+          "cmp /app/bin/policies.json /etc/chromium/policies/managed/assistant.json && echo same",
+        );
+        expect(policy.output).toContain("same");
 
         const app = await run(
           env,

@@ -10,12 +10,13 @@ order: 2
 
 The server keeps all of its data under `DATA_DIR`. Each subdirectory has one role:
 
-| Directory  | Contents                                                                               | Backup                         |
-| ---------- | -------------------------------------------------------------------------------------- | ------------------------------ |
-| `persist/` | Configuration (`config/`), databases (`db/`), chat files and the assistant's files     | Back up                        |
-| `mounts/`  | Bind-mounted user files                                                                | Backed up by their owner       |
-| `cache/`   | Regenerable files. Deleting `cache/sandbox/root.qcow2` resets the assistant's machine. | Do not back up, safe to delete |
-| `scratch/` | Temporary files                                                                        | Do not back up, safe to delete |
+| Directory  | Contents                                                                                                                         | Backup                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `persist/` | Configuration (`config/`), databases (`db/`), chat files and the assistant's files                                               | Back up                  |
+| `mounts/`  | Bind-mounted user files                                                                                                          | Backed up by their owner |
+| `local/`   | The assistant's machine (guest images and saved disk), the rendered docs, the app's commands for the machine and temporary files | Do not back up           |
+
+`local/` can be deleted while the server is stopped. The server writes the docs and the app's commands again at the next start, but the guest image must be built again, and the assistant's machine starts fresh: everything it installed is lost (see [Reset](../features/machine.md#reset)).
 
 To back up the app, back up `persist/` only.
 
@@ -25,7 +26,8 @@ To back up the app, back up `persist/` only.
 - `persist/config/web.json` holds the web search settings and keys, and `persist/config/push.json` the notification keys.
 - `persist/config/instructions.md` holds your [instructions](../features/instructions.md) for the assistant.
 - `persist/uploads/` holds the [files from the chat](../features/files.md).
-- `persist/sandbox/` holds the files the assistant keeps in `/persist` on its machine, including its [skills](../features/skills.md) and the browser profile.
+- `persist/workspace/` holds the files the assistant keeps in `/workspace` on its machine.
+- `persist/skills/` holds the assistant's [skills](../features/skills.md), and `persist/browser/` the [browser](../features/browser.md) profile.
 
 ## config.json
 
@@ -33,15 +35,14 @@ The server reads its configuration from `persist/config/config.json` at startup.
 
 The `sandbox` block sets the assistant's machine:
 
-| Setting                  | Default                            | Meaning                                                            |
-| ------------------------ | ---------------------------------- | ------------------------------------------------------------------ |
-| `memory`                 | {{sandbox.memory}}                 | Memory of the VM.                                                  |
-| `cpus`                   | {{sandbox.cpus}}                   | CPUs of the VM.                                                    |
-| `diskSize`               | {{sandbox.diskSize}}               | Size of the VM disk.                                               |
-| `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use.                          |
-| `browserIdleStopSeconds` | {{sandbox.browserIdleStop}}        | The VM stays up this long after the last browser use.              |
-| `maxKeepAwakeMinutes`    | {{sandbox.maxKeepAwake}}           | The longest time the assistant can keep the VM awake in one lease. |
-| `allowSoftwareEmulation` | {{sandbox.allowSoftwareEmulation}} | Run the VM without hardware acceleration, about ten times slower.  |
+| Setting                  | Default                            | Meaning                                                                                           |
+| ------------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `memory`                 | {{sandbox.memory}}                 | Memory of the VM.                                                                                 |
+| `cpus`                   | {{sandbox.cpus}}                   | CPUs of the VM.                                                                                   |
+| `diskSize`               | {{sandbox.diskSize}}               | Size of the VM disk.                                                                              |
+| `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use.                                                         |
+| `maxKeepAwakeMinutes`    | {{sandbox.maxKeepAwake}}           | The longest keep-awake time the assistant can set at once. At most {{sandbox.maxKeepAwakeLimit}}. |
+| `allowSoftwareEmulation` | {{sandbox.allowSoftwareEmulation}} | Run the VM without hardware acceleration, about ten times slower.                                 |
 
 ## Encryption key
 

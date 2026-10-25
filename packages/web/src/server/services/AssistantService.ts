@@ -48,10 +48,6 @@ export class AssistantService {
       .then((extensions) => this.deps.agent.start(extensions))
       .then(() => {
         this.deps.timerScheduler.start(this.deps.timer);
-        this.deps.keepAwake.start({
-          agent: this.deps.agent,
-          activity: this.deps.activity,
-        });
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
       })
@@ -78,7 +74,6 @@ export class AssistantService {
     const extensions = [
       createCoreExtension({
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
-        browserIdleStopSeconds: this.deps.config.sandbox.browserIdleStopSeconds,
         timeZone: userTimeZone,
       }),
       createInstructionsExtension({ instructions: this.deps.instructions }),
@@ -123,8 +118,11 @@ export class AssistantService {
       createWebhookExtension({ webhook: this.deps.webhook }),
       createSkillsExtension({ skill: this.deps.skill }),
       createKeepAwakeExtension({
-        keepAwake: this.deps.keepAwake,
+        sandbox: this.deps.sandbox,
+        activity: this.deps.activity,
+        logger: this.deps.logger,
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
+        maxMinutes: this.deps.config.sandbox.maxKeepAwakeMinutes,
       }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));

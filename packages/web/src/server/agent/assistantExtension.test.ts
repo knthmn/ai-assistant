@@ -78,7 +78,7 @@ describe("formatUserInput", () => {
     });
 
     expect(input).toBe(
-      "[2026-01-05 15:07 +00:00]\n[file] /uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
+      "[2026-01-05 15:07 +00:00]\n[file] /app/uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
     );
   });
 });

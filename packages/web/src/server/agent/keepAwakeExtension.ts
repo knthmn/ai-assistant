@@ -5,83 +5,114 @@ import {
   section,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
+import type { Logger } from "pino";
 
 import { describeDuration } from "@/server/agent/describeDuration";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import {
-  KEEP_AWAKE_REASON_MAX_LENGTH,
-  type KeepAwake,
-  type KeepAwakeError,
-  type KeepAwakeLease,
-} from "@/server/sandbox/KeepAwake";
+  type Sandbox,
+  SandboxUnavailableError,
+} from "@/server/sandbox/Sandbox";
+import type { ActivityService } from "@/server/services/ActivityService";
 
 export const KEEP_AWAKE_EXTENSION_NAME = "keep-awake";
+const REASON_MAX_LENGTH = 200;
 
-function describeLease(lease: KeepAwakeLease | undefined): string {
-  if (lease === undefined) return "No keep-awake lease is active.";
-  return lease.state === "active"
-    ? `A keep-awake lease is active until ${formatLocalTime(lease.expiresAt)}. Reason: ${lease.reason}`
-    : `The keep-awake lease ended at ${formatLocalTime(lease.expiresAt)}. The machine stops soon unless you renew it. Reason: ${lease.reason}`;
+export function describeAwakeUntil(until: Date | undefined): string {
+  return until === undefined
+    ? "No keep-awake time is set."
+    : `The machine stays awake until ${formatLocalTime(until)}, also when nothing uses it.`;
 }
 
 export function createKeepAwakeExtension(deps: {
-  keepAwake: Pick<KeepAwake, "maxMinutes" | "keep" | "release" | "current">;
+  sandbox: Pick<Sandbox, "ensureRunning" | "awakeUntil" | "keepAwakeUntil">;
+  activity: Pick<ActivityService, "append">;
+  logger: Logger;
   idleStopSeconds: number;
+  maxMinutes: number;
 }) {
-  const { keepAwake, idleStopSeconds } = deps;
+  const { sandbox, idleStopSeconds, maxMinutes } = deps;
+  const idle = describeDuration(idleStopSeconds);
+  const log = (text: string) => {
+    const result = deps.activity.append({ level: "info", text });
+    if (result.isErr()) {
+      deps.logger.warn(
+        { error: result.error },
+        "Could not log the keep-awake activity",
+      );
+    }
+  };
   return defineExtension({
     name: KEEP_AWAKE_EXTENSION_NAME,
-    sections: [section("keep-awake", () => describeLease(keepAwake.current()))],
+    sections: [
+      section("keep-awake", () => describeAwakeUntil(sandbox.awakeUntil())),
+    ],
     tools: [
       defineTool({
         name: "keep_machine_awake",
-        description:
-          "Keep your machine running for the given minutes, so that background work such as a long build, a download or a server continues. Replaces the current lease. When the lease ends, you get a [keep-awake] input, and the machine stays up a short time so that you can check the work and renew. A lease also ends when the app restarts. Call release_machine when the work is done.",
+        description: `Keep your machine running until the given minutes from now, also when nothing uses it, so that background work such as a long build, a download or a server continues. Without it, the machine stops ${idle} after its last use. A new call replaces the time. Nothing wakes you when the time ends: the machine then stops unless it was used in the last ${idle}. To check the work or to extend the time, set a timer with set_timer before the time ends. The time is lost when the app restarts. Call release_machine when the work is done.`,
         parameters: Type.Object({
           minutes: Type.Integer({
             minimum: 1,
-            maximum: keepAwake.maxMinutes,
+            maximum: maxMinutes,
             description: "How long to keep the machine awake, from now.",
           }),
           reason: Type.String({
             minLength: 1,
-            maxLength: KEEP_AWAKE_REASON_MAX_LENGTH,
+            maxLength: REASON_MAX_LENGTH,
             description: "What runs in the background, such as a build.",
           }),
         }),
         execute: async (args) => {
-          const result = await keepAwake.keep(args);
-          return result.isErr()
-            ? errorResult(errorText(result.error))
-            : textResult(
-                `The machine stays awake until ${formatLocalTime(result.value.expiresAt)}.`,
+          const reason = args.reason.trim();
+          if (reason === "") {
+            return errorResult(
+              "reason must not be blank. The keep-awake time was not changed.",
+            );
+          }
+          try {
+            await sandbox.ensureRunning();
+          } catch (error) {
+            if (error instanceof SandboxUnavailableError) {
+              const message = error.message.endsWith(".")
+                ? error.message
+                : `${error.message}.`;
+              return errorResult(
+                `${message} The keep-awake time was not changed.`,
               );
+            }
+            throw error;
+          }
+          const until = new Date(Date.now() + args.minutes * 60_000);
+          sandbox.keepAwakeUntil(until);
+          log(
+            `Kept the machine awake until ${formatLocalTime(until)}: ${reason}`,
+          );
+          return textResult(
+            `The machine stays awake until ${formatLocalTime(until)}.`,
+          );
         },
       }),
       defineTool({
         name: "release_machine",
-        description:
-          "End the keep-awake lease, so that the machine can stop when it is not used.",
+        description: `Clear the keep-awake time, so that the machine stops ${idle} after its last use.`,
         parameters: Type.Object({}),
         replay: "safe",
-        execute: () =>
-          Promise.resolve(
+        execute: () => {
+          if (sandbox.awakeUntil() === undefined) {
+            return Promise.resolve(textResult("No keep-awake time was set."));
+          }
+          sandbox.keepAwakeUntil(undefined);
+          log("Cleared the keep-awake time");
+          return Promise.resolve(
             textResult(
-              keepAwake.release() === undefined
-                ? "No keep-awake lease was active."
-                : `Released the keep-awake lease. The machine stops ${describeDuration(idleStopSeconds)} after its last use.`,
+              `Cleared the keep-awake time. The machine stops ${idle} after its last use.`,
             ),
-          ),
+          );
+        },
       }),
     ],
   });
-}
-
-function errorText(error: KeepAwakeError): string {
-  const message = error.data.message.endsWith(".")
-    ? error.data.message
-    : `${error.data.message}.`;
-  return `${message} The lease was not changed.`;
 }
 
 function textResult(text: string): ToolExecutionResult {

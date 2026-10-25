@@ -42,7 +42,7 @@ export function readQcow2BackingFile(path: string): string | undefined {
 }
 
 export function removeOrphanedFiles(
-  sandboxCache: string,
+  sandboxLocal: string,
   sandboxTemp: string,
   sharedTemp = process.platform === "darwin" ? "/tmp" : tmpdir(),
 ): string[] {
@@ -68,7 +68,7 @@ export function removeOrphanedFiles(
     } catch {
       continue;
     }
-    if (backing !== undefined && isInside(sandboxCache, backing)) {
+    if (backing !== undefined && isInside(sandboxLocal, backing)) {
       rmSync(path, { force: true });
       removed.push(path);
     }

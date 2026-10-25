@@ -21,6 +21,7 @@ import { REPLY_REMINDER } from "@/server/agent/agentState";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { toolSourceId } from "@/server/agent/toolSourceId";
+import { UPLOADS_VM_DIR } from "@/server/sandbox/vmPaths";
 import { formatSize } from "@/server/uploads/formatSize";
 
 export const ASSISTANT_EXTENSION_NAME = "assistant";
@@ -104,8 +105,6 @@ export function createAssistantExtension(deps: {
     ],
   });
 }
-
-export const UPLOADS_VM_DIR = "/uploads";
 
 export function formatUserInput(message: MessageDto): string {
   const lines = [`[${formatLocalTime(message.createdAt)}]`];

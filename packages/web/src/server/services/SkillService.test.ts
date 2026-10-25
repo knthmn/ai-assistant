@@ -19,7 +19,7 @@ describe("SkillService", () => {
 
   afterEach(async () => {
     const { paths } = getContainer().cradle;
-    await rm(paths.sandboxSkills, { recursive: true, force: true });
+    await rm(paths.skills, { recursive: true, force: true });
   });
 
   async function addSkill(
@@ -28,7 +28,7 @@ describe("SkillService", () => {
     extra: Record<string, string> = {},
   ) {
     const { paths } = getContainer().cradle;
-    const directory = join(paths.sandboxSkills, name);
+    const directory = join(paths.skills, name);
     await mkdir(directory, { recursive: true });
     await writeFile(
       join(directory, "SKILL.md"),
@@ -48,13 +48,13 @@ describe("SkillService", () => {
       {
         name: "secrets",
         description: "Use secrets",
-        path: "/persist/skills/secrets/SKILL.md",
+        path: "/app/skills/secrets/SKILL.md",
         problem: null,
       },
       {
         name: "weather",
         description: "Check the weather",
-        path: "/persist/skills/weather/SKILL.md",
+        path: "/app/skills/weather/SKILL.md",
         problem: null,
       },
     ]);
@@ -78,7 +78,7 @@ describe("SkillService", () => {
 
   it("has no body for a skill without a readable SKILL.md", async () => {
     const { paths, skill } = getContainer().cradle;
-    await mkdir(join(paths.sandboxSkills, "empty"), { recursive: true });
+    await mkdir(join(paths.skills, "empty"), { recursive: true });
 
     expect((await skill.read("empty"))._unsafeUnwrap()).toEqual({
       body: null,
@@ -92,14 +92,14 @@ describe("SkillService", () => {
     try {
       await mkdir(join(outside, "target"), { recursive: true });
       await writeFile(join(outside, "target", "SKILL.md"), "host file");
-      await mkdir(paths.sandboxSkills, { recursive: true });
-      await symlink(join(outside, "target"), join(paths.sandboxSkills, "link"));
+      await mkdir(paths.skills, { recursive: true });
+      await symlink(join(outside, "target"), join(paths.skills, "link"));
 
       expect((await skill.read("link")).isErr()).toBe(true);
       expect((await skill.delete("link")).isErr()).toBe(true);
 
-      await rm(paths.sandboxSkills, { recursive: true, force: true });
-      await symlink(outside, paths.sandboxSkills);
+      await rm(paths.skills, { recursive: true, force: true });
+      await symlink(outside, paths.skills);
       expect((await skill.read("target")).isErr()).toBe(true);
       expect((await skill.delete("target")).isErr()).toBe(true);
       expect((await skill.list()).skills).toEqual([]);
@@ -107,7 +107,7 @@ describe("SkillService", () => {
         true,
       );
     } finally {
-      await rm(paths.sandboxSkills, { force: true, recursive: true });
+      await rm(paths.skills, { force: true, recursive: true });
       await rm(outside, { recursive: true, force: true });
     }
   });
@@ -117,11 +117,11 @@ describe("SkillService", () => {
     async () => {
       await addSkill("locked", "Locked", { "scripts/run.sh": "x" });
       const { paths, skill } = getContainer().cradle;
-      await chmod(join(paths.sandboxSkills, "locked", "scripts"), 0o000);
-      await chmod(join(paths.sandboxSkills, "locked"), 0o000);
+      await chmod(join(paths.skills, "locked", "scripts"), 0o000);
+      await chmod(join(paths.skills, "locked"), 0o000);
 
       expect((await skill.delete("locked")).isOk()).toBe(true);
-      await expect(stat(join(paths.sandboxSkills, "locked"))).rejects.toThrow();
+      await expect(stat(join(paths.skills, "locked"))).rejects.toThrow();
     },
   );
 
@@ -131,7 +131,7 @@ describe("SkillService", () => {
     try {
       await chmod(outside, 0o755);
       await addSkill("linked", "Linked");
-      await symlink(outside, join(paths.sandboxSkills, "linked", "host"));
+      await symlink(outside, join(paths.skills, "linked", "host"));
 
       expect((await skill.delete("linked")).isOk()).toBe(true);
       expect((await stat(outside)).mode & 0o777).toBe(0o755);
@@ -143,12 +143,9 @@ describe("SkillService", () => {
   it("counts skill folders beyond the scan limit", async () => {
     const { paths, skill } = getContainer().cradle;
     for (let index = 0; index < 201; index++) {
-      await mkdir(
-        join(paths.sandboxSkills, `s-${String(index).padStart(3, "0")}`),
-        {
-          recursive: true,
-        },
-      );
+      await mkdir(join(paths.skills, `s-${String(index).padStart(3, "0")}`), {
+        recursive: true,
+      });
     }
 
     const list = await skill.list();
@@ -163,7 +160,7 @@ describe("SkillService", () => {
     const { skill, paths } = getContainer().cradle;
 
     expect((await skill.delete("weather")).isOk()).toBe(true);
-    await expect(stat(join(paths.sandboxSkills, "weather"))).rejects.toThrow();
+    await expect(stat(join(paths.skills, "weather"))).rejects.toThrow();
     expect((await skill.delete("weather"))._unsafeUnwrapErr()).toEqual({
       type: "SKILL_NOT_FOUND",
     });

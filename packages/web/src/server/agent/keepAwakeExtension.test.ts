@@ -37,7 +37,6 @@ describe("keep-awake extension", () => {
   });
 
   afterEach(async () => {
-    getContainer().cradle.keepAwake.release();
     await getContainer().cradle.agent.close();
     sandbox.stop();
     nukeAppState();
@@ -58,23 +57,24 @@ describe("keep-awake extension", () => {
     );
   }
 
-  it("keeps the machine awake, shows the lease and releases it", async () => {
+  it("sets the keep-awake time, shows it and clears it", async () => {
     sandbox.start(tmpdir());
     const seen: string[] = [];
-    let awakeDuringRun = 0;
+    let untilDuringRun: Date | undefined;
     const collect =
       (next: () => ReturnType<typeof call>) =>
       (context: { messages: Message[] }) => {
         seen.push(JSON.stringify(context.messages.slice(-2)));
         return next();
       };
+    const before = Date.now();
     faux.setResponses([
       (context) => {
         seen.push(JSON.stringify(context.messages));
         return call("keep_machine_awake", { minutes: 90, reason: "build" });
       },
       collect(() => {
-        awakeDuringRun = sandbox.awake;
+        untilDuringRun = sandbox.awakeUntilValue;
         return call("release_machine", {});
       }),
       collect(() => call("release_machine", {})),
@@ -83,26 +83,65 @@ describe("keep-awake extension", () => {
 
     await send("Build the project in the background");
 
-    expect(seen[0]).toContain("No keep-awake lease is active.");
+    expect(seen[0]).toContain("No keep-awake time is set.");
     expect(seen[1]).toContain("The machine stays awake until ");
-    expect(seen[1]).toContain("A keep-awake lease is active until ");
-    expect(seen[1]).toContain("Reason: build");
-    expect(awakeDuringRun).toBe(1);
+    const untilMs = untilDuringRun?.getTime() ?? 0;
+    expect(untilMs).toBeGreaterThanOrEqual(before + 90 * 60_000);
+    expect(untilMs).toBeLessThanOrEqual(Date.now() + 90 * 60_000);
     expect(seen[2]).toContain(
-      "Released the keep-awake lease. The machine stops a minute after its last use.",
+      "Cleared the keep-awake time. The machine stops 6 hours after its last use.",
     );
-    expect(seen[3]).toContain("No keep-awake lease was active.");
-    expect(sandbox.awake).toBe(0);
+    expect(seen[3]).toContain("No keep-awake time was set.");
+    expect(sandbox.awakeUntilValue).toBeUndefined();
     expect(
       getContainer()
         .cradle.activity.list({ limit: 50, minLevel: "info" })
         .entries.map((entry) => entry.text),
     ).toEqual(
       expect.arrayContaining([
-        "Released the keep-awake lease: build",
+        "Cleared the keep-awake time",
         expect.stringMatching(/^Kept the machine awake until .*: build$/),
       ]),
     );
+  });
+
+  it("shows the keep-awake time in the prompt and tells to set a timer", async () => {
+    sandbox.start(tmpdir());
+    sandbox.keepAwakeUntil(new Date(Date.now() + 60 * 60_000));
+    let seen = "";
+    faux.setResponses([
+      (context) => {
+        seen = JSON.stringify(context);
+        return call("add_message", { text: "Ok", level: "normal" });
+      },
+    ]);
+
+    await send("How is the build?");
+
+    expect(seen).toContain("The machine stays awake until ");
+    expect(seen).toContain("also when nothing uses it.");
+    expect(seen).toContain(
+      "To check the work or to extend the time, set a timer with set_timer before the time ends.",
+    );
+  });
+
+  it("rejects a blank reason", async () => {
+    sandbox.start(tmpdir());
+    let seen = "";
+    faux.setResponses([
+      call("keep_machine_awake", { minutes: 5, reason: "   " }),
+      (context) => {
+        seen = JSON.stringify(context.messages.at(-1));
+        return call("add_message", { text: "Sorry", level: "normal" });
+      },
+    ]);
+
+    await send("Build the project in the background");
+
+    expect(seen).toContain(
+      "reason must not be blank. The keep-awake time was not changed.",
+    );
+    expect(sandbox.awakeUntilValue).toBeUndefined();
   });
 
   it("explains that the machine is not available", async () => {
@@ -118,9 +157,9 @@ describe("keep-awake extension", () => {
     await send("Build the project in the background");
 
     expect(seen).toContain(
-      "The sandbox is unavailable: it is not started. The lease was not changed.",
+      "The sandbox is unavailable: it is not started. The keep-awake time was not changed.",
     );
     expect(seen).toContain('"isError":true');
-    expect(sandbox.awake).toBe(0);
+    expect(sandbox.awakeUntilValue).toBeUndefined();
   });
 });

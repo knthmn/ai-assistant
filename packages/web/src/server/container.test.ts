@@ -40,7 +40,8 @@ describe("prepareDataDirectory", () => {
     const { paths, config } = prepareDataDirectory({ DATA_DIR: dataDir });
 
     expect(config).toEqual(configSchema.parse({}));
-    expect((await stat(paths.scratch)).isDirectory()).toBe(true);
+    expect((await stat(paths.sandboxTemp)).isDirectory()).toBe(true);
+    expect((await stat(paths.workspace)).isDirectory()).toBe(true);
     expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual(
       config,
     );
@@ -59,6 +60,16 @@ describe("prepareDataDirectory", () => {
     expect(timers).toContain(
       `at most every ${docValues["timers.minInterval"] ?? ""}`,
     );
+  });
+
+  it("installs the app's guest files for /app/bin", async () => {
+    const { paths } = prepareDataDirectory({ DATA_DIR: dataDir });
+
+    const script = await stat(join(paths.appBin, "browser-desktop"));
+    expect(script.mode & 0o111).not.toBe(0);
+    expect(
+      await readFile(join(paths.appBin, "agent-browser"), "utf8"),
+    ).toContain("/app/bin/browser-desktop start");
   });
 
   it("throws when the config file is invalid", async () => {

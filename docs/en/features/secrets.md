@@ -72,7 +72,7 @@ Values are encrypted with AES-256-GCM in `persist/db/app.sqlite` (see [Encryptio
 - An approved host that echoes the value back in a response.
 - Guessing. Inject protects only values that are hard to guess, such as API tokens. Use inject with long random values, not with short passwords.
 - Changed or encoded values, screenshots, images and binary output. Redaction finds exact text only.
-- Values that the assistant copied to `/persist` or the VM disk, and requests already sent. Deleting a secret does not revoke it at the provider.
+- Values that the assistant copied to `/workspace` or the VM disk, and requests already sent. Deleting a secret does not revoke it at the provider.
 - Old values after a restart. Replaced values are redacted only until the server restarts.
 - A compromised server. Encryption protects the values at rest only. Without the key, the values are lost.
 - Secrets in notes and skills. The app stores them as written. Only tool output that the model gets is redacted.

@@ -8,7 +8,8 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { localDaemon } from "@earendil-works/pi-env";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createSandboxEnv, SANDBOX_CWD } from "@/server/sandbox/env";
+import { createSandboxEnv } from "@/server/sandbox/env";
+import { HOME_VM_DIR } from "@/server/sandbox/vmPaths";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -78,7 +79,7 @@ describe("createSandboxEnv", () => {
     });
 
     expect(env.id).toBe("sandbox");
-    expect(env.cwd).toBe(SANDBOX_CWD);
+    expect(env.cwd).toBe(HOME_VM_DIR);
     expect(sandbox.starts).toBe(0);
 
     env.cwd = dir;

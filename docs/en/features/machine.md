@@ -18,22 +18,25 @@ Build the guest image once before the first use (see [Install with Docker](../se
 
 ### Paths
 
-| Path in the VM | On the host                | Notes                                                                  |
-| -------------- | -------------------------- | ---------------------------------------------------------------------- |
-| `/`            | `cache/sandbox/root.qcow2` | Installed software. Not backed up, and lost when the machine is reset. |
-| `/persist`     | `persist/sandbox/`         | Backed up. The assistant keeps everything that matters here.           |
-| `/mounts`      | `mounts/`                  | Your files. Use real folders or bind mounts, not symbolic links.       |
-| `/uploads`     | `persist/uploads/`         | Files from the chat. Read-only.                                        |
-| `/app/docs`    | `cache/docs/`              | This documentation. Read-only.                                         |
-| `/tmp`         | VM memory                  | Lost when the VM stops.                                                |
+| Path in the VM | On the host                | Notes                                                                                                          |
+| -------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `/`            | `local/sandbox/root.qcow2` | Installed software. Not backed up, and lost when the machine is reset. `/root` is the home and working folder. |
+| `/workspace`   | `persist/workspace/`       | The assistant's own folder. Backed up. The assistant keeps everything that must last here.                     |
+| `/mounts`      | `mounts/`                  | Your files. Use real folders or bind mounts, not symbolic links.                                               |
+| `/app/skills`  | `persist/skills/`          | The assistant's [skills](skills.md).                                                                           |
+| `/app/browser` | `persist/browser/`         | The [browser](browser.md) profile.                                                                             |
+| `/app/uploads` | `persist/uploads/`         | Files from the chat. Read-only.                                                                                |
+| `/app/docs`    | `local/docs/`              | This documentation. Read-only.                                                                                 |
+| `/app/bin`     | `local/bin/`               | The app's commands, such as the browser scripts. Read-only. They come with each version of the app.            |
+| `/tmp`         | VM memory                  | Lost when the VM stops.                                                                                        |
 
-The assistant sees only these paths. The server never gives it host paths.
+The folders in `/app` belong to the app: the app defines what they contain and how they are laid out. `/workspace` has no fixed layout. The assistant sees only these paths. The server never gives it host paths.
 
 ### Stops and saves
 
-The VM stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without a tool call or a reply in progress. Background processes in the VM do not survive a stop. To keep long background work running, the assistant can keep the machine awake (see [Keep the machine awake](keep-awake.md)).
+The VM stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without a tool call or a reply in progress. A running VM holds its memory (`sandbox.memory`) on the host. Background processes and `/tmp` do not survive a stop. To keep long background work running, the assistant can keep the machine awake (see [Keep the machine awake](keep-awake.md)).
 
-The VM saves its disk to `cache/sandbox/root.qcow2` when it stops and when the server shuts down (SIGTERM or SIGINT). Each save copies everything the assistant installed, so a large disk makes saves slower. The server logs the duration and size of each save. Changes since the last save are lost if the server crashes.
+The VM saves its disk to `local/sandbox/root.qcow2` when it stops and when the server shuts down (SIGTERM or SIGINT). Each save copies everything the assistant installed, so a large disk makes saves slower. The server logs the duration and size of each save. Changes since the last save are lost if the server crashes.
 
 ### Network
 
@@ -51,11 +54,11 @@ The server inspects HTTPS requests from the VM to put secret values into them (s
 
 The VM needs hardware acceleration: HVF on macOS, `/dev/kvm` on Linux. Without it, tool calls fail with the reason. Set `sandbox.allowSoftwareEmulation` in `config.json` to run it about ten times slower instead. `sandbox.memory`, `sandbox.cpus` and `sandbox.diskSize` set the VM size (see [Configuration and data](../setup/configuration.md#configjson)).
 
-The server sets `TMPDIR` to `scratch/sandbox/`. On Linux, Gondolin puts the VM sockets there, so `DATA_DIR` must be at most 53 bytes long. On macOS, Gondolin keeps the running VM disk and its sockets in `/tmp`.
+The server sets `TMPDIR` to `local/tmp/`. On Linux, Gondolin puts the running VM disk and the VM sockets there, so `DATA_DIR` must be at most 59 bytes long. On macOS, Gondolin keeps the running VM disk and its sockets in `/tmp`.
 
 ### Reset
 
-A saved disk keeps the image it was made from. A new image applies after a reset: stop the server and delete `cache/sandbox/root.qcow2`. This removes everything the assistant installed outside `/persist`.
+A saved disk keeps the image it was made from. A new image applies after a reset: stop the server and delete `local/sandbox/root.qcow2`. This removes everything the assistant installed or saved outside `/workspace` and the folders in `/app`.
 
 ## Security
 
@@ -68,7 +71,7 @@ A saved disk keeps the image it was made from. A new image applies after a reset
 
 ### What it does not protect against
 
-- Anything the assistant does inside the VM. It is root there, and it can send anything in the VM to the internet: files in `/persist`, `/mounts` and `/uploads`, and revealed secrets.
+- Anything the assistant does inside the VM. It is root there, and it can send anything in the VM to the internet: files in `/workspace`, `/mounts` and `/app`, and revealed secrets.
 - Changes to your files in `/mounts`. The folder is writable. Only the assistant's rules limit changes.
 - Services that are reachable from the internet, including other public services on the same host or CDN as the app.
 - Changes lost in a crash between two saves.

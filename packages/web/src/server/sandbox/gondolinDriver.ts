@@ -14,7 +14,8 @@ import {
   type GondolinStatePaths,
 } from "./gondolinState.ts";
 import { createSecretHttpHooks, type SecretHookSource } from "./secretHooks.ts";
-import { DOCS_VM_DIR } from "./vmPaths.ts";
+import { vmMounts } from "./vmMounts.ts";
+import { TMP_VM_DIR } from "./vmPaths.ts";
 
 type Gondolin = typeof import("@earendil-works/gondolin");
 type Vm = InstanceType<Gondolin["VM"]>;
@@ -51,20 +52,19 @@ export function createGondolinDriver(
           ...(settings.accel === undefined ? {} : { accel: settings.accel }),
         },
         rootfs: { size: settings.diskSize },
-        tmpfs: { "/tmp": { size: "50%" } },
+        tmpfs: { [TMP_VM_DIR]: { size: "50%" } },
         memory: settings.memory,
         cpus: settings.cpus,
         vfs: {
-          mounts: {
-            "/persist": new RealFSProvider(settings.persistDir),
-            "/mounts": new RealFSProvider(settings.mountsDir),
-            "/uploads": new ReadonlyProvider(
-              new RealFSProvider(settings.uploadsDir),
-            ),
-            [DOCS_VM_DIR]: new ReadonlyProvider(
-              new RealFSProvider(settings.docsDir),
-            ),
-          },
+          mounts: Object.fromEntries(
+            Object.entries(vmMounts(settings)).map(([path, mount]) => {
+              const provider = new RealFSProvider(mount.hostDir);
+              return [
+                path,
+                mount.readOnly ? new ReadonlyProvider(provider) : provider,
+              ];
+            }),
+          ),
         },
         sessionLabel: "ai-assistant",
         httpHooks,

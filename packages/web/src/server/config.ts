@@ -4,14 +4,19 @@ import * as z from "zod";
 
 import type { Paths } from "@/server/paths";
 
+export const MAX_KEEP_AWAKE_MINUTES_LIMIT = 10_080;
+
 const sandboxConfigSchema = z
   .object({
     memory: z.string().min(1).default("2G"),
     cpus: z.int().min(1).default(2),
     diskSize: z.string().min(1).default("16G"),
-    idleStopSeconds: z.int().min(1).default(60),
-    browserIdleStopSeconds: z.int().min(0).default(600),
-    maxKeepAwakeMinutes: z.int().min(1).default(1440),
+    idleStopSeconds: z.int().min(1).default(21_600),
+    maxKeepAwakeMinutes: z
+      .int()
+      .min(1)
+      .max(MAX_KEEP_AWAKE_MINUTES_LIMIT)
+      .default(1440),
     allowSoftwareEmulation: z.boolean().default(false),
   })
   .strict();

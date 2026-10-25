@@ -91,7 +91,7 @@ describe("system prompt", () => {
   afterEach(async () => {
     const { agent, instructions, paths } = getContainer().cradle;
     await agent.close();
-    await rm(paths.sandboxSkills, { recursive: true, force: true });
+    await rm(paths.skills, { recursive: true, force: true });
     nukeAppState();
     faux.setResponses([]);
     instructions.set("")._unsafeUnwrap();
@@ -100,9 +100,9 @@ describe("system prompt", () => {
   it("matches the main agent and subagent prompts", async () => {
     const { assistant, instructions, message, paths } = getContainer().cradle;
     instructions.set("Reply in German.")._unsafeUnwrap();
-    await mkdir(join(paths.sandboxSkills, "weather"), { recursive: true });
+    await mkdir(join(paths.skills, "weather"), { recursive: true });
     await writeFile(
-      join(paths.sandboxSkills, "weather", "SKILL.md"),
+      join(paths.skills, "weather", "SKILL.md"),
       "---\nname: weather\ndescription: Check the weather for a city.\n---\n",
     );
     let main = "";

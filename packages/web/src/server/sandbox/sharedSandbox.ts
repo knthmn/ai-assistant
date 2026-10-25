@@ -4,7 +4,7 @@ import type { Logger } from "pino";
 import type { SandboxConfig } from "../config.ts";
 import type { Paths } from "../paths.ts";
 import type { SecretRuntime } from "../secrets/SecretRuntime.ts";
-import { browserSandboxOptions } from "./browserDesktop.ts";
+import { BROWSER_SANDBOX_OPTIONS } from "./browserDesktop.ts";
 import { createGondolinDriver, detectAccelerator } from "./gondolinDriver.ts";
 import { Sandbox } from "./Sandbox.ts";
 
@@ -21,7 +21,7 @@ export function createGondolinSandbox(
 ): Sandbox {
   return new Sandbox({
     driver: createGondolinDriver(paths, secrets, appOrigin),
-    ...browserSandboxOptions(config),
+    ...BROWSER_SANDBOX_OPTIONS,
     paths,
     config,
     logger: deps.logger,

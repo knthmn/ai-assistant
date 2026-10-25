@@ -16,7 +16,7 @@ Open Behavior > Skills to see the skills, their instructions and their other fil
 
 ## How it works
 
-Skills are folders in `/persist/skills` on the assistant's machine (`persist/sandbox/skills/` on the host). The assistant manages them with its file tools. Each folder has the name of the skill and a `SKILL.md` file. Scripts and reference files go in the same folder. `SKILL.md` refers to them with paths relative to the folder.
+Skills are folders in `/app/skills` on the assistant's machine (`persist/skills/` on the host). The assistant manages them with its file tools. Each folder has the name of the skill and a `SKILL.md` file. Scripts and reference files go in the same folder. `SKILL.md` refers to them with paths relative to the folder.
 
 `SKILL.md` starts with YAML frontmatter between `---` lines:
 
@@ -44,7 +44,7 @@ Skills never override the other rules of the prompt, such as the rules for secre
 
 - A skill description that changes the structure of the prompt. Each skill is on one line, and `&`, `<` and `>` are escaped.
 - Skills that override other rules. The prompt says that skills never do.
-- Symbolic links, very large files and many folders in `/persist/skills`.
+- Symbolic links, very large files and many folders in `/app/skills`.
 
 ### What it does not protect against
 

@@ -32,10 +32,10 @@ If the assistant does not answer, the server logs a warning with the reason, for
 
 The person who runs the server installs [Claude Code](https://code.claude.com/docs/en/setup) on it, for example with `npm install -g @anthropic-ai/claude-code`, or sets `CLAUDE_PATH` to the `claude` program. Settings warns when the server cannot find it. Each model request to Claude runs `claude -p`:
 
-- `claude` gets the access token of the sign-in and its own config folder, `cache/claude`. `claude auth login` and `~/.claude` are not used.
+- `claude` gets the access token of the sign-in and its own config folder, `local/claude`. `claude auth login` and `~/.claude` are not used.
 - `claude` gets only `PATH`, `HOME`, the temporary folder and locale variables from the server environment, so server secrets do not reach it.
 - Claude Code runs no tools. The assistant's tools are listed to the model, and each tool call returns to the assistant.
-- `claude` runs in an empty folder, `cache/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
+- `claude` runs in an empty folder, `local/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
 - A turn that Claude Code bills to usage credits instead of the plan fails with an error.
 
 ## Security

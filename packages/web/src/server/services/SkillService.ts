@@ -23,7 +23,7 @@ export class SkillService {
   constructor(private deps: Pick<Cradle, "paths">) {}
 
   public async list(): Promise<SkillListDto> {
-    const { skills, omitted } = await scanSkills(this.deps.paths.sandboxSkills);
+    const { skills, omitted } = await scanSkills(this.deps.paths.skills);
     return {
       skills: skills.map((skill) => ({
         ...skill,
@@ -58,7 +58,7 @@ export class SkillService {
 
   async #directory(name: string): Promise<string | undefined> {
     if (!isSkillDirectoryName(name)) return undefined;
-    const root = this.deps.paths.sandboxSkills;
+    const root = this.deps.paths.skills;
     if (!(await isRealDirectory(root))) return undefined;
     const directory = join(root, name);
     return (await isRealDirectory(directory)) ? directory : undefined;

@@ -34,9 +34,8 @@ import {
   SETUP_TOKEN_LIFETIME_MS,
 } from "@/server/auth/tokens";
 import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
-import { configSchema } from "@/server/config";
+import { configSchema, MAX_KEEP_AWAKE_MINUTES_LIMIT } from "@/server/config";
 import { FALLBACK_COOLDOWN_MS } from "@/server/models/fallback";
-import { KEEP_AWAKE_GRACE_MS } from "@/server/sandbox/KeepAwake";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
 import {
@@ -113,7 +112,6 @@ export const docValues: Readonly<Record<string, string>> = {
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
-  "keepAwake.grace": formatDuration(KEEP_AWAKE_GRACE_MS),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
   "oauth.integrationsMax": formatCount(OAUTH_MAX_INTEGRATIONS),
@@ -126,12 +124,10 @@ export const docValues: Readonly<Record<string, string>> = {
   "sandbox.diskSize": `\`${sandboxDefaults.diskSize}\``,
   "sandbox.allowSoftwareEmulation": `\`${String(sandboxDefaults.allowSoftwareEmulation)}\``,
   "sandbox.idleStop": formatDuration(sandboxDefaults.idleStopSeconds * 1000),
-  "sandbox.browserIdleStop": formatDuration(
-    sandboxDefaults.browserIdleStopSeconds * 1000,
-  ),
   "sandbox.maxKeepAwake": formatDuration(
     sandboxDefaults.maxKeepAwakeMinutes * 60 * 1000,
   ),
+  "sandbox.maxKeepAwakeLimit": `${formatCount(MAX_KEEP_AWAKE_MINUTES_LIMIT)} (${formatDuration(MAX_KEEP_AWAKE_MINUTES_LIMIT * 60 * 1000)})`,
   "secrets.encryptionKeyBytes": formatCount(KEY_BYTES),
   "secrets.valueMinLength": formatCount(SECRET_VALUE_MIN_LENGTH),
   "secrets.valueMaxSize": formatBytes(SECRET_VALUE_MAX_BYTES),
