@@ -21,7 +21,7 @@ export function createSetupLink(): string {
       env: {
         ...process.env,
         DATA_DIR: readFileSync(`${packageDir}${DATA_DIR_FILE}`, "utf8"),
-        VITE_ORIGIN: SERVER_URL,
+        ORIGIN: SERVER_URL,
       },
     },
   );

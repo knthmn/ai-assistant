@@ -51,7 +51,10 @@ export function resolveSession(context: {
   const token = readSessionToken(context.headers);
   const session = token === null ? null : context.cradle.auth.getSession(token);
   if (session?.renewed === true) {
-    context.resHeaders?.append("Set-Cookie", sessionCookie(session.token));
+    context.resHeaders?.append(
+      "Set-Cookie",
+      sessionCookie(session.token, context.cradle.appOrigin),
+    );
   }
   return session;
 }

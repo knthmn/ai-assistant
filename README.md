@@ -163,7 +163,7 @@ The VM has a headed Chromium. The agent controls it with the [agent-browser](htt
 - The page relays the VNC WebSocket through the server at `/api/browser/viewer/websockify`, for signed-in users of the app's origin only. KasmVNC asks for a password that the VM makes each time the display starts; only the relay sends it, so other local processes and pages inside the VM cannot connect.
 - The viewer's HTML and JavaScript come from the host copy that `sandbox:build` takes from the pinned KasmVNC package (`viewer-client/` in the image directory), not from the VM, so the VM cannot run code on the app's origin. The server adds a script that ignores messages from other origins and turns off WebRTC, and the frame cannot navigate the app page.
 - The screen is 1280x800 and the page scales it. The clipboard works through the viewer's side panel only. The side panel also has the on-screen keyboard for phones. The viewer takes all keys while it has focus; Ctrl+Shift+1 moves focus back to the page.
-- The VM cannot reach the app's host name (`VITE_ORIGIN`) or the addresses of the machine the server runs on (in Docker, the container). Gondolin also blocks private and loopback addresses, and requests whose `Host` header does not match the URL. Other sites on the same addresses as the app, for example behind the same CDN, stay reachable: the server answers only requests for its own host name (see [Docker](#docker)), so another name or a raw address does not reach the app. Other public services on the Docker host's public address are reachable, as they are from the internet.
+- The VM cannot reach the app's host name (`ORIGIN`) or the addresses of the machine the server runs on (in Docker, the container). Gondolin also blocks private and loopback addresses, and requests whose `Host` header does not match the URL. Other sites on the same addresses as the app, for example behind the same CDN, stay reachable: the server answers only requests for its own host name (see [Docker](#docker)), so another name or a raw address does not reach the app. Other public services on the Docker host's public address are reachable, as they are from the internet.
 - Images built before the browser have no viewer files: rebuild the image and reset the VM to use the browser.
 
 ### Web search and page reading
@@ -172,7 +172,7 @@ The agent has the `web_search` and `web_fetch` tools. Pick the default search pr
 
 The settings and keys are in `persist/config/web.json` (mode `0600`), so they are backed up with `persist/`. Search and page reading run in the server, not the VM, so the keys never enter the VM.
 
-`web_fetch` needs no search key and no VM. It returns the main content of an HTML page as Markdown, and plain text and JSON as they are. A request has a 20 s deadline, a 2 MiB download limit, and a 50 KiB output limit; truncated content says so. It does not run JavaScript or read PDFs. It refuses private, loopback and other non-public addresses, and the host name and addresses of the app (`VITE_ORIGIN`), also after DNS resolution and redirects. Other sites on the app's public IP address are refused too. `bash` in the VM keeps open network access, except for private addresses and the app (see [Agent browser](#agent-browser)). A search that a restart interrupts can run again and cost a second provider request.
+`web_fetch` needs no search key and no VM. It returns the main content of an HTML page as Markdown, and plain text and JSON as they are. A request has a 20 s deadline, a 2 MiB download limit, and a 50 KiB output limit; truncated content says so. It does not run JavaScript or read PDFs. It refuses private, loopback and other non-public addresses, and the host name and addresses of the app (`ORIGIN`), also after DNS resolution and redirects. Other sites on the app's public IP address are refused too. `bash` in the VM keeps open network access, except for private addresses and the app (see [Agent browser](#agent-browser)). A search that a restart interrupts can run again and cost a second provider request.
 
 ### Agent secrets
 
@@ -205,7 +205,7 @@ Handlers check signatures with the webhook's signing secret. The agent lets the 
 
 The app sends a Web Push notification for each new agent message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page; a hidden tab, another page of the app or a closed app does not count. Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message", and Settings can send a test notification. Attention messages send a high-priority notification. Normal messages send a normal-priority notification that asks the browser to stay silent; some browsers and systems still play a sound or vibrate. A tap on a notification opens the chat at that message.
 
-A device belongs to its sign-in: signing out, or 30 days without opening the app, turns its notifications off. On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later): open the app in Safari, use Share, then Add to Home Screen, open it from there and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `VITE_ORIGIN`; `localhost` works for development.
+A device belongs to its sign-in: signing out, or 30 days without opening the app, turns its notifications off. On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later): open the app in Safari, use Share, then Add to Home Screen, open it from there and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `ORIGIN`; `localhost` works for development.
 
 The server makes its VAPID key pair at the first start and keeps it in `persist/config/push.json`. Back it up with the rest of `persist/`: with a new key pair, every device must turn notifications on again. Payloads are encrypted for the device, so the push service of the browser vendor does not see the message text.
 
@@ -219,7 +219,7 @@ vp run passkey:add
 
 It prints a setup link that works once, for 15 minutes. Open it on the device that should hold the passkey. Run it again for each further passkey; register at least two, so losing one device does not lock you out.
 
-Passkeys belong to the domain in `VITE_ORIGIN`. Always open the app through that domain: passkeys do not work on a LAN IP address, and changing the domain means adding new passkeys.
+Passkeys belong to the domain in `ORIGIN`. Always open the app through that domain: passkeys do not work on a LAN IP address, and changing the domain means adding new passkeys.
 
 A sign-in lasts 30 days and is renewed while you use the app. `vp run passkey:revoke` signs out every browser and cancels every setup link that was not used yet. After losing a device, run `vp run passkey:revoke --passkeys` instead: the lost device still holds a passkey otherwise. Then add new passkeys on your other devices with `passkey:add`. Shell access to the server is the recovery path.
 
@@ -228,10 +228,10 @@ A sign-in lasts 30 days and is renewed while you use the app. `vp run passkey:re
 The `Dockerfile` at the repository root builds the app image for amd64 and arm64. The build needs BuildKit (Docker Buildx). Build it on a host with the target architecture, again for each update:
 
 ```sh
-docker build --build-arg VITE_ORIGIN=https://assistant.example.com -t ai-assistant .
+docker build -t ai-assistant .
 ```
 
-`VITE_ORIGIN` is built into the image, so each domain needs its own build.
+The image does not contain the domain. Set it at runtime with the `ORIGIN` environment variable, for example `https://assistant.example.com`. The server does not start without it.
 
 The image runs the production server on port 3000 as the `node` user (UID 1000), with `DATA_DIR=/data`. It also holds the workspace and its dependencies, so the scripts of `packages/web` run with `pnpm run` in the container.
 
@@ -256,8 +256,7 @@ The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first dep
 2. Build the guest image into `/data` with the `sandbox-builder` target. This is the only step that needs the Docker socket. Run it again only to update the guest; a new guest image applies after a reset.
 
    ```sh
-   docker build --build-arg VITE_ORIGIN=https://assistant.example.com \
-     --target sandbox-builder -t ai-assistant-sandbox-builder .
+   docker build --target sandbox-builder -t ai-assistant-sandbox-builder .
    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
      --group-add "$(stat -c %g /var/run/docker.sock)" \
      -v /srv/ai-assistant:/data ai-assistant-sandbox-builder
@@ -269,6 +268,7 @@ The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first dep
    docker run -d --name ai-assistant --restart unless-stopped \
      --device /dev/kvm --cap-drop ALL --security-opt no-new-privileges \
      --stop-timeout 90 -p 127.0.0.1:3000:3000 \
+     -e ORIGIN=https://assistant.example.com \
      -e SECRETS_ENCRYPTION_KEY=... -e TZ=Australia/Melbourne \
      -v /srv/ai-assistant:/data ai-assistant
    ```
@@ -279,9 +279,9 @@ The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first dep
    docker exec -it ai-assistant pnpm run passkey:add
    ```
 
-A reverse proxy in front of the app must serve HTTPS on `VITE_ORIGIN`, keep the `Host` header of the request, pass WebSocket upgrades on `/api/browser/viewer/websockify`, and not buffer server-sent events (see [Chat page](#chat-page)).
+A reverse proxy in front of the app must serve HTTPS on `ORIGIN`, keep the `Host` header of the request, pass WebSocket upgrades on `/api/browser/viewer/websockify`, and not buffer server-sent events (see [Chat page](#chat-page)).
 
-The server answers pages, API calls and the browser viewer only for the host name of `VITE_ORIGIN`, on any port. Other requests get `421 Misdirected Request`, also requests for `localhost`: a health check must send the app's host name in the `Host` header. Built files such as scripts and icons are served for any host name.
+The server answers pages, API calls and the browser viewer only for the host name of `ORIGIN`, on any port. Other requests get `421 Misdirected Request`, also requests for `localhost`: a health check must send the app's host name in the `Host` header. Built files such as scripts and icons are served for any host name.
 
 ## Development
 

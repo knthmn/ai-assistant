@@ -49,7 +49,10 @@ export const authRouter = {
         await context.cradle.auth.finishSetup(input),
         errors,
       );
-      context.resHeaders?.append("Set-Cookie", sessionCookie(token));
+      context.resHeaders?.append(
+        "Set-Cookie",
+        sessionCookie(token, context.cradle.appOrigin),
+      );
       return { signedIn: true };
     }),
   signInOptions: commonProcedure
@@ -68,12 +71,18 @@ export const authRouter = {
         await context.cradle.auth.signIn(input),
         errors,
       );
-      context.resHeaders?.append("Set-Cookie", sessionCookie(token));
+      context.resHeaders?.append(
+        "Set-Cookie",
+        sessionCookie(token, context.cradle.appOrigin),
+      );
       return { signedIn: true };
     }),
   signOut: authedProcedure.output(AuthStatusDto).handler(({ context }) => {
     context.cradle.auth.signOut(context.session.token);
-    context.resHeaders?.append("Set-Cookie", clearedSessionCookie());
+    context.resHeaders?.append(
+      "Set-Cookie",
+      clearedSessionCookie(context.cradle.appOrigin),
+    );
     return { signedIn: false };
   }),
 };

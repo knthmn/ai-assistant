@@ -12,7 +12,7 @@ import {
 
 const [command, ...flags] = process.argv.slice(2);
 const dataDir = process.env["DATA_DIR"];
-const origin = process.env["VITE_ORIGIN"];
+const origin = process.env["ORIGIN"];
 if (dataDir === undefined || dataDir === "") {
   throw new Error("DATA_DIR must be set");
 }
@@ -27,7 +27,7 @@ function print(line: string) {
 try {
   if (command === "add") {
     if (origin === undefined || origin === "") {
-      throw new Error("VITE_ORIGIN must be set");
+      throw new Error("ORIGIN must be set");
     }
     const token = createSetupToken(database);
     const minutes = SETUP_TOKEN_LIFETIME_MS / 60_000;

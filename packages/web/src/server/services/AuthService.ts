@@ -29,7 +29,6 @@ import {
   sessionTable,
   setupTokenTable,
 } from "@/server/database/auth.schema";
-import { sharedEnv } from "@/shared-env";
 
 const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
 const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -75,7 +74,7 @@ export class AuthService {
       .from(passkeyTable)
       .all();
     const userHandle = passkeys[0]?.userHandle ?? createToken();
-    const { rpID } = relyingParty();
+    const { rpID } = relyingParty(this.deps.appOrigin);
     const options = await generateRegistrationOptions({
       rpName: "AI Assistant",
       rpID,
@@ -111,7 +110,7 @@ export class AuthService {
       return err({ type: "CHALLENGE_INVALID" });
     }
     this.#markUsed(challenge);
-    const { rpID, origin } = relyingParty();
+    const { rpID, origin } = relyingParty(this.deps.appOrigin);
     const verification = await verifyRegistrationResponse({
       response: input.response,
       expectedChallenge: challenge.challenge,
@@ -152,7 +151,7 @@ export class AuthService {
 
   public async signInOptions(): Promise<PasskeyAuthenticationOptionsDto> {
     const options = await generateAuthenticationOptions({
-      rpID: relyingParty().rpID,
+      rpID: relyingParty(this.deps.appOrigin).rpID,
       userVerification: "required",
     });
     const challengeId = this.#issueChallenge({
@@ -179,7 +178,7 @@ export class AuthService {
       return err({ type: "PASSKEY_UNKNOWN" });
     }
     this.#markUsed(challenge);
-    const { rpID, origin } = relyingParty();
+    const { rpID, origin } = relyingParty(this.deps.appOrigin);
     const verification = await verifyAuthenticationResponse({
       response: input.response,
       expectedChallenge: challenge.challenge,
@@ -309,7 +308,7 @@ export class AuthService {
   }
 }
 
-function relyingParty() {
-  const origin = new URL(sharedEnv.ORIGIN);
+function relyingParty(appOrigin: string) {
+  const origin = new URL(appOrigin);
   return { rpID: origin.hostname, origin: origin.origin };
 }

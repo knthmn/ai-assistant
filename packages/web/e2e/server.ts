@@ -30,11 +30,7 @@ const nodeEnv = mode === "prod" ? "production" : "development";
 
 try {
   if (mode === "prod") {
-    await run(vp, ["build"], {
-      ...process.env,
-      NODE_ENV: nodeEnv,
-      VITE_ORIGIN: SERVER_URL,
-    });
+    await run(vp, ["build"], { ...process.env, NODE_ENV: nodeEnv });
   }
 
   dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-e2e-"));
@@ -49,7 +45,7 @@ try {
     NODE_ENV: nodeEnv,
     PORT: String(SERVER_PORT),
     NITRO_PORT: String(SERVER_PORT),
-    VITE_ORIGIN: SERVER_URL,
+    ORIGIN: SERVER_URL,
     SECRETS_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   };
 

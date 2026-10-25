@@ -1,7 +1,6 @@
 import { parse, serialize } from "cookie-es";
 
 import { SESSION_LIFETIME_MS } from "@/server/auth/tokens";
-import { sharedEnv } from "@/shared-env";
 
 export const SESSION_COOKIE = "session";
 
@@ -11,22 +10,25 @@ export function readSessionToken(headers: Headers): string | null {
   return token === undefined || token === "" ? null : token;
 }
 
-export function sessionCookie(token: string): string {
+export function sessionCookie(token: string, appOrigin: string): string {
   return serialize(SESSION_COOKIE, token, {
-    ...cookieAttributes(),
+    ...cookieAttributes(appOrigin),
     maxAge: SESSION_LIFETIME_MS / 1000,
   });
 }
 
-export function clearedSessionCookie(): string {
-  return serialize(SESSION_COOKIE, "", { ...cookieAttributes(), maxAge: 0 });
+export function clearedSessionCookie(appOrigin: string): string {
+  return serialize(SESSION_COOKIE, "", {
+    ...cookieAttributes(appOrigin),
+    maxAge: 0,
+  });
 }
 
-function cookieAttributes() {
+function cookieAttributes(appOrigin: string) {
   return {
     httpOnly: true,
     sameSite: "strict",
     path: "/",
-    secure: new URL(sharedEnv.ORIGIN).protocol === "https:",
+    secure: new URL(appOrigin).protocol === "https:",
   } as const;
 }

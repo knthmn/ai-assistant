@@ -74,9 +74,6 @@ export default defineConfig({
         resolve: { tsconfigPaths: true },
         test: {
           include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
-          env: {
-            VITE_ORIGIN: "https://test.local",
-          },
           globalSetup: ["./src/server/testGlobalSetup.ts"],
           testTimeout: 20000,
           environment: "jsdom",

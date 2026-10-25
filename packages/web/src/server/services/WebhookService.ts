@@ -42,7 +42,6 @@ import {
   webhookRequestTable,
   webhookTable,
 } from "@/server/database/webhook.schema";
-import { sharedEnv } from "@/shared-env";
 
 export const WEBHOOK_RATE_WINDOW_MS = 60 * 60 * 1000;
 export const WEBHOOK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -127,7 +126,7 @@ export class WebhookService {
   constructor(private deps: Cradle) {}
 
   public list(): WebhookDto[] {
-    return this.#rows().map(toDto);
+    return this.#rows().map((row) => toDto(row, this.deps.appOrigin));
   }
 
   public details(): WebhookDetails[] {
@@ -532,7 +531,7 @@ export class WebhookService {
           .returning()
           .get();
         if (updated === undefined) return err({ type: "WEBHOOK_NOT_FOUND" });
-        return ok(toDto(updated));
+        return ok(toDto(updated, this.deps.appOrigin));
       },
     );
   }
@@ -560,7 +559,7 @@ export class WebhookService {
 
   #details(row: WebhookRow): WebhookDetails {
     return {
-      ...toDto(row),
+      ...toDto(row, this.deps.appOrigin),
       maxBodyBytes: row.maxBodyBytes,
       maxRequestsPerHour: row.maxRequestsPerHour,
       handler: row.handler,
@@ -714,16 +713,16 @@ function identity(id: string): string {
   return `webhook:${id}`;
 }
 
-function webhookUrl(token: string): string {
-  return `${sharedEnv.ORIGIN.replace(/\/+$/, "")}/api/webhooks/${token}`;
+function webhookUrl(appOrigin: string, token: string): string {
+  return `${appOrigin.replace(/\/+$/, "")}/api/webhooks/${token}`;
 }
 
-function toDto(row: WebhookRow): WebhookDto {
+function toDto(row: WebhookRow, appOrigin: string): WebhookDto {
   return {
     id: row.id,
     name: row.name,
     purpose: row.purpose,
-    url: webhookUrl(row.token),
+    url: webhookUrl(appOrigin, row.token),
     secretSource: row.secretSource,
     secretSet: row.encryptedSecret !== null,
     secretSetAt: row.secretSetAt,

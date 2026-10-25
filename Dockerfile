@@ -26,9 +26,7 @@ COPY . .
 WORKDIR /app/packages/web
 RUN pnpm run postinstall
 
-ARG VITE_ORIGIN
-RUN test -n "${VITE_ORIGIN}" || { echo "Set the VITE_ORIGIN build argument" >&2; exit 1; }
-RUN NODE_ENV=production VITE_ORIGIN=${VITE_ORIGIN} node_modules/.bin/vp build
+RUN NODE_ENV=production node_modules/.bin/vp build
 
 FROM base AS runtime
 
@@ -46,9 +44,7 @@ COPY --link --from=deps /app/node_modules /app/node_modules
 COPY --link --from=deps /app/packages/web/node_modules /app/packages/web/node_modules
 COPY --link --from=build --exclude=node_modules --exclude=packages/*/node_modules /app /app
 
-ARG VITE_ORIGIN
 ENV NODE_ENV=production \
-  VITE_ORIGIN=${VITE_ORIGIN} \
   DATA_DIR=/data \
   PORT=3000 \
   pnpm_config_verify_deps_before_run=false

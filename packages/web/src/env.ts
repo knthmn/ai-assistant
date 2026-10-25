@@ -1,7 +1,6 @@
 import * as z from "zod";
 
 import { parseEncryptionKey } from "@/server/secrets/encryption";
-import { sharedEnv } from "@/shared-env";
 
 const envSchema = z.object({
   DATA_DIR: z.string().min(1),
@@ -9,6 +8,10 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["trace", "debug", "info", "warn", "error", "fatal"])
     .optional(),
+  ORIGIN: z.url({
+    protocol: /^https?$/,
+    error: "ORIGIN must be set to an http or https URL",
+  }),
   SECRETS_ENCRYPTION_KEY: z
     .string({ message: "SECRETS_ENCRYPTION_KEY must be set" })
     .refine((value) => parseEncryptionKey(value) !== undefined, {
@@ -19,12 +22,7 @@ const envSchema = z.object({
 export type ServerEnv = ReturnType<typeof getServerEnv>;
 
 export function getServerEnv() {
-  const env = envSchema.parse({
+  return envSchema.parse({
     ...process.env,
   });
-
-  return {
-    ...env,
-    ...sharedEnv,
-  };
 }
