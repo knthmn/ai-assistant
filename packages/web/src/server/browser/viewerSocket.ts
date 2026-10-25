@@ -8,7 +8,7 @@ import { resolveSession } from "@/server/endpoints/procedure";
 import { createAppHostCheck } from "@/server/net/appHost";
 
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
-const SESSION_CHECK_MS = 60_000;
+export const SESSION_CHECK_MS = 60_000;
 const SUBPROTOCOL = "binary";
 
 type Connection = {

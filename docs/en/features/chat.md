@@ -1,22 +1,48 @@
 ---
 title: Chat
-description: How the chat with the assistant works, message levels and files. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, message levels and read receipts. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
 # Chat
 
-The chat is one continuous thread with the assistant. There is no new conversation and no reset. Older parts of the thread leave the assistant's context over time; it keeps what must last in its notes and skills, and it can search the chat history.
+The chat is one continuous thread with the assistant. There is no new conversation and no reset. Older parts of the thread leave the assistant's context over time. The assistant keeps what must last in its [notes](memory.md) and [skills](skills.md), and it can search the chat history.
 
-The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent. It replies with the `add_message` tool. Text that the assistant writes without `add_message` does not reach the chat. The assistant can send several messages in one run, and it can also finish a run without a message, for example after background work that the user does not need to hear about.
+## How to use it
+
+Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work.
+
+The chat shows Read on the newest user message that the assistant has seen, and Sent on newer ones. A working indicator shows while the assistant works on your messages.
+
+## How it works
+
+The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/packages/durable) agent. It replies with the `add_message` tool. Text that the assistant writes without `add_message` does not reach the chat. The assistant can send several messages in one run. It can also finish a run without a message, for example after background work that you do not need to hear about.
+
+If a run ends without a reply to your newest message, the app reminds the assistant once. The assistant then decides whether to reply.
 
 Each message has a level:
 
-- `attention`: time-sensitive information, or a decision or blocker that needs the user now.
-- `normal`: information the user can read later.
+- `attention`: time-sensitive information, or a decision or blocker that needs you now.
+- `normal`: information that you can read later.
 
-The chat shows both levels the same way; only [notifications](notifications.md) differ.
+The chat shows both levels the same way. Only [notifications](notifications.md) differ.
 
-Each user message reaches the assistant with its local time. The chat shows Read on the newest user message that the assistant has seen, and Sent on newer ones.
+Each user message reaches the assistant with its local time in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). When you wait for work of about two minutes or more, the assistant first sends one short message that says what it does.
 
-You can attach files to a message. The assistant sees them read-only on its machine, in `/uploads`. It can attach files from its machine to its own messages.
+The app keeps two records. The chat messages are in `persist/db/app.sqlite`: this is what you see. The assistant's transcript, with its tool calls and its context, is in `persist/db/agent.sqlite`. The assistant searches the chat messages with `history_search` (see [Memory](memory.md)).
+
+Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) request or a [subagent](subagents.md) report, do not show in the chat. The assistant decides whether to tell you about them. Its record of background work is [Activity](activity.md).
+
+## Security
+
+### What it protects against
+
+- Raw model output in the chat. Only `add_message` writes to the chat.
+- Duplicate messages after a restart. Each message and each `add_message` call is stored once.
+- A loop of reply reminders. The app reminds the assistant only once per run.
+
+### What it does not protect against
+
+- A run that ends without a reply or an Activity entry. The app does not make one up.
+- A second reply after a crash at the exact moment the reminder starts. This is rare.
+- Unread attention messages. The app does not ask you to confirm them.

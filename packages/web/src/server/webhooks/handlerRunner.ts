@@ -5,7 +5,7 @@ import { type JSValueHandle, QuickJS } from "quickjs-wasi";
 
 export const HANDLER_TIME_LIMIT_MS = 1000;
 export const HANDLER_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
-const HANDLER_NOTE_MAX_LENGTH = 1000;
+export const HANDLER_NOTE_MAX_LENGTH = 1000;
 export const HANDLER_RESPONSE_BODY_MAX_BYTES = 1024 * 1024;
 export const RESERVED_RESPONSE_HEADERS = [
   "set-cookie",

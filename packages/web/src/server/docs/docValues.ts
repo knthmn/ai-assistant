@@ -1,30 +1,65 @@
 import {
+  FILE_MAX_BYTES,
+  FILES_PER_MESSAGE_MAX,
+} from "@/definitions/attachment.defn";
+import { INSTRUCTIONS_MAX_LENGTH } from "@/definitions/instructions.defn";
+import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
+import {
+  OAUTH_MAX_API_HOSTS,
+  OAUTH_MAX_DECLARATION_BYTES,
+  OAUTH_MAX_SCOPES,
+} from "@/definitions/oauth.defn";
+import {
   SECRET_VALUE_MAX_BYTES,
   SECRET_VALUE_MIN_LENGTH,
 } from "@/definitions/secret.defn";
 import {
+  SKILL_DESCRIPTION_MAX_LENGTH,
+  SKILL_FILE_MAX_BYTES,
+  SKILL_NAME_MAX_LENGTH,
+} from "@/definitions/skill.defn";
+import { TIMER_NOTE_MAX_LENGTH } from "@/definitions/timer.defn";
+import {
   WEBHOOK_BODY_DEFAULT_BYTES,
   WEBHOOK_BODY_MAX_BYTES,
+  WEBHOOK_BODY_MIN_BYTES,
   WEBHOOK_RATE_DEFAULT_PER_HOUR,
   WEBHOOK_RATE_MAX_PER_HOUR,
+  WEBHOOK_SECRET_MIN_LENGTH,
+  WEBHOOKS_MAX,
 } from "@/definitions/webhook.defn";
 import { WEBHOOK_INPUT_BODY_MAX_CHARS } from "@/server/agent/webhookExtension";
 import {
   SESSION_LIFETIME_MS,
   SETUP_TOKEN_LIFETIME_MS,
 } from "@/server/auth/tokens";
+import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
 import { configSchema } from "@/server/config";
 import { FALLBACK_COOLDOWN_MS } from "@/server/models/fallback";
-import { TIMERS_MAX } from "@/server/services/TimerService";
+import { KEEP_AWAKE_GRACE_MS } from "@/server/sandbox/KeepAwake";
+import { KEY_BYTES } from "@/server/secrets/encryption";
+import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
+import {
+  OAUTH_MAX_ACCOUNTS,
+  OAUTH_MAX_INTEGRATIONS,
+} from "@/server/services/OAuthService";
+import { SECRETS_MAX } from "@/server/services/SecretService";
+import {
+  TIMER_LATE_AFTER_MS,
+  TIMERS_MAX,
+} from "@/server/services/TimerService";
 import {
   WEBHOOK_RETENTION_MS,
   WEBHOOK_TOKEN_BYTES,
 } from "@/server/services/WebhookService";
+import { SKILLS_SCANNED_MAX } from "@/server/skills/skillFiles";
 import { TIMER_MIN_INTERVAL_MS } from "@/server/timers/schedule";
 import { MAX_CONTENT_BYTES } from "@/server/web/extractPage";
 import { FETCH_TIMEOUT_MS, MAX_BODY_BYTES } from "@/server/web/publicHttp";
 import {
   HANDLER_MEMORY_LIMIT_BYTES,
+  HANDLER_NOTE_MAX_LENGTH,
+  HANDLER_RESPONSE_BODY_MAX_BYTES,
   HANDLER_TIME_LIMIT_MS,
   RESERVED_RESPONSE_HEADERS,
 } from "@/server/webhooks/handlerRunner";
@@ -74,7 +109,18 @@ const sandboxDefaults = configSchema.parse({}).sandbox;
 export const docValues: Readonly<Record<string, string>> = {
   "auth.sessionLifetime": formatDuration(SESSION_LIFETIME_MS),
   "auth.setupLinkLifetime": formatDuration(SETUP_TOKEN_LIFETIME_MS),
+  "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
+  "files.maxSize": formatBytes(FILE_MAX_BYTES),
+  "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
+  "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
+  "keepAwake.grace": formatDuration(KEEP_AWAKE_GRACE_MS),
+  "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
+  "oauth.integrationsMax": formatCount(OAUTH_MAX_INTEGRATIONS),
+  "oauth.accountsMax": formatCount(OAUTH_MAX_ACCOUNTS),
+  "oauth.scopesMax": formatCount(OAUTH_MAX_SCOPES),
+  "oauth.apiHostsMax": formatCount(OAUTH_MAX_API_HOSTS),
+  "oauth.declarationMaxSize": formatBytes(OAUTH_MAX_DECLARATION_BYTES),
   "sandbox.memory": `\`${sandboxDefaults.memory}\``,
   "sandbox.cpus": `\`${String(sandboxDefaults.cpus)}\``,
   "sandbox.diskSize": `\`${sandboxDefaults.diskSize}\``,
@@ -86,15 +132,29 @@ export const docValues: Readonly<Record<string, string>> = {
   "sandbox.maxKeepAwake": formatDuration(
     sandboxDefaults.maxKeepAwakeMinutes * 60 * 1000,
   ),
+  "secrets.encryptionKeyBytes": formatCount(KEY_BYTES),
   "secrets.valueMinLength": formatCount(SECRET_VALUE_MIN_LENGTH),
   "secrets.valueMaxSize": formatBytes(SECRET_VALUE_MAX_BYTES),
+  "secrets.max": formatCount(SECRETS_MAX),
+  "secrets.hostsMax": formatCount(SECRET_HOSTS_MAX),
+  "skills.nameMaxLength": formatCount(SKILL_NAME_MAX_LENGTH),
+  "skills.descriptionMaxLength": formatCount(SKILL_DESCRIPTION_MAX_LENGTH),
+  "skills.fileMaxSize": formatBytes(SKILL_FILE_MAX_BYTES),
+  "skills.scannedMax": formatCount(SKILLS_SCANNED_MAX),
   "timers.max": formatCount(TIMERS_MAX),
+  "timers.noteMaxLength": formatCount(TIMER_NOTE_MAX_LENGTH),
+  "timers.lateAfter": formatDuration(TIMER_LATE_AFTER_MS),
   "timers.minInterval": formatDuration(TIMER_MIN_INTERVAL_MS),
   "web.fetchTimeout": formatDuration(FETCH_TIMEOUT_MS),
   "web.fetchDownloadLimit": formatBytes(MAX_BODY_BYTES),
   "web.fetchOutputLimit": formatBytes(MAX_CONTENT_BYTES),
   "webhooks.bodyDefault": formatBytes(WEBHOOK_BODY_DEFAULT_BYTES),
   "webhooks.bodyMax": formatBytes(WEBHOOK_BODY_MAX_BYTES),
+  "webhooks.bodyMin": formatBytes(WEBHOOK_BODY_MIN_BYTES),
+  "webhooks.max": formatCount(WEBHOOKS_MAX),
+  "webhooks.noteMaxLength": formatCount(HANDLER_NOTE_MAX_LENGTH),
+  "webhooks.responseBodyMax": formatBytes(HANDLER_RESPONSE_BODY_MAX_BYTES),
+  "webhooks.secretMinLength": formatCount(WEBHOOK_SECRET_MIN_LENGTH),
   "webhooks.rateDefault": formatCount(WEBHOOK_RATE_DEFAULT_PER_HOUR),
   "webhooks.rateMax": formatCount(WEBHOOK_RATE_MAX_PER_HOUR),
   "webhooks.retention": formatDuration(WEBHOOK_RETENTION_MS),

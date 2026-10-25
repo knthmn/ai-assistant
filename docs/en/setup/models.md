@@ -37,3 +37,20 @@ The person who runs the server installs [Claude Code](https://code.claude.com/do
 - Claude Code runs no tools. The assistant's tools are listed to the model, and each tool call returns to the assistant.
 - `claude` runs in an empty folder, `cache/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
 - A turn that Claude Code bills to usage credits instead of the plan fails with an error.
+
+## Security
+
+### What it protects against
+
+- Credentials from the environment or other files. The assistant uses only the credentials stored in Settings.
+- Keys in the browser. Key fields are write-only, and Test runs on the server.
+- Data retention at OpenRouter by default, and data outside the selected region where a provider offers a region.
+
+### What it does not protect against
+
+- The provider sees every prompt, tool result and message. Redaction removes only exact secret values.
+- Privacy options that the provider does not honor. The app only sends them.
+- A second provider. The fallback model gets the same conversation, with the rules of its provider.
+- Copies of `persist/`. `auth.json` holds the credentials in plain JSON (mode `0600`) and is backed up with `persist/`.
+- A sign-in method that the provider changes or ends, such as the legacy Codex login.
+- Claude Code itself. It runs on the server with the access token and its own config folder, and an update of Claude Code can change what it sends.

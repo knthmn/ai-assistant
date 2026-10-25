@@ -13,7 +13,7 @@ import { parseFrontmatter } from "@/server/markdown/frontmatter";
 
 export const SKILL_FILE = "SKILL.md";
 const FRONTMATTER_MAX_BYTES = 32 * 1024;
-const SKILLS_SCANNED_MAX = 200;
+export const SKILLS_SCANNED_MAX = 200;
 const FILES_LISTED_MAX = 200;
 const FILE_DEPTH_MAX = 4;
 const OPEN_FLAGS =

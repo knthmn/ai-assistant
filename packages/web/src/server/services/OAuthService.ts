@@ -53,8 +53,8 @@ import {
 } from "@/server/oauth/tokenExchange";
 import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
 
-const MAX_INTEGRATIONS = 50;
-const MAX_ACCOUNTS = 20;
+export const OAUTH_MAX_INTEGRATIONS = 50;
+export const OAUTH_MAX_ACCOUNTS = 20;
 const MAX_FLOWS_PER_SESSION = 10;
 const FLOW_LIFETIME_MS = 10 * 60_000;
 
@@ -122,10 +122,10 @@ export class OAuthService {
               .from(oauthIntegrationTable)
               .where(isNull(oauthIntegrationTable.deletedAt))
               .get()?.total ?? 0;
-          if (total >= MAX_INTEGRATIONS)
+          if (total >= OAUTH_MAX_INTEGRATIONS)
             return oauthError(
               "OAUTH_INVALID",
-              `There are already ${String(MAX_INTEGRATIONS)} OAuth integrations.`,
+              `There are already ${String(OAUTH_MAX_INTEGRATIONS)} OAuth integrations.`,
             );
           row = database
             .insert(oauthIntegrationTable)
@@ -530,10 +530,10 @@ export class OAuthService {
         );
       const target = previous ?? same;
       const accounts = this.#accounts(integration.id);
-      if (target === undefined && accounts.length >= MAX_ACCOUNTS)
+      if (target === undefined && accounts.length >= OAUTH_MAX_ACCOUNTS)
         return oauthError(
           "OAUTH_INVALID",
-          `This integration already has ${String(MAX_ACCOUNTS)} accounts.`,
+          `This integration already has ${String(OAUTH_MAX_ACCOUNTS)} accounts.`,
         );
       const now = new Date();
       const id = target?.id ?? v7();

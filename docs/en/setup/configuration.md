@@ -19,12 +19,13 @@ The server keeps all of its data under `DATA_DIR`. Each subdirectory has one rol
 
 To back up the app, back up `persist/` only.
 
-- `persist/db/app.sqlite` is the app database: chat messages, notes, activity, timers, webhooks and encrypted secrets.
+- `persist/db/app.sqlite` is the app database: chat messages, notes, activity, timers, webhooks, encrypted secrets, and OAuth integrations with encrypted credentials and tokens.
 - `persist/db/agent.sqlite` is the assistant's transcript, including its subagents.
 - `persist/config/auth.json` holds the model credentials, and `persist/config/models.json` the chosen models and provider options.
 - `persist/config/web.json` holds the web search settings and keys, and `persist/config/push.json` the notification keys.
-- `persist/config/instructions.md` holds the instructions for the assistant from Behavior > Instructions.
-- `persist/sandbox/` holds the files the assistant keeps in `/persist` on its machine.
+- `persist/config/instructions.md` holds your [instructions](../features/instructions.md) for the assistant.
+- `persist/uploads/` holds the [files from the chat](../features/files.md).
+- `persist/sandbox/` holds the files the assistant keeps in `/persist` on its machine, including its [skills](../features/skills.md) and the browser profile.
 
 ## config.json
 
@@ -44,10 +45,10 @@ The `sandbox` block sets the assistant's machine:
 
 ## Encryption key
 
-The server needs `SECRETS_ENCRYPTION_KEY`, a random 32-byte key in base64. It encrypts the assistant's secrets and the webhook signing secrets in the database. Keep it out of Git and out of `DATA_DIR`. Make one with:
+The server needs `SECRETS_ENCRYPTION_KEY`, a random {{secrets.encryptionKeyBytes}}-byte key in base64. It encrypts the assistant's secrets, the OAuth client secrets and tokens, and the webhook signing secrets in the database. Keep it out of Git and out of `DATA_DIR`. Make one with:
 
 ```sh
-openssl rand -base64 32
+openssl rand -base64 {{secrets.encryptionKeyBytes}}
 ```
 
 The server does not start without a valid key, or with a key that cannot decrypt the stored secrets. Keep a copy of the key apart from the backups of `persist/`, for example in a password manager. A restored database needs the same key, and the stored secret values are lost without it. The key cannot be rotated yet.
