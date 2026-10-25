@@ -93,7 +93,6 @@ describe("skills extension", () => {
       "- notion-tasks: Add a task to the Notion board (/persist/skills/notion-tasks/SKILL.md)";
     expect(sameReply).toContain(line);
     expect(fresh).toContain(line);
-    expect(fresh).toContain("Agent Skills format");
     expect(fresh).not.toContain("Remember how you added");
   });
 
@@ -237,7 +236,6 @@ describe("skills extension", () => {
 
     await send("Hello");
 
-    expect(prompt).toContain("Agent Skills format");
     expect(prompt).not.toContain('"skills":');
   });
 });

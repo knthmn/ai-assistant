@@ -19,7 +19,11 @@ export default defineConfig({
     sortImports: true,
     sortPackageJson: true,
     sortTailwindcss: {},
-    ignorePatterns: ["/pnpm-lock.yaml", "packages/*/src/server/vendor/**"],
+    ignorePatterns: [
+      "/pnpm-lock.yaml",
+      "**/__snapshots__/**",
+      "packages/*/src/server/vendor/**",
+    ],
     overrides: [
       {
         files: ["packages/web/**"],

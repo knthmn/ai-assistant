@@ -2,8 +2,8 @@ import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
-  section,
   type ToolExecutionResult,
+  type Extension,
 } from "@earendil-works/pi-durable";
 
 import {
@@ -31,7 +31,7 @@ const LEVEL_DESCRIPTIONS: Record<ActivityLevel, string> = {
   failure: "the intended workflow did not complete.",
 };
 
-const LEVEL_GUIDE = activityLevels
+export const LEVEL_GUIDE = activityLevels
   .map((level) => `${level}: ${LEVEL_DESCRIPTIONS[level]}`)
   .join(" ");
 
@@ -42,25 +42,13 @@ function activityLevelParameter(description: string) {
   );
 }
 
-const PROMPT = [
-  "Chat is for communication with the user. Activity is a separate history of meaningful work that you performed.",
-  "After material external side effects or meaningful background work, use log_activity once for the whole task or workflow. Write one concise Markdown summary of the result, not a sequence of steps.",
-  `Give each entry a level. Levels, from low to high: ${LEVEL_GUIDE}`,
-  "If a background input was intentionally ignored and you send no Chat message, log a verbose entry that names the input and explains why no action was needed.",
-  "If a warning or failure needs the user to decide or act now, also send an attention Chat message. Activity itself never interrupts the user.",
-  "Do not log routine reads, internal reasoning, raw tool calls, or ordinary discussion that belongs only in Chat.",
-  "Activity is explanatory history, not a deduplication or workflow state store.",
-  "For a background input, such as a timer wake, a webhook request or a subagent report, you may finish without add_message or log_activity when neither is useful. Always answer a user message with add_message.",
-].join("\n");
-
 type ActivityTools = {
   activity: Pick<ActivityService, "append" | "search">;
 };
 
-export function createActivityExtension(deps: ActivityTools) {
+export function createActivityExtension(deps: ActivityTools): Extension {
   return defineExtension({
     name: ACTIVITY_EXTENSION_NAME,
-    sections: [section("activity", () => PROMPT)],
     tools: [
       defineTool({
         name: "log_activity",

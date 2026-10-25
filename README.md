@@ -74,7 +74,7 @@ The app database is the SQLite file `persist/db/app.sqlite`. Define tables in `s
 
 Write the user documentation in `docs/en`, one Markdown file per page, in the third person ("the assistant"). Each page starts with YAML frontmatter with `title`, `description` (what the page covers and when to read it) and an optional `order`. Folders are groups.
 
-Write values that come from the code as placeholders, for example `{{webhooks.bodyMax}}`. The values are in `packages/web/src/server/docs/docValues.ts`. At startup, the server renders the pages into `cache/docs` and mounts that folder read-only in the assistant's machine at `/app/docs`. A page cannot contain a literal `{{`. A unit test fails on an unknown, unused or malformed placeholder, on a broken relative link and on a page that `index.md` does not link.
+Write values that come from the code as placeholders, for example `{{webhooks.bodyMax}}`. The values are in `packages/web/src/server/docs/docValues.ts`. At startup, the server renders the pages into `cache/docs` and mounts that folder read-only in the assistant's machine at `/app/docs`. The `title` and `description` of each page form the docs map in the assistant's prompt. After you change them, update the prompt snapshot with `vp test -u src/server/agent/systemPrompt.test.ts` from `packages/web` and check the diff. A page cannot contain a literal `{{`. A unit test fails on an unknown, unused or malformed placeholder, on a broken relative link and on a page that `index.md` does not link.
 
 ### API
 

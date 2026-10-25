@@ -15,11 +15,12 @@ import {
   createAssistantExtension,
   formatUserInput,
 } from "@/server/agent/assistantExtension";
+import { createCoreExtension } from "@/server/agent/coreExtension";
+import { createDocsExtension } from "@/server/agent/docsExtension";
 import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
-import { createMachineExtension } from "@/server/agent/machineExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
 import { createOAuthExtension } from "@/server/agent/oauthExtension";
 import { redactErrorForLog, redactExtension } from "@/server/agent/redaction";
@@ -33,6 +34,8 @@ import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import { createWebhookExtension } from "@/server/agent/webhookExtension";
 import type { Cradle } from "@/server/cradle";
+import { docsIndex } from "@/server/docs/docsIndex";
+import { userTimeZone } from "@/server/timers/schedule";
 
 export class AssistantService {
   #started: Promise<void> | undefined;
@@ -73,6 +76,13 @@ export class AssistantService {
     });
     const redactor = this.deps.redactor;
     const extensions = [
+      createCoreExtension({
+        idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
+        browserIdleStopSeconds: this.deps.config.sandbox.browserIdleStopSeconds,
+        timeZone: userTimeZone,
+      }),
+      createInstructionsExtension({ instructions: this.deps.instructions }),
+      createDocsExtension({ pages: docsIndex() }),
       createAssistantExtension({
         needsReplyReminder: () => {
           const state = this.deps.agent.state();
@@ -96,10 +106,6 @@ export class AssistantService {
           createSecretBashTool(this.deps.secretRuntime),
         ],
       }),
-      createMachineExtension({
-        idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
-        browserIdleStopSeconds: this.deps.config.sandbox.browserIdleStopSeconds,
-      }),
       createWebExtension({
         search: (input, signal) => this.deps.web.search(input, signal),
         fetch: (url, signal) => this.deps.web.fetch(url, signal),
@@ -113,14 +119,13 @@ export class AssistantService {
         memory: this.deps.memory,
         message: this.deps.message,
       }),
-      createSkillsExtension({ skill: this.deps.skill }),
-      createInstructionsExtension({ instructions: this.deps.instructions }),
       createTimersExtension({ timer: this.deps.timer }),
+      createWebhookExtension({ webhook: this.deps.webhook }),
+      createSkillsExtension({ skill: this.deps.skill }),
       createKeepAwakeExtension({
         keepAwake: this.deps.keepAwake,
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
       }),
-      createWebhookExtension({ webhook: this.deps.webhook }),
     ];
     return extensions.map((extension) => redactExtension(extension, redactor));
   }

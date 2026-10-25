@@ -346,6 +346,9 @@ describe("subagent extension", () => {
     );
     expect(JSON.stringify(request?.messages)).toContain("<user-instructions>");
     expect(JSON.stringify(request?.messages)).toContain("Reply in German.");
+    expect(JSON.stringify(request?.messages)).toContain(
+      "do not apply to your report",
+    );
   });
 
   it("moves a subagent to the main agent's model at its next instruction", async () => {

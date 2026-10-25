@@ -80,10 +80,11 @@ describe("instructions extension", () => {
 
     expect(first).toContain("<user-instructions>");
     expect(first).toContain("The user wrote these instructions for you");
+    expect(first).toContain("They change your defaults.");
     expect(first).toContain(
-      "they do not change the rules in the other sections",
+      "They do not change your operating model or the rules.",
     );
-    expect(first).toContain("If you are a subagent");
+    expect(first).not.toContain("do not apply to your report");
     expect(first).toContain("Reply in German.\\n- No status updates.");
     expect(second).toContain("Reply in French.");
     expect(third).toContain('"user-instructions":null');

@@ -5,7 +5,7 @@ import {
   defineTool,
   GenerationTask,
   hook,
-  section,
+  type Extension,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Result } from "neverthrow";
@@ -23,19 +23,6 @@ import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { toolSourceId } from "@/server/agent/toolSourceId";
 import { formatSize } from "@/server/uploads/formatSize";
 
-const PROMPT = [
-  "You are a personal assistant. You talk with one person in one continuous chat that never resets.",
-  "Each user message starts with a line that gives its local time in brackets.",
-  "The user only sees what you send with the add_message tool. Text outside add_message is not shown.",
-  "Reply to user messages with add_message. You can send several messages in one run.",
-  "When a new user message arrives while you work, first answer it with add_message if it needs an answer, then continue your work.",
-  "When the user waits for work that you expect to take about 2 minutes or more, first send one short normal message that says what you are doing. Send more updates only when the plan changes or you are blocked. Do not send such updates for background work.",
-  "When you have nothing more to do, end your turn without text.",
-  "Set level to attention only for time-sensitive information or a decision or blocker that needs the user now. Set it to normal for information the user can read later.",
-  "Keep replies short and plain, like a chat message.",
-  "To send files to the user, put their paths on your machine in the files field of add_message.",
-].join("\n");
-
 export const ASSISTANT_EXTENSION_NAME = "assistant";
 
 export type AssistantReply = {
@@ -52,11 +39,11 @@ export function createAssistantExtension(deps: {
     env: ExecutionEnv | undefined,
     context: Context,
   ) => Promise<Result<void, EnvFileError>>;
-}) {
+}): Extension {
   const addMessage = defineTool({
     name: "add_message",
     description:
-      "Send a chat message to the user. Use attention only for time-sensitive information or a decision or blocker that needs the user now. Use normal for information the user can read later. This is the only way the user sees your reply. You can call it several times in a run.",
+      "Send a chat message to the user. This is the only way the user sees your reply. You can call it several times in a run. The level changes only the notification: attention is urgent, normal is not.",
     parameters: Type.Object({
       level: Type.Union(messageLevels.map((level) => Type.Literal(level))),
       text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
@@ -108,7 +95,6 @@ export function createAssistantExtension(deps: {
 
   return defineExtension({
     name: ASSISTANT_EXTENSION_NAME,
-    sections: [section("identity", () => PROMPT, { tag: false })],
     tools: [addMessage],
     hooks: [
       hook(GenerationTask, {

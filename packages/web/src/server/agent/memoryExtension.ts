@@ -2,7 +2,6 @@ import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
-  section,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import type { Result } from "neverthrow";
@@ -24,21 +23,12 @@ const SEARCH_LIMIT_DEFAULT = 10;
 const HISTORY_TEXT_MAX_LENGTH = 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-const GUIDE = [
-  "You have a memory that lasts beyond this chat's context. Older parts of the chat leave your context over time, so save what must last.",
-  "Save a note when the user asks you to remember something, and on your own for stable facts: preferences, people, accounts, places, decisions and corrections. Do not save one-off task state or secrets.",
-  "Keep one fact per note. Search before you add a note, and update the existing note instead of adding a duplicate. Delete notes that are no longer true.",
-  "Your notes are not in your prompt. Search them with memory_search when a person, place, account, preference or earlier topic comes up that is not in your context.",
-  "When the user refers to something that is not in your context and your notes do not have it, search the chat history with history_search. Chat history shows what was said at that time and can be out of date.",
-].join("\n");
-
 export function createMemoryExtension(deps: {
   memory: Pick<MemoryService, "addNote" | "updateNote" | "delete" | "search">;
   message: Pick<MessageService, "search">;
 }) {
   return defineExtension({
     name: "memory",
-    sections: [section("memory-use", () => GUIDE)],
     tools: [
       defineTool({
         name: "memory_add_note",

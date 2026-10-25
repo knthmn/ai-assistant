@@ -6,8 +6,8 @@ import {
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 
+import { describeDuration } from "@/server/agent/describeDuration";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
-import { describeDuration } from "@/server/agent/machineExtension";
 import {
   KEEP_AWAKE_REASON_MAX_LENGTH,
   type KeepAwake,
@@ -16,15 +16,6 @@ import {
 } from "@/server/sandbox/KeepAwake";
 
 export const KEEP_AWAKE_EXTENSION_NAME = "keep-awake";
-
-function guide(idleStopSeconds: number, maxMinutes: number): string {
-  return [
-    `To keep background work running on your machine, such as a long build, a download or a server, call keep_machine_awake with the minutes you need (at most ${String(maxMinutes)}) and a short reason. Otherwise the machine stops ${describeDuration(idleStopSeconds)} after its last use.`,
-    "Call keep_machine_awake again to renew the lease or to change its time. Call release_machine when the work is done.",
-    "When the lease ends, you get a message that starts with [keep-awake]. The user does not see it. Check the work: renew the lease if it still runs, otherwise end your turn.",
-    "A lease ends when the app restarts, and the machine's processes stop with it. Keep results in /persist.",
-  ].join("\n");
-}
 
 function describeLease(lease: KeepAwakeLease | undefined): string {
   if (lease === undefined) return "No keep-awake lease is active.";
@@ -40,17 +31,12 @@ export function createKeepAwakeExtension(deps: {
   const { keepAwake, idleStopSeconds } = deps;
   return defineExtension({
     name: KEEP_AWAKE_EXTENSION_NAME,
-    sections: [
-      section("keep-awake-use", () =>
-        guide(idleStopSeconds, keepAwake.maxMinutes),
-      ),
-      section("keep-awake", () => describeLease(keepAwake.current())),
-    ],
+    sections: [section("keep-awake", () => describeLease(keepAwake.current()))],
     tools: [
       defineTool({
         name: "keep_machine_awake",
         description:
-          "Keep your machine running for the given minutes, so that background work continues. Replaces the current lease.",
+          "Keep your machine running for the given minutes, so that background work such as a long build, a download or a server continues. Replaces the current lease. When the lease ends, you get a [keep-awake] input, and the machine stays up a short time so that you can check the work and renew. A lease also ends when the app restarts. Call release_machine when the work is done.",
         parameters: Type.Object({
           minutes: Type.Integer({
             minimum: 1,

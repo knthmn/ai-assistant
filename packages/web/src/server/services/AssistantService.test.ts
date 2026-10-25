@@ -381,7 +381,9 @@ describe("AssistantService", () => {
 
     expect(transcript).toContain("42-from-the-machine");
     expect(transcript).toContain("You have your own Linux machine");
-    expect(transcript).toContain("stops after a minute");
+    expect(transcript).toContain(
+      "The machine stops a minute after its last use",
+    );
     expect(chat()).toEqual(["user: Run something", "assistant: Done"]);
   });
 

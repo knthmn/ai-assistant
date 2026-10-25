@@ -3,7 +3,6 @@ import {
   defineExtension,
   defineTool,
   hook,
-  section,
   ToolTask,
   type ToolExecutionResult,
   type ToolRegistration,
@@ -18,6 +17,7 @@ import {
   secretModes,
 } from "@/definitions/secret.defn";
 import { type Redactor, redactResult } from "@/server/agent/redaction";
+import { DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
 import {
   SECRET_HOST_MAX_LENGTH,
   SECRET_HOSTS_MAX,
@@ -35,18 +35,6 @@ import {
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const BINDINGS_MAX = 20;
 
-const PROMPT = [
-  "Secrets hold API keys, tokens and passwords. Never ask the user to send a secret in the chat. Declare it with declare_secret, ask the user to enter its value in Settings, and wait until they tell you it is done.",
-  "Give each secret a short description that the user understands, such as AnkiWeb password. Give the secrets of one integration the same group, such as AnkiWeb.",
-  'Give a command secrets through the secrets parameter of bash. It maps environment variable names to secret keys, for example {"NOTION_API_TOKEN": "notion"}. Never put a secret value in a command.',
-  "Prefer inject. With inject, the command gets a placeholder, and the app puts the real value into HTTP headers and query parameters of HTTPS requests to the declared hosts only. A leading *. includes subdomains at any depth, but not the domain itself. Subdomains can be controlled by unrelated users. Host restrictions do not authorize API access or guarantee who owns content there. Requests that send the placeholder anywhere else are blocked.",
-  "Use reveal only for request bodies, protocols other than HTTP, and login flows. With reveal, the command gets the real value.",
-  "Give a CLI its token through an environment variable instead of running its login command.",
-  "The app replaces exact secret values in tool output with [secret KEY]. It cannot hide a changed or encoded value, so do not print, encode or store secret values.",
-  "If a secret value may have leaked, for example in a changed form in output or in a request to an unexpected host, tell the user with add_message which secret leaked and how. Never repeat the value. Remind the user to treat the secret as leaked. Do not revoke or rotate it yourself.",
-  "A new or deleted value applies to the next command. To change the mode or hosts of a secret that has a value, declare it again: the change applies after the user approves it in Settings.",
-].join("\n");
-
 type SecretTools = {
   secret: Pick<SecretService, "declare" | "list">;
   redactor: Pick<Redactor, "redact">;
@@ -55,12 +43,10 @@ type SecretTools = {
 export function createSecretsExtension(deps: SecretTools) {
   return defineExtension({
     name: "secrets",
-    sections: [section("secrets", () => PROMPT)],
     tools: [
       defineTool({
         name: "declare_secret",
-        description:
-          "Declare a secret that the user enters in Settings, or change how an existing secret is used. Returns its state, never its value.",
+        description: `Declare a secret that the user enters in Settings, or change how an existing secret is used. Returns its state, never its value. ${DOCS_VM_DIR}/features/secrets.md describes the modes, the host patterns and the approval of changes.`,
         parameters: Type.Object({
           description: Type.Optional(
             Type.String({

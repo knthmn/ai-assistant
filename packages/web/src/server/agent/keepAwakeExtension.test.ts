@@ -83,7 +83,6 @@ describe("keep-awake extension", () => {
 
     await send("Build the project in the background");
 
-    expect(seen[0]).toContain("call keep_machine_awake with the minutes");
     expect(seen[0]).toContain("No keep-awake lease is active.");
     expect(seen[1]).toContain("The machine stays awake until ");
     expect(seen[1]).toContain("A keep-awake lease is active until ");

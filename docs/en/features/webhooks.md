@@ -36,7 +36,7 @@ The address is `ORIGIN/api/webhooks/<token>` with a random {{webhooks.tokenBytes
 
 The server stores each request in `persist/db/app.sqlite`, runs the handler if there is one, and responds before the assistant sees the request. The server does not store the `Cookie` header. Then it gives the request to the assistant as a follow-up input, after the current run if the assistant is busy.
 
-The input starts with `[webhook NAME]` and contains the purpose and the request ID. The handler note, the method, the query, the headers and the body follow in a block marked untrusted. Bodies over {{webhooks.inputBodyMax}} characters are cut, and binary bodies are summarized. The assistant uses `copy` to read the full request.
+The input starts with its local time, then a `[webhook NAME]` line, the purpose and the request ID. The handler note, the method, the query, the headers and the body follow in a block marked untrusted. Bodies over {{webhooks.inputBodyMax}} characters are cut, and binary bodies are summarized. The assistant uses `copy` to read the full request.
 
 A webhook adds nothing to the chat. The assistant decides whether to tell you. Stored requests that the assistant did not get yet are delivered after a restart. Subagents cannot manage webhooks.
 

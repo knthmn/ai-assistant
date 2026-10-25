@@ -21,7 +21,7 @@ The assistant uses two tools:
 
 There is one lease at a time. A lease lasts at most `sandbox.maxKeepAwakeMinutes` (default {{sandbox.maxKeepAwake}}, configurable). The assistant can renew it without a limit. The assistant's prompt shows the current lease and when it ends.
 
-When a lease ends, the assistant gets a message that starts with `[keep-awake]`. You do not see it. The machine stays awake for {{keepAwake.grace}} more, so the assistant can check the work and renew the lease if the work still runs.
+When a lease ends, the assistant gets a message that starts with its local time, then a `[keep-awake]` line. You do not see it. The machine stays awake for {{keepAwake.grace}} more, so the assistant can check the work and renew the lease if the work still runs.
 
 The lease is in memory only. A stop of the machine or a restart of the app ends it without a message, and the machine's processes stop. The assistant keeps results in `/persist`. Subagents cannot keep the machine awake.
 
