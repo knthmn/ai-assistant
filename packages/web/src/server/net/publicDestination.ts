@@ -90,15 +90,8 @@ export function createDestinationGuard(options: {
   }
 
   return {
-    async deniedAddresses(signal: AbortSignal): Promise<Set<string> | null> {
-      const denied = new Set(interfaces().map(normalizeAddress));
-      if (!isLocalName(originHost) || ipaddr.isValid(originHost)) {
-        const appAddresses = await addresses(originHost, signal);
-        if (appAddresses.length === 0) return null;
-        for (const entry of appAddresses)
-          denied.add(normalizeAddress(entry.address));
-      }
-      return denied;
+    deniedAddresses(): Set<string> {
+      return new Set(interfaces().map(normalizeAddress));
     },
 
     hostBlocked(url: URL): boolean {

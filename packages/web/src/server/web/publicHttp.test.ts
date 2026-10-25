@@ -133,7 +133,7 @@ describe("public web transport", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("blocks the app's public hostname, addresses, alternate ports and local interface aliases", async () => {
+  it("blocks the app's public hostname, alternate ports and local interface aliases", async () => {
     const { fetchPage, request } = setup({
       origin: "https://assistant.example.com",
       resolve: (host) =>
@@ -150,7 +150,7 @@ describe("public web transport", () => {
     });
     for (const url of [
       "http://assistant.example.com:9000",
-      "https://93.184.215.15",
+      "https://93.184.215.14",
       "https://alias.example.com",
     ]) {
       await expect(fetchPage(url)).rejects.toMatchObject({
@@ -158,6 +158,17 @@ describe("public web transport", () => {
       });
     }
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("allows other hosts on the same addresses as the app", async () => {
+    const { fetchPage, request } = setup({
+      origin: "https://assistant.example.com",
+      resolve: () => Promise.resolve([{ address: "93.184.215.15", family: 4 }]),
+    });
+    await expect(
+      fetchPage("https://shared.example.com"),
+    ).resolves.toHaveProperty("url", "https://shared.example.com/");
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it.each([

@@ -26,7 +26,7 @@ import { createViewerSocketHooks } from "@/server/browser/viewerSocket";
 import { BROWSER_VIEWER_CLOSED } from "@/server/sandbox/browserDesktop";
 import { useTestDependencies } from "@/server/testUtils";
 
-const APP_ORIGIN = "https://test.local";
+const APP_ORIGIN = "http://127.0.0.1";
 
 type Upstream = {
   origin: string | null;
@@ -171,8 +171,15 @@ describe("viewer socket", () => {
     }
   }
 
-  it("rejects other origins, signed-out users and a stopped browser", async () => {
+  it("rejects other hosts and origins, signed-out users and a stopped browser", async () => {
     sandbox.start("/images/a");
+    expect(
+      await upgradeStatus({
+        host: "203.0.113.10",
+        origin: APP_ORIGIN,
+        cookie: cookie(),
+      }),
+    ).toBe(403);
     expect(
       await upgradeStatus({ origin: "https://evil.example", cookie: cookie() }),
     ).toBe(403);

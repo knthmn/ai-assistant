@@ -163,7 +163,7 @@ The VM has a headed Chromium. The agent controls it with the [agent-browser](htt
 - The page relays the VNC WebSocket through the server at `/api/browser/viewer/websockify`, for signed-in users of the app's origin only. KasmVNC asks for a password that the VM makes each time the display starts; only the relay sends it, so other local processes and pages inside the VM cannot connect.
 - The viewer's HTML and JavaScript come from the host copy that `sandbox:build` takes from the pinned KasmVNC package (`viewer-client/` in the image directory), not from the VM, so the VM cannot run code on the app's origin. The server adds a script that ignores messages from other origins and turns off WebRTC, and the frame cannot navigate the app page.
 - The screen is 1280x800 and the page scales it. The clipboard works through the viewer's side panel only. The side panel also has the on-screen keyboard for phones. The viewer takes all keys while it has focus; Ctrl+Shift+1 moves focus back to the page.
-- The VM cannot reach the app's host name (`VITE_ORIGIN`), its addresses, or the server's own addresses. Gondolin also blocks private and loopback addresses. If the app is behind a shared proxy or CDN, other sites on the same addresses are blocked too. If the app's host name cannot be resolved, the last known addresses stay blocked; before the first successful lookup, the VM can reach no address.
+- The VM cannot reach the app's host name (`VITE_ORIGIN`) or the addresses of the machine the server runs on (in Docker, the container). Gondolin also blocks private and loopback addresses, and requests whose `Host` header does not match the URL. Other sites on the same addresses as the app, for example behind the same CDN, stay reachable: the server answers only requests for its own host name (see [Docker](#docker)), so another name or a raw address does not reach the app. Other public services on the Docker host's public address are reachable, as they are from the internet.
 - Images built before the browser have no viewer files: rebuild the image and reset the VM to use the browser.
 
 ### Web search and page reading
@@ -279,7 +279,9 @@ The host needs `/dev/kvm` (see [Agent sandbox](#agent-sandbox)). For a first dep
    docker exec -it ai-assistant pnpm run passkey:add
    ```
 
-A reverse proxy in front of the app must serve HTTPS on `VITE_ORIGIN`, pass WebSocket upgrades on `/api/browser/viewer/websockify`, and not buffer server-sent events (see [Chat page](#chat-page)).
+A reverse proxy in front of the app must serve HTTPS on `VITE_ORIGIN`, keep the `Host` header of the request, pass WebSocket upgrades on `/api/browser/viewer/websockify`, and not buffer server-sent events (see [Chat page](#chat-page)).
+
+The server answers pages, API calls and the browser viewer only for the host name of `VITE_ORIGIN`, on any port. Other requests get `421 Misdirected Request`, also requests for `localhost`: a health check must send the app's host name in the `Host` header. Built files such as scripts and icons are served for any host name.
 
 ## Development
 

@@ -16,17 +16,13 @@ function ip(hostname: string, address: string) {
 function hooks(
   options: {
     origin?: string;
-    resolve?: (host: string) => Promise<string[]>;
     interfaces?: string[];
     inner?: HttpHooks;
-    now?: () => number;
   } = {},
 ) {
   return createAppBlockingHooks(options.inner ?? {}, {
     origin: options.origin ?? "https://assistant.example",
-    resolve: options.resolve ?? (() => Promise.resolve(["203.0.113.10"])),
     interfaceAddresses: () => options.interfaces ?? ["198.51.100.7"],
-    ...(options.now === undefined ? {} : { now: options.now }),
   });
 }
 
@@ -46,23 +42,35 @@ describe("createAppBlockingHooks", () => {
     ).toBe(true);
   });
 
-  it("blocks the app's addresses and the host's own addresses", async () => {
+  it("blocks the app hostname and the host's own addresses", async () => {
     const blocking = hooks();
 
-    expect(
-      await blocking.isIpAllowed?.(ip("other.example", "203.0.113.10")),
-    ).toBe(false);
     expect(
       await blocking.isIpAllowed?.(ip("other.example", "198.51.100.7")),
     ).toBe(false);
     expect(
-      await blocking.isIpAllowed?.(ip("other.example", "::ffff:203.0.113.10")),
+      await blocking.isIpAllowed?.(ip("other.example", "::ffff:198.51.100.7")),
     ).toBe(false);
     expect(
       await blocking.isIpAllowed?.(ip("assistant.example", "192.0.2.1")),
     ).toBe(false);
     expect(
       await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
+    ).toBe(true);
+  });
+
+  it("allows other hosts on the same addresses as the app", async () => {
+    const blocking = hooks();
+
+    expect(
+      await blocking.isIpAllowed?.(ip("other.example", "203.0.113.10")),
+    ).toBe(true);
+    expect(
+      await blocking.isRequestAllowed?.(
+        new Request("https://other.example/", {
+          headers: { host: "other.example" },
+        }),
+      ),
     ).toBe(true);
   });
 
@@ -98,49 +106,28 @@ describe("createAppBlockingHooks", () => {
     );
   });
 
-  it("blocks every address until the app address is known", async () => {
-    let now = 0;
-    const resolve = vi
-      .fn<(host: string) => Promise<string[]>>()
-      .mockRejectedValueOnce(new Error("dns down"))
-      .mockResolvedValue(["203.0.113.10"]);
-    const blocking = hooks({ resolve, now: () => now });
+  it("blocks requests whose Host header differs from the URL or does not parse", async () => {
+    const blocking = hooks();
 
+    for (const host of [
+      "assistant.example:99999",
+      "other.example",
+      "x@other.example",
+      "[::1",
+    ]) {
+      expect(
+        await blocking.isRequestAllowed?.(
+          new Request("https://shared.example/", { headers: { host } }),
+        ),
+      ).toBe(false);
+    }
     expect(
-      await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
-    ).toBe(false);
-
-    now = 10_000;
-    expect(
-      await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
+      await blocking.isRequestAllowed?.(
+        new Request("https://shared.example/", {
+          headers: { host: "SHARED.example.:8443" },
+        }),
+      ),
     ).toBe(true);
-    expect(
-      await blocking.isIpAllowed?.(ip("other.example", "203.0.113.10")),
-    ).toBe(false);
-  });
-
-  it("blocks only the host name when the app host name does not exist", async () => {
-    const onLookupError = vi.fn();
-    const blocking = createAppBlockingHooks(
-      {},
-      {
-        origin: "https://assistant.example",
-        resolve: () =>
-          Promise.reject(
-            Object.assign(new Error("not found"), { code: "ENOTFOUND" }),
-          ),
-        interfaceAddresses: () => [],
-        onLookupError,
-      },
-    );
-
-    expect(
-      await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
-    ).toBe(true);
-    expect(
-      await blocking.isIpAllowed?.(ip("assistant.example", "203.0.113.10")),
-    ).toBe(false);
-    expect(onLookupError).toHaveBeenCalledTimes(1);
   });
 
   it("blocks requests that name the app in the Host header", async () => {
@@ -153,60 +140,5 @@ describe("createAppBlockingHooks", () => {
         ),
       ).toBe(false);
     }
-  });
-
-  it("keeps the last known app addresses when a lookup fails", async () => {
-    let now = 0;
-    const resolve = vi
-      .fn<(host: string) => Promise<string[]>>()
-      .mockResolvedValueOnce(["203.0.113.10"])
-      .mockRejectedValue(new Error("dns down"));
-    const blocking = hooks({ resolve, now: () => now });
-
-    expect(
-      await blocking.isIpAllowed?.(ip("other.example", "203.0.113.10")),
-    ).toBe(false);
-
-    now = 60_000;
-    expect(
-      await blocking.isIpAllowed?.(ip("other.example", "203.0.113.10")),
-    ).toBe(false);
-    expect(
-      await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
-    ).toBe(true);
-    expect(
-      await blocking.isRequestAllowed?.(
-        new Request("https://assistant.example/"),
-      ),
-    ).toBe(false);
-    expect(resolve).toHaveBeenCalledTimes(2);
-
-    now = 70_000;
-    await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14"));
-    expect(resolve).toHaveBeenCalledTimes(3);
-  });
-
-  it("resolves the app hostname again after a minute", async () => {
-    let now = 0;
-    const resolve = vi.fn(() => Promise.resolve(["203.0.113.10"]));
-    const blocking = hooks({ resolve, now: () => now });
-
-    await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14"));
-    await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14"));
-    expect(resolve).toHaveBeenCalledTimes(1);
-
-    now = 60_000;
-    await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14"));
-    expect(resolve).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not resolve a local app hostname", async () => {
-    const resolve = vi.fn(() => Promise.resolve(["203.0.113.10"]));
-    const blocking = hooks({ origin: "http://localhost:3000", resolve });
-
-    expect(
-      await blocking.isIpAllowed?.(ip("example.com", "93.184.215.14")),
-    ).toBe(true);
-    expect(resolve).not.toHaveBeenCalled();
   });
 });

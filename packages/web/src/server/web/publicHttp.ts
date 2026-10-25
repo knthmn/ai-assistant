@@ -100,13 +100,7 @@ export function createPublicHttp(options: {
         ? deadline
         : AbortSignal.any([callerSignal, deadline]);
     try {
-      const denied = await guard.deniedAddresses(signal);
-      if (denied === null) {
-        throw new WebError(
-          "UPSTREAM_FAILED",
-          "The app address could not be checked. Try again later.",
-        );
-      }
+      const denied = guard.deniedAddresses();
       let url: URL;
       try {
         url = new URL(rawUrl);

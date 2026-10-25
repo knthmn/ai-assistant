@@ -5,6 +5,7 @@ import { MAX_VIEWER_MESSAGE_BYTES } from "@/definitions/browser.defn";
 import { readSessionToken } from "@/server/auth/sessionCookie";
 import type { Cradle } from "@/server/cradle";
 import { resolveSession } from "@/server/endpoints/procedure";
+import { createAppHostCheck } from "@/server/net/appHost";
 
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 const SESSION_CHECK_MS = 60_000;
@@ -24,6 +25,7 @@ export function createViewerSocketHooks(options: {
   sessionCheckMs?: number;
 }): Partial<Hooks> {
   const connections = new WeakMap<Peer, Connection>();
+  const isAppHost = createAppHostCheck(options.appOrigin);
 
   function finish(peer: Peer) {
     const connection = connections.get(peer);
@@ -80,7 +82,10 @@ export function createViewerSocketHooks(options: {
   return {
     upgrade(request) {
       const cradle = options.cradle();
-      if (request.headers.get("origin") !== options.appOrigin) {
+      if (
+        !isAppHost(request) ||
+        request.headers.get("origin") !== options.appOrigin
+      ) {
         return new Response("Forbidden", { status: 403 });
       }
       if (resolveSession({ headers: request.headers, cradle }) === null) {

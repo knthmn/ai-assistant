@@ -20,7 +20,7 @@ export function createGondolinSandbox(
   appOrigin: string,
 ): Sandbox {
   return new Sandbox({
-    driver: createGondolinDriver(paths, secrets, appOrigin, deps.logger),
+    driver: createGondolinDriver(paths, secrets, appOrigin),
     ...browserSandboxOptions(config),
     paths,
     config,

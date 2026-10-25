@@ -3,9 +3,14 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { VIEWER_PATH_PREFIX } from "@/definitions/browser.defn";
 import { OAUTH_CALLBACK_PATH } from "@/definitions/oauth.defn";
 import { VIEWER_CONTENT_SECURITY_POLICY } from "@/server/browser/viewerFiles";
+import { createAppHostCheck, misdirectedRequest } from "@/server/net/appHost";
+import { sharedEnv } from "@/shared-env";
+
+const isAppHost = createAppHostCheck(sharedEnv.ORIGIN);
 
 export default createServerEntry({
   async fetch(request) {
+    if (!isAppHost(request)) return misdirectedRequest();
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
     const response = await handler.fetch(request, { context: { nonce } });
 

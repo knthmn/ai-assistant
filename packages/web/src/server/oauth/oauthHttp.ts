@@ -153,8 +153,7 @@ export function createOAuthHttp(options: {
         guard.hostBlocked(url)
       )
         blocked();
-      const denied = await guard.deniedAddresses(signal);
-      if (denied === null) blocked();
+      const denied = guard.deniedAddresses();
       const resolved = await guard.publicAddresses(url, denied, signal);
       if (resolved === null) blocked();
       const pinned = createPinnedLookup(resolved);

@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 
-import type { Logger } from "pino";
-
 import type { Paths } from "../paths.ts";
 import { createAppBlockingHooks } from "./appBlockHooks.ts";
 import type {
@@ -26,7 +24,6 @@ export function createGondolinDriver(
     Pick<Paths, "sandboxGondolinCerts" | "sandboxTemp">,
   secrets: SecretHookSource,
   appOrigin: string,
-  logger: Pick<Logger, "warn">,
 ): SandboxDriver {
   configureGondolinState(paths);
   process.env["TMPDIR"] = paths.sandboxTemp;
@@ -45,16 +42,7 @@ export function createGondolinDriver(
       const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } = gondolin;
       httpHooks ??= createAppBlockingHooks(
         createSecretHttpHooks(gondolin, secrets),
-        {
-          origin: appOrigin,
-          onLookupError: (error) => {
-            // bearer:disable javascript_lang_logger_leak
-            logger.warn(
-              { err: error },
-              "Could not resolve the app host name; the sandbox may block network access until it resolves",
-            );
-          },
-        },
+        { origin: appOrigin },
       );
       const options = {
         sandbox: {
