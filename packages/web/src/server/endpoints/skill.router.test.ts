@@ -36,15 +36,11 @@ describe("skillRouter", () => {
     await addSkill("weather");
 
     expect(await call(skillRouter.list, undefined, context())).toMatchObject({
-      skills: [{ name: "weather", source: "agent", description: "Do weather" }],
+      skills: [{ name: "weather", description: "Do weather" }],
       omitted: 0,
     });
     expect(
-      await call(
-        skillRouter.read,
-        { source: "agent", name: "weather" },
-        context(),
-      ),
+      await call(skillRouter.read, { name: "weather" }, context()),
     ).toEqual({ body: "Body", files: [] });
     await call(skillRouter.delete, { name: "weather" }, context());
     expect(await call(skillRouter.list, undefined, context())).toEqual({
@@ -58,7 +54,7 @@ describe("skillRouter", () => {
       call(skillRouter.delete, { name: "missing" }, context()),
     ).rejects.toMatchObject({ code: "SKILL_NOT_FOUND", status: 404 });
     await expect(
-      call(skillRouter.read, { source: "app", name: "missing" }, context()),
+      call(skillRouter.read, { name: "missing" }, context()),
     ).rejects.toMatchObject({ code: "SKILL_NOT_FOUND", status: 404 });
   });
 

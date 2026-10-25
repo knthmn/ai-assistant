@@ -22,7 +22,6 @@ import {
   StatusMessage,
 } from "@/components/layout/status";
 import { Markdown } from "@/components/Markdown";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MenuItem } from "@/components/ui/menu";
 import {
@@ -62,8 +61,7 @@ export function SkillsSection() {
       description={
         <Trans>
           Instructions for tasks, kept as folders on the assistant’s machine. It
-          reads a skill before a task that the skill covers. You cannot delete
-          built-in skills.
+          reads a skill before a task that the skill covers.
         </Trans>
       }
     >
@@ -96,7 +94,7 @@ export function SkillsSection() {
         <>
           <ItemList>
             {skills.data.skills.map((skill) => (
-              <li key={`${skill.source}:${skill.name}`}>
+              <li key={skill.name}>
                 <SkillItem skill={skill} onRemoved={removal.announce} />
               </li>
             ))}
@@ -129,7 +127,7 @@ function SkillItem({
   const id = useId();
   const name = skill.name;
   const headingId = `${id}-heading`;
-  const detailKey = [...skillsQueryKey, skill.source, skill.name];
+  const detailKey = [...skillsQueryKey, skill.name];
   const remove = useMutation({
     mutationFn: () => client.skill.delete({ name: skill.name }),
     gcTime: 0,
@@ -175,27 +173,18 @@ function SkillItem({
         <ItemTitle
           id={headingId}
           mono
-          badge={
-            skill.source === "app" ? (
-              <Badge variant="muted">
-                <Trans>Built in</Trans>
-              </Badge>
-            ) : undefined
-          }
           menu={
-            skill.source === "agent" ? (
-              <ItemMenu label={t`Actions for ${name}`} control={menu}>
-                <MenuItem
-                  variant="destructive"
-                  disabled={remove.isPending}
-                  onClick={() => {
-                    setConfirmingDelete(true);
-                  }}
-                >
-                  <Trans>Delete skill</Trans>
-                </MenuItem>
-              </ItemMenu>
-            ) : undefined
+            <ItemMenu label={t`Actions for ${name}`} control={menu}>
+              <MenuItem
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => {
+                  setConfirmingDelete(true);
+                }}
+              >
+                <Trans>Delete skill</Trans>
+              </MenuItem>
+            </ItemMenu>
           }
         >
           {skill.name}
@@ -206,12 +195,7 @@ function SkillItem({
         {skill.problem === null ? null : (
           <p className="text-sm text-destructive">
             <ProblemText problem={skill.problem} />{" "}
-            {skill.problem === "duplicate-name" ? null : skill.source ===
-              "app" ? (
-              <Trans>Update the app to fix it.</Trans>
-            ) : (
-              <Trans>Ask the assistant to fix it.</Trans>
-            )}
+            <Trans>Ask the assistant to fix it.</Trans>
           </p>
         )}
         <p className="font-mono text-xs break-all text-muted-foreground">
@@ -234,21 +218,19 @@ function SkillItem({
           </Disclosure>
         </div>
       )}
-      {skill.source === "agent" ? (
-        <ConfirmDialog
-          open={confirmingDelete}
-          onOpenChange={setConfirmingDelete}
-          finalFocus={menu.triggerRef}
-          title={t`Delete the skill ${name}?`}
-          confirmLabel={t`Delete skill`}
-          onConfirm={() => void deleteSkill()}
-        >
-          <Trans>
-            The skill folder and every file in it are removed from the
-            assistant’s machine. You cannot restore them.
-          </Trans>
-        </ConfirmDialog>
-      ) : null}
+      <ConfirmDialog
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        finalFocus={menu.triggerRef}
+        title={t`Delete the skill ${name}?`}
+        confirmLabel={t`Delete skill`}
+        onConfirm={() => void deleteSkill()}
+      >
+        <Trans>
+          The skill folder and every file in it are removed from the assistant’s
+          machine. You cannot restore them.
+        </Trans>
+      </ConfirmDialog>
       <StatusMessage ref={feedbackRef} tone="error">
         {failed ? <Trans>Could not delete the skill. Try again.</Trans> : null}
       </StatusMessage>
@@ -269,13 +251,10 @@ function SkillInstructions({
 }) {
   const queryClient = useQueryClient();
   const detail = useQuery({
-    queryKey: [...skillsQueryKey, skill.source, skill.name],
+    queryKey: [...skillsQueryKey, skill.name],
     queryFn: async () => {
       try {
-        return await client.skill.read({
-          source: skill.source,
-          name: skill.name,
-        });
+        return await client.skill.read({ name: skill.name });
       } catch (error) {
         if (error instanceof ORPCError && error.code === "SKILL_NOT_FOUND") {
           await queryClient.invalidateQueries({
@@ -457,13 +436,6 @@ function ProblemText({ problem }: { problem: SkillProblem }) {
         <Trans>
           The assistant cannot use this skill: its description is longer than{" "}
           {max} characters.
-        </Trans>
-      );
-    case "duplicate-name":
-      return (
-        <Trans>
-          A built-in skill has the same name. Ask the assistant to rename this
-          skill.
         </Trans>
       );
   }

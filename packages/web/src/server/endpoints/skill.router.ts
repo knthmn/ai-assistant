@@ -20,10 +20,7 @@ export const skillRouter = {
     .input(SkillReadInput)
     .output(SkillDetailDto)
     .handler(async ({ context, input, errors }) =>
-      unwrapOrThrowORPC(
-        await context.cradle.skill.read(input.source, input.name),
-        errors,
-      ),
+      unwrapOrThrowORPC(await context.cradle.skill.read(input.name), errors),
     ),
   delete: authedProcedure
     .errors({ SKILL_NOT_FOUND })

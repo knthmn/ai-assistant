@@ -29,17 +29,8 @@ vi.mock("@tanstack/react-router", () => ({
 
 const skill: SkillDto = {
   name: "notion-tasks",
-  source: "agent",
   description: "Add a task to Notion",
   path: "/persist/skills/notion-tasks/SKILL.md",
-  problem: null,
-};
-
-const builtIn: SkillDto = {
-  name: "secrets",
-  source: "app",
-  description: "How to use secrets",
-  path: "/app/skills/secrets/SKILL.md",
   problem: null,
 };
 
@@ -102,25 +93,11 @@ describe("SkillsSection", () => {
       await item.findByRole("heading", { name: "Steps", level: 4 }),
     ).toBeVisible();
     expect(item.getByText("scripts/add-task.sh")).toBeVisible();
-    expect(mocks.read).toHaveBeenCalledWith({
-      source: "agent",
-      name: "notion-tasks",
-    });
+    expect(mocks.read).toHaveBeenCalledWith({ name: "notion-tasks" });
     expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
-  });
-
-  it("shows built-in skills without delete", async () => {
-    mocks.list.mockResolvedValue({ skills: [builtIn], omitted: 0 });
-    render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("secrets");
-    expect(item.getByText("Built in")).toBeVisible();
-    expect(
-      item.queryByRole("button", { name: "Actions for secrets" }),
-    ).toBeNull();
   });
 
   it("explains a skill the assistant cannot use", async () => {
@@ -287,15 +264,11 @@ describe("SkillsSection", () => {
     ).toHaveFocus();
   });
 
-  it("tells the user how to fix a broken built-in skill and counts hidden folders", async () => {
-    mocks.list.mockResolvedValue({
-      skills: [{ ...builtIn, description: null, problem: "missing-name" }],
-      omitted: 3,
-    });
+  it("counts hidden skill folders", async () => {
+    mocks.list.mockResolvedValue({ skills: [skill], omitted: 3 });
     render(<SkillsSection />, { wrapper });
 
-    const item = await findSkill("secrets");
-    expect(item.getByText(/Update the app to fix it\./)).toBeVisible();
+    await findSkill("notion-tasks");
     expect(
       screen.getByText(/3 more skill folders are not listed\./),
     ).toBeVisible();

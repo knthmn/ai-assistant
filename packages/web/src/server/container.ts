@@ -27,7 +27,6 @@ import {
 } from "@/server/secrets/encryption";
 import { getSharedSecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
-import { APP_SKILL_FILES, installAppSkills } from "@/server/skills/appSkills";
 import { getSharedTimerScheduler } from "@/server/timers/TimerScheduler";
 import { createPublicHttp } from "@/server/web/publicHttp";
 import { searchWeb } from "@/server/web/search";
@@ -61,7 +60,6 @@ export function createAppContainer(env: ServerEnv) {
   );
 
   const { paths, config } = prepareDataDirectory(env);
-  installAppSkills(paths.appSkills, APP_SKILL_FILES);
   const encryptionKey = parseEncryptionKey(env.SECRETS_ENCRYPTION_KEY);
   if (encryptionKey === undefined) {
     throw new Error(

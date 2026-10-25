@@ -3,16 +3,9 @@ import { join } from "node:path";
 
 import { err, ok, type Result } from "neverthrow";
 
-import type {
-  SkillDetailDto,
-  SkillListDto,
-  SkillSource,
-} from "@/definitions/skill.defn";
+import type { SkillDetailDto, SkillListDto } from "@/definitions/skill.defn";
 import type { Cradle } from "@/server/cradle";
-import {
-  AGENT_SKILLS_VM_DIR,
-  APP_SKILLS_VM_DIR,
-} from "@/server/sandbox/vmPaths";
+import { AGENT_SKILLS_VM_DIR } from "@/server/sandbox/vmPaths";
 import {
   isRealDirectory,
   isSkillDirectoryName,
@@ -30,36 +23,20 @@ export class SkillService {
   constructor(private deps: Pick<Cradle, "paths">) {}
 
   public async list(): Promise<SkillListDto> {
-    const [app, agent] = await Promise.all([
-      scanSkills(this.#root("app")),
-      scanSkills(this.#root("agent")),
-    ]);
-    const appNames = new Set(app.skills.map((skill) => skill.name));
+    const { skills, omitted } = await scanSkills(this.deps.paths.sandboxSkills);
     return {
-      skills: [
-        ...app.skills.map((skill) => ({
-          ...skill,
-          source: "app" as const,
-          path: vmPath("app", skill.name),
-        })),
-        ...agent.skills.map((skill) => ({
-          ...skill,
-          problem:
-            skill.problem ??
-            (appNames.has(skill.name) ? "duplicate-name" : null),
-          source: "agent" as const,
-          path: vmPath("agent", skill.name),
-        })),
-      ],
-      omitted: app.omitted + agent.omitted,
+      skills: skills.map((skill) => ({
+        ...skill,
+        path: `${AGENT_SKILLS_VM_DIR}/${skill.name}/${SKILL_FILE}`,
+      })),
+      omitted,
     };
   }
 
   public async read(
-    source: SkillSource,
     name: string,
   ): Promise<Result<SkillDetailDto, SkillNotFound>> {
-    const directory = await this.#directory(source, name);
+    const directory = await this.#directory(name);
     if (directory === undefined) return err({ type: "SKILL_NOT_FOUND" });
     const [file, files] = await Promise.all([
       readSkillFile(directory),
@@ -72,30 +49,18 @@ export class SkillService {
   }
 
   public async delete(name: string): Promise<Result<void, SkillNotFound>> {
-    const directory = await this.#directory("agent", name);
+    const directory = await this.#directory(name);
     if (directory === undefined) return err({ type: "SKILL_NOT_FOUND" });
     await makeRemovable(directory);
     await rm(directory, { recursive: true, force: true });
     return ok(undefined);
   }
 
-  #root(source: SkillSource): string {
-    const { paths } = this.deps;
-    return source === "app" ? paths.appSkills : paths.sandboxSkills;
-  }
-
-  async #directory(
-    source: SkillSource,
-    name: string,
-  ): Promise<string | undefined> {
+  async #directory(name: string): Promise<string | undefined> {
     if (!isSkillDirectoryName(name)) return undefined;
-    const root = this.#root(source);
+    const root = this.deps.paths.sandboxSkills;
     if (!(await isRealDirectory(root))) return undefined;
     const directory = join(root, name);
     return (await isRealDirectory(directory)) ? directory : undefined;
   }
-}
-
-function vmPath(source: SkillSource, name: string): string {
-  return `${source === "app" ? APP_SKILLS_VM_DIR : AGENT_SKILLS_VM_DIR}/${name}/${SKILL_FILE}`;
 }
