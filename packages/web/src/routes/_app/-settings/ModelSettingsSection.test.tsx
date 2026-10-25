@@ -9,7 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ComponentTestingProvider } from "@/components/testUtils";
+import { chooseOption, ComponentTestingProvider } from "@/components/testUtils";
 import type {
   ModelLoginEvent,
   ModelProviderDto,
@@ -180,9 +180,7 @@ describe("ModelSettingsSection", () => {
     fireEvent.change(within(dialog).getByLabelText("Anthropic API key"), {
       target: { value: " sk-ant-test " },
     });
-    fireEvent.change(within(dialog).getByLabelText("Inference region"), {
-      target: { value: "us" },
-    });
+    await chooseOption("Inference region", "United States");
     fireEvent.click(within(dialog).getByRole("button", { name: "Test" }));
 
     const draft: ProviderDraft = {
@@ -234,9 +232,15 @@ describe("ModelSettingsSection", () => {
       within(dialog).queryByRole("combobox", { name: "Provider" }),
     ).toBeNull();
     expect(
-      within(dialog).getByLabelText("Zero data retention only"),
+      within(dialog).getByRole("checkbox", {
+        name: "Zero data retention only",
+      }),
     ).toBeChecked();
-    fireEvent.click(within(dialog).getByLabelText("Zero data retention only"));
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: "Zero data retention only",
+      }),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Test" }));
     expect(
       await within(dialog).findByText(
@@ -297,7 +301,9 @@ describe("ModelSettingsSection", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: /Anthropic Large/ }),
     );
-    expect(within(primary).getByLabelText("Thinking level")).toHaveValue("low");
+    expect(
+      within(primary).getByRole("combobox", { name: "Thinking level" }),
+    ).toHaveTextContent("Low");
 
     fireEvent.click(
       within(fallback).getByRole("combobox", { name: "Provider" }),
@@ -309,9 +315,9 @@ describe("ModelSettingsSection", () => {
     fireEvent.click(
       await screen.findByRole("option", { name: /OpenRouter Small/ }),
     );
-    expect(within(fallback).getByLabelText("Thinking level")).toHaveValue(
-      "medium",
-    );
+    expect(
+      within(fallback).getByRole("combobox", { name: "Thinking level" }),
+    ).toHaveTextContent("Medium");
 
     fireEvent.click(screen.getByRole("button", { name: "Save models" }));
     await waitFor(() => {
@@ -398,7 +404,9 @@ describe("ModelSettingsSection", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "Add provider" });
     await chooseProvider("Provider", "OpenAI");
-    expect(within(dialog).getByLabelText("ChatGPT plan")).toBeChecked();
+    expect(
+      within(dialog).getByRole("radio", { name: "ChatGPT plan" }),
+    ).toBeChecked();
     expect(within(dialog).queryByLabelText("Data residency region")).toBeNull();
     expect(
       within(dialog).getByRole("button", { name: "Add provider" }),

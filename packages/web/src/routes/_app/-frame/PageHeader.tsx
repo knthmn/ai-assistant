@@ -69,7 +69,7 @@ export function PageTab({
     <li>
       <Link
         to={to}
-        className="flex h-10 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[background-color,box-shadow,color] duration-100 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-sm md:h-8"
+        className="flex h-10 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap text-muted-foreground focus-ring transition-[background-color,box-shadow,color] duration-100 outline-none hover:text-foreground data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-sm md:h-8"
       >
         {children}
       </Link>
@@ -140,7 +140,7 @@ function PageBody({
       onScroll={onScroll}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      className="min-h-0 flex-1 overflow-y-auto focus-ring outline-none focus-visible:ring-inset"
     >
       <div
         className={cn(

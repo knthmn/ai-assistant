@@ -1,5 +1,6 @@
 import test from "@playwright/test";
 
+import { chooseOption } from "./helpers/select";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
@@ -19,8 +20,10 @@ test.describe("Web search settings", () => {
 
     await page.goto("/settings/general");
     await waitForHydration(page);
-    const provider = page.getByLabel("Default search provider");
-    await expect(provider).toHaveValue("exa");
+    const provider = page.getByRole("combobox", {
+      name: "Default search provider",
+    });
+    await expect(provider).toHaveText("Exa");
     await expect(
       page.getByRole("button", { name: "Remove saved key" }),
     ).toHaveCount(0);
@@ -35,7 +38,7 @@ test.describe("Web search settings", () => {
       "••••••••",
     );
 
-    await provider.selectOption("brave");
+    await chooseOption(page, "Default search provider", "Brave");
     await expect(
       page.getByText("Brave search needs an API key."),
     ).toBeVisible();
@@ -43,7 +46,7 @@ test.describe("Web search settings", () => {
     await save(page);
     await page.reload();
     await waitForHydration(page);
-    await expect(provider).toHaveValue("brave");
+    await expect(provider).toHaveText("Brave");
     await expect(
       page.getByText("A key is saved. Leave this blank to keep it."),
     ).toBeVisible();
@@ -66,7 +69,7 @@ test.describe("Web search settings", () => {
       page.getByText("Brave search needs an API key."),
     ).toBeVisible();
 
-    await provider.selectOption("exa");
+    await chooseOption(page, "Default search provider", "Exa");
     await expect(
       page.getByText("A key is saved. Leave this blank to keep it."),
     ).toBeVisible();

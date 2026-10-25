@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react";
 import { Trans } from "@lingui/react/macro";
 import { cn } from "cn";
-import { FileIcon } from "lucide-react";
 
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
@@ -11,8 +10,8 @@ import {
   isInlineImage,
 } from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
-import { formatFileSize } from "@/lib/formatFileSize";
 
+import { FileChip } from "./FileChip";
 import type { PendingMessage } from "./usePendingMessages";
 
 const FOCUS_CLASS =
@@ -22,15 +21,24 @@ const HIGHLIGHT_CLASS =
 
 export function MessageBubble({
   message,
+  showTime = true,
   highlighted = false,
 }: {
   message: MessageDto;
+  showTime?: boolean;
   highlighted?: boolean;
 }) {
   const { i18n } = useLingui();
-  const time = new Intl.DateTimeFormat(i18n.locale, {
-    timeStyle: "short",
-  }).format(message.createdAt);
+  const time = showTime && (
+    <time
+      dateTime={message.createdAt.toISOString()}
+      className="text-xs text-muted-foreground"
+    >
+      {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
+        message.createdAt,
+      )}
+    </time>
+  );
 
   if (message.author === "assistant") {
     return (
@@ -47,12 +55,7 @@ export function MessageBubble({
         </span>
         <Markdown id={message.id} text={message.text} />
         <StoredAttachments files={message.files} align="start" />
-        <time
-          dateTime={message.createdAt.toISOString()}
-          className="text-xs text-muted-foreground"
-        >
-          {time}
-        </time>
+        {time}
       </article>
     );
   }
@@ -64,12 +67,7 @@ export function MessageBubble({
       highlighted={highlighted}
       attachments={<StoredAttachments files={message.files} align="end" />}
     >
-      <time
-        dateTime={message.createdAt.toISOString()}
-        className="text-xs text-muted-foreground"
-      >
-        {time}
-      </time>
+      {time}
     </UserBubble>
   );
 }
@@ -150,7 +148,7 @@ function UserBubble({
       {text !== "" && (
         <p
           className={cn(
-            "max-w-[85%] rounded-2xl bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
+            "max-w-[85%] rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
             className,
           )}
         >
@@ -169,7 +167,6 @@ function StoredAttachments({
   files: AttachmentDto[];
   align: "start" | "end";
 }) {
-  const { i18n } = useLingui();
   if (files.length === 0) return null;
 
   return (
@@ -186,27 +183,22 @@ function StoredAttachments({
               href={attachmentUrl(file.id)}
               target="_blank"
               rel="noopener"
-              className="block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="block rounded-xl focus-ring outline-none"
             >
               <img
                 src={attachmentUrl(file.id)}
                 alt={file.name}
                 loading="lazy"
-                className="max-h-80 max-w-full rounded-xl outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
+                className="max-h-80 max-w-full rounded-xl outline-1 -outline-offset-1 outline-media-edge"
               />
             </a>
           ) : (
-            <a
+            <FileChip
+              name={file.name}
+              size={file.size}
+              mediaType={file.mediaType}
               href={attachmentUrl(file.id)}
-              download={file.name}
-              className="flex min-w-0 items-center gap-2 rounded-xl bg-card px-3 py-2 text-sm shadow-sm transition-[background-color] duration-100 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <FileIcon className="size-5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 break-all">{file.name}</span>
-              <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                {formatFileSize(file.size, i18n.locale)}
-              </span>
-            </a>
+            />
           )}
         </li>
       ))}
@@ -221,7 +213,6 @@ function PendingAttachments({
   files: File[];
   className: string;
 }) {
-  const { i18n } = useLingui();
   if (files.length === 0) return null;
 
   return (
@@ -231,13 +222,9 @@ function PendingAttachments({
       {files.map((file, index) => (
         <li
           key={`${String(index)}:${file.name}`}
-          className="flex min-w-0 items-center gap-2 rounded-xl bg-card px-3 py-2 text-sm shadow-sm"
+          className="max-w-full min-w-0"
         >
-          <FileIcon className="size-5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 break-all">{file.name}</span>
-          <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-            {formatFileSize(file.size, i18n.locale)}
-          </span>
+          <FileChip name={file.name} size={file.size} mediaType={file.type} />
         </li>
       ))}
     </ul>

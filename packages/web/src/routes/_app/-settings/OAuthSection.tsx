@@ -8,22 +8,26 @@ import { PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { CopyableValue } from "@/components/layout/copyable-value";
 import {
-  CodeBadge,
   CollapsibleItem,
   Disclosure,
-  EmptyState,
-  FieldHelp,
-  ItemList,
   ItemMenu,
   useItemMenu,
+} from "@/components/layout/item";
+import {
+  ItemList,
   ItemSubheading,
+  PageSection,
+} from "@/components/layout/section";
+import {
+  EmptyState,
   LoadState,
-  SettingsSection,
-  StatusBadge,
   StatusMessage,
-} from "@/components/settings";
+} from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FieldHelp } from "@/components/ui/field";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import type { OAuthIntegrationDto } from "@/definitions/oauth.defn";
 import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
@@ -70,7 +74,7 @@ export function OAuthSection({
   }
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>OAuth accounts</Trans>}
       description={
         <Trans>
@@ -119,7 +123,7 @@ export function OAuthSection({
           ))}
         </ItemList>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -300,7 +304,11 @@ function OAuthIntegration({
       id={`oauth-${integration.id}`}
       titleId={headingId}
       title={integration.description}
-      badge={<CodeBadge>{integration.key}</CodeBadge>}
+      badge={
+        <Badge variant="code" render={<code />}>
+          {integration.key}
+        </Badge>
+      }
       status={<IntegrationStatus integration={integration} />}
       attention={
         justConnected || feedback !== null || needsAttention(integration)
@@ -353,19 +361,11 @@ function OAuthIntegration({
                 Register this exact redirect URI with the OAuth service.
               </Trans>
             </FieldHelp>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-              <code className="min-w-0 flex-1 rounded-lg bg-muted px-3 py-2 font-mono text-xs break-all">
-                {redirectUri}
-              </code>
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                onClick={() => void copyRedirectUri()}
-              >
-                <Trans>Copy redirect URI</Trans>
-              </Button>
-            </div>
+            <CopyableValue
+              value={redirectUri}
+              copyLabel={<Trans>Copy redirect URI</Trans>}
+              onCopy={() => void copyRedirectUri()}
+            />
           </div>
         }
       />
@@ -433,7 +433,7 @@ function OAuthIntegration({
             <Trans>No accounts are linked.</Trans>
           </p>
         ) : (
-          <ul className="flex flex-col divide-y rounded-lg bg-muted/50">
+          <ul className="flex flex-col divide-y rounded-lg bg-panel">
             {integration.accounts.map((account) => (
               <li key={account.id} className="px-3 py-3">
                 <OAuthAccount
@@ -500,45 +500,45 @@ function IntegrationStatus({
 }) {
   if (integration.pendingConfiguration !== null) {
     return (
-      <StatusBadge tone="attention">
+      <Badge variant="warning">
         {integration.activeConfiguration === null ? (
           <Trans>Needs approval</Trans>
         ) : (
           <Trans>Change requested</Trans>
         )}
-      </StatusBadge>
+      </Badge>
     );
   }
   if (integration.clientId === null) {
     return (
-      <StatusBadge tone="attention">
+      <Badge variant="warning">
         <Trans>Needs client ID</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   if (clientNeedsSecret(integration)) {
     return (
-      <StatusBadge tone="attention">
+      <Badge variant="warning">
         <Trans>Needs client secret</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   if (accountNeedsAttention(integration)) {
     return (
-      <StatusBadge tone="attention">
+      <Badge variant="warning">
         <Trans>Account needs attention</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   return (
-    <StatusBadge>
+    <Badge variant="muted">
       <Plural
         value={integration.accounts.length}
         _0="No accounts"
         one="# account"
         other="# accounts"
       />
-    </StatusBadge>
+    </Badge>
   );
 }
 

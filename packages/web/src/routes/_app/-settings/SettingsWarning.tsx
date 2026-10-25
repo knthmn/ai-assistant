@@ -1,7 +1,11 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { Trans } from "@lingui/react/macro";
+import { cn } from "cn";
 import { TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { textLinkClass } from "@/components/ui/text-link";
 
 export function WarningNote({
   id,
@@ -15,14 +19,12 @@ export function WarningNote({
   const [open, setOpen] = useState(false);
 
   return (
-    <div
-      id={id}
-      role="note"
-      className="flex w-full gap-2.5 rounded-lg bg-amber-500/12 px-3 py-2.5 text-sm text-amber-950 dark:text-amber-100"
-    >
-      <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+    <Alert id={id} role="note" variant="warning">
+      <TriangleAlertIcon aria-hidden />
       {summary === undefined ? (
-        <p className="text-pretty">{children}</p>
+        <AlertDescription>
+          <p className="text-pretty">{children}</p>
+        </AlertDescription>
       ) : (
         <Collapsible.Root
           open={open}
@@ -31,7 +33,9 @@ export function WarningNote({
         >
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
             <p className="min-w-0 flex-1 basis-56 text-pretty">{summary}</p>
-            <Collapsible.Trigger className="-my-0.5 ms-auto inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <Collapsible.Trigger
+              className={cn(textLinkClass, "-my-0.5 ms-auto shrink-0")}
+            >
               {open ? <Trans>Hide details</Trans> : <Trans>Details</Trans>}
             </Collapsible.Trigger>
           </div>
@@ -40,7 +44,7 @@ export function WarningNote({
           </Collapsible.Panel>
         </Collapsible.Root>
       )}
-    </div>
+    </Alert>
   );
 }
 

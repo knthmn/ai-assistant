@@ -93,6 +93,20 @@ describe("Composer attachments", () => {
     expect(attachedNames()).toEqual([]);
   });
 
+  it("enables the send button only with text or files", () => {
+    const { input, textarea } = renderComposer();
+    const send = screen.getByRole("button", { name: "Send" });
+
+    expect(send).toBeDisabled();
+    fireEvent.change(textarea, { target: { value: "  " } });
+    expect(send).toBeDisabled();
+    fireEvent.change(textarea, { target: { value: "Hi" } });
+    expect(send).toBeEnabled();
+    fireEvent.change(textarea, { target: { value: "" } });
+    choose(input, [file("notes.txt")]);
+    expect(send).toBeEnabled();
+  });
+
   it("opens the file picker from the attach button", () => {
     const { input } = renderComposer();
     const click = vi.spyOn(input, "click");

@@ -1,10 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { LoadState } from "@/components/layout/status";
 import { orpc } from "@/lib/orpc";
 import { clearShownNotifications } from "@/lib/push";
 
@@ -90,6 +96,21 @@ export function ChatPage() {
     };
   }, []);
 
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [bottomInset, setBottomInset] = useState(0);
+  useLayoutEffect(() => {
+    const bottom = bottomRef.current;
+    if (bottom === null) return;
+    setBottomInset(bottom.offsetHeight);
+    const observer = new ResizeObserver(() => {
+      setBottomInset(bottom.offsetHeight);
+    });
+    observer.observe(bottom);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
   function focusComposer() {
     composerRef.current?.focus();
   }
@@ -106,32 +127,16 @@ export function ChatPage() {
         <Trans>Chat</Trans>
       </h1>
       {!loaded && (
-        <div
-          role="status"
-          className="flex flex-1 flex-col items-center gap-3 py-12"
-        >
-          {thread.isError && !thread.isFetching ? (
-            <>
-              <p className="text-destructive">
-                <Trans>Could not load the messages.</Trans>
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  focusComposer();
-                  void thread.refetch();
-                }}
-              >
-                <Trans>Try again</Trans>
-              </Button>
-            </>
-          ) : (
-            <p className="text-muted-foreground">
-              <Trans>Loading messages…</Trans>
-            </p>
-          )}
-        </div>
+        <LoadState
+          className="flex-1 items-center py-12 text-base"
+          failed={thread.isError && !thread.isFetching}
+          onRetry={() => {
+            focusComposer();
+            void thread.refetch();
+          }}
+          loading={<Trans>Loading messages…</Trans>}
+          error={<Trans>Could not load the messages.</Trans>}
+        />
       )}
       {loaded && (
         <Thread
@@ -154,15 +159,21 @@ export function ChatPage() {
           onJumpToLatest={focusComposer}
           focusMessageId={step === "show" ? focusMessageId : undefined}
           onMessageFocused={clearFocus}
+          bottomInset={bottomInset}
         />
       )}
-      <ModelNotice />
-      <Composer
-        ref={composerRef}
-        onSend={send}
-        canSend={loaded}
-        attachments={attachments}
-      />
+      <div
+        ref={bottomRef}
+        className="pointer-events-none absolute inset-x-0 bottom-0"
+      >
+        <ModelNotice />
+        <Composer
+          ref={composerRef}
+          onSend={send}
+          canSend={loaded}
+          attachments={attachments}
+        />
+      </div>
     </FileDropZone>
   );
 }

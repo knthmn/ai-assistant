@@ -6,27 +6,32 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
-  Actions,
-  CodeBadge,
   CollapsibleItem,
   Detail,
   DetailList,
+  ItemMenu,
+  useItemMenu,
+} from "@/components/layout/item";
+import {
+  Actions,
+  InsetPanel,
+  ItemGroup,
+  ItemList,
+  PageSection,
+} from "@/components/layout/section";
+import {
   EmptyState,
+  LoadState,
+  StatusMessage,
+} from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  InsetPanel,
-  ItemGroup,
-  ItemList,
-  ItemMenu,
-  useItemMenu,
-  LoadState,
-  SettingsSection,
-  StatusBadge,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
@@ -63,7 +68,7 @@ export function SecretsSection() {
   });
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Agent secrets</Trans>}
       description={
         <Trans>
@@ -90,7 +95,7 @@ export function SecretsSection() {
       ) : (
         <SecretGroups secrets={secrets.data} />
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -316,18 +321,20 @@ export function SecretItem({
       mono={secret.description === ""}
       badge={
         secret.description === "" ? undefined : (
-          <CodeBadge>{secret.key}</CodeBadge>
+          <Badge variant="code" render={<code />}>
+            {secret.key}
+          </Badge>
         )
       }
       status={
         secret.pending !== null ? (
-          <StatusBadge tone="attention">
+          <Badge variant="warning">
             <Trans>Change requested</Trans>
-          </StatusBadge>
+          </Badge>
         ) : secret.valueSet ? null : (
-          <StatusBadge tone="attention">
+          <Badge variant="warning">
             <Trans>Needs a value</Trans>
-          </StatusBadge>
+          </Badge>
         )
       }
       attention={secret.pending !== null || !secret.valueSet || editing}

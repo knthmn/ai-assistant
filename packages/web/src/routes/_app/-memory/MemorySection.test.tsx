@@ -169,7 +169,9 @@ describe("MemorySection", () => {
     expect(field).toHaveFocus();
     fireEvent.change(field, { target: { value: "Likes black tea" } });
     fireEvent.click(
-      item.getByLabelText("Pin this note so the assistant always has it"),
+      item.getByRole("checkbox", {
+        name: "Pin this note so the assistant always has it",
+      }),
     );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
 
@@ -217,7 +219,9 @@ describe("MemorySection", () => {
     const item = await findNote("Likes green tea");
     await chooseAction("Likes green tea", "Edit note");
     fireEvent.click(
-      item.getByLabelText("Pin this note so the assistant always has it"),
+      item.getByRole("checkbox", {
+        name: "Pin this note so the assistant always has it",
+      }),
     );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
 
@@ -309,7 +313,9 @@ describe("MemorySection", () => {
     });
     await act(() => queryClient.invalidateQueries({ queryKey: ["memory"] }));
     fireEvent.click(
-      item.getByLabelText("Pin this note so the assistant always has it"),
+      item.getByRole("checkbox", {
+        name: "Pin this note so the assistant always has it",
+      }),
     );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
 
@@ -333,7 +339,9 @@ describe("MemorySection", () => {
 
     await chooseAction("Likes green tea", "Edit note");
     fireEvent.click(
-      item.getByLabelText("Pin this note so the assistant always has it"),
+      item.getByRole("checkbox", {
+        name: "Pin this note so the assistant always has it",
+      }),
     );
     fireEvent.click(item.getByRole("button", { name: "Save note" }));
     await waitFor(() => {

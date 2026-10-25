@@ -36,6 +36,41 @@ export function dayKey(date: Date, timeZone: string): string {
   }).format(date);
 }
 
+export function minuteKey(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
+export function messageGroups(
+  messages: MessageDto[],
+  timeZone: string,
+): MessageDto[][] {
+  const groups: MessageDto[][] = [];
+  let last: { author: string; minute: string } | undefined;
+  for (const message of messages) {
+    const minute = minuteKey(message.createdAt, timeZone);
+    const group = groups.at(-1);
+    if (
+      group !== undefined &&
+      last?.author === message.author &&
+      last.minute === minute
+    ) {
+      group.push(message);
+    } else {
+      groups.push([message]);
+    }
+    last = { author: message.author, minute };
+  }
+  return groups;
+}
+
 export function visiblePending(
   messages: MessageDto[],
   pending: PendingMessage[],

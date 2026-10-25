@@ -1,8 +1,16 @@
-import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Trans } from "@lingui/react/macro";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
-import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 export function ConfirmDialog({
   trigger,
@@ -26,7 +34,7 @@ export function ConfirmDialog({
   children: ReactNode;
 }) {
   return (
-    <AlertDialog.Root
+    <AlertDialog
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined
         ? {}
@@ -37,35 +45,22 @@ export function ConfirmDialog({
           })}
     >
       {trigger === undefined ? null : (
-        <AlertDialog.Trigger render={trigger}>
-          {triggerLabel}
-        </AlertDialog.Trigger>
+        <AlertDialogTrigger render={trigger}>{triggerLabel}</AlertDialogTrigger>
       )}
-      <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/40" />
-        <AlertDialog.Popup
-          {...(finalFocus === undefined ? {} : { finalFocus })}
-          className="fixed top-1/2 left-1/2 z-50 flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-popover p-6 text-popover-foreground shadow-lg outline-none"
-        >
-          <AlertDialog.Title className="text-lg font-semibold">
-            {title}
-          </AlertDialog.Title>
-          <AlertDialog.Description className="text-sm text-muted-foreground">
-            {children}
-          </AlertDialog.Description>
-          <div className="flex flex-wrap justify-end gap-3">
-            <AlertDialog.Close render={<Button variant="outline" />}>
-              <Trans>Cancel</Trans>
-            </AlertDialog.Close>
-            <AlertDialog.Close
-              render={<Button variant="destructive" />}
-              onClick={onConfirm}
-            >
-              {confirmLabel}
-            </AlertDialog.Close>
-          </div>
-        </AlertDialog.Popup>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+      <AlertDialogContent {...(finalFocus === undefined ? {} : { finalFocus })}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{children}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            <Trans>Cancel</Trans>
+          </AlertDialogCancel>
+          <AlertDialogCancel variant="destructive" onClick={onConfirm}>
+            {confirmLabel}
+          </AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

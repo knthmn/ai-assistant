@@ -1,8 +1,19 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useId } from "react";
 
-import { Field, FieldHelp, FieldLabel } from "@/components/settings";
-import { NativeSelect } from "@/components/ui/input";
+import {
+  Field,
+  FieldHelp,
+  FieldLabel,
+  CheckboxField,
+} from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { ProviderOptions } from "@/definitions/models.defn";
 
 export type OptionsProvider = keyof ProviderOptions;
@@ -56,7 +67,7 @@ export function ProviderOptionsFields({
               });
             }}
           />
-          <Checkbox
+          <CheckboxField
             checked={options.openrouter.zdr}
             label={<Trans>Zero data retention only</Trans>}
             help={
@@ -65,18 +76,18 @@ export function ProviderOptionsFields({
                 endpoint.
               </Trans>
             }
-            onChange={(zdr) => {
+            onCheckedChange={(zdr) => {
               onChange({
                 ...options,
                 openrouter: { ...options.openrouter, zdr },
               });
             }}
           />
-          <Checkbox
+          <CheckboxField
             checked={options.openrouter.denyDataCollection}
             label={<Trans>No data collection</Trans>}
             help={<Trans>Skip endpoints that store data or train on it.</Trans>}
-            onChange={(denyDataCollection) => {
+            onCheckedChange={(denyDataCollection) => {
               onChange({
                 ...options,
                 openrouter: { ...options.openrouter, denyDataCollection },
@@ -126,41 +137,6 @@ export function ProviderOptionsFields({
   );
 }
 
-function Checkbox({
-  checked,
-  onChange,
-  label,
-  help,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: ReactNode;
-  help: ReactNode;
-}) {
-  const id = useId();
-  const helpId = useId();
-  return (
-    <div className="flex items-start gap-2">
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        aria-describedby={helpId}
-        className="mt-0.5 size-5 shrink-0"
-        onChange={(event) => {
-          onChange(event.target.checked);
-        }}
-      />
-      <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </label>
-        <FieldHelp id={helpId}>{help}</FieldHelp>
-      </div>
-    </div>
-  );
-}
-
 function RegionSelect<T extends string>({
   value,
   choices,
@@ -179,20 +155,24 @@ function RegionSelect<T extends string>({
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <NativeSelect
-        id={id}
+      <Select
+        items={choices}
         value={value}
-        aria-describedby={helpId}
-        onChange={(event) => {
-          onChange(event.target.value as T);
+        onValueChange={(next) => {
+          if (next !== null) onChange(next);
         }}
       >
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.label}
-          </option>
-        ))}
-      </NativeSelect>
+        <SelectTrigger id={id} aria-describedby={helpId}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((choice) => (
+            <SelectItem key={choice.value} value={choice.value}>
+              {choice.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <FieldHelp id={helpId}>{help}</FieldHelp>
     </Field>
   );

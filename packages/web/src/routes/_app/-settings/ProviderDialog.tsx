@@ -1,17 +1,19 @@
-import { Dialog } from "@base-ui/react/dialog";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import {
-  Field,
-  FieldHelp,
-  FieldLabel,
-  StatusMessage,
-} from "@/components/settings";
+import { StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldHelp, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type {
   ModelProviderDto,
   ModelProviderId,
@@ -55,34 +57,34 @@ export function ProviderDialog({
       : undefined;
 
   return (
-    <Dialog.Root
+    <Dialog
       open={target !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/40" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-5 overflow-y-auto rounded-xl bg-popover p-6 text-popover-foreground shadow-lg outline-none">
-          {target?.mode === "add" ? (
-            <AddProvider settings={settings} onDone={onClose} />
-          ) : editing === undefined ? null : (
-            <>
-              <Dialog.Title className="flex items-center gap-2 text-lg font-semibold">
-                <ProviderIcon provider={editing.id} />
-                {editing.name}
-              </Dialog.Title>
-              <ProviderForm
-                provider={editing}
-                settings={settings}
-                adding={false}
-                onDone={onClose}
-              />
-            </>
-          )}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto sm:max-w-136"
+      >
+        {target?.mode === "add" ? (
+          <AddProvider settings={settings} onDone={onClose} />
+        ) : editing === undefined ? null : (
+          <>
+            <DialogTitle className="flex items-center gap-2">
+              <ProviderIcon provider={editing.id} />
+              {editing.name}
+            </DialogTitle>
+            <ProviderForm
+              provider={editing}
+              settings={settings}
+              adding={false}
+              onDone={onClose}
+            />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -103,9 +105,9 @@ function AddProvider({
 
   return (
     <>
-      <Dialog.Title className="text-lg font-semibold">
+      <DialogTitle>
         <Trans>Add provider</Trans>
-      </Dialog.Title>
+      </DialogTitle>
       <Field>
         <FieldLabel htmlFor={selectId}>
           <Trans>Provider</Trans>
@@ -120,9 +122,9 @@ function AddProvider({
       </Field>
       {provider === undefined ? (
         <div className="flex justify-end">
-          <Dialog.Close render={<Button type="button" variant="outline" />}>
+          <DialogClose render={<Button type="button" variant="outline" />}>
             <Trans>Cancel</Trans>
-          </Dialog.Close>
+          </DialogClose>
         </div>
       ) : (
         <ProviderForm
@@ -335,9 +337,9 @@ function ProviderForm({
           </>
         )}
         <div className="ms-auto flex flex-wrap gap-2">
-          <Dialog.Close render={<Button type="button" variant="outline" />}>
+          <DialogClose render={<Button type="button" variant="outline" />}>
             <Trans>Cancel</Trans>
-          </Dialog.Close>
+          </DialogClose>
           <Button
             type="button"
             variant="outline"
@@ -368,32 +370,32 @@ function MethodChoice({
   method: Method;
   onChange: (method: Method) => void;
 }) {
-  const name = useId();
+  const labelId = useId();
   const choices: { value: Method; label: ReactNode }[] = [
     { value: "signIn", label: <Trans>ChatGPT plan</Trans> },
     { value: "apiKey", label: <Trans>API key</Trans> },
   ];
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-sm font-semibold">
+    <div className="flex flex-col gap-2">
+      <p id={labelId} className="mb-2 text-sm font-semibold">
         <Trans>Sign-in method</Trans>
-      </legend>
-      {choices.map((choice) => (
-        <label key={choice.value} className="flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name={name}
-            value={choice.value}
-            checked={method === choice.value}
-            className="size-4"
-            onChange={() => {
-              onChange(choice.value);
-            }}
-          />
-          {choice.label}
-        </label>
-      ))}
-    </fieldset>
+      </p>
+      <RadioGroup
+        aria-labelledby={labelId}
+        value={method}
+        onValueChange={(next) => {
+          onChange(next as Method);
+        }}
+        className="gap-2"
+      >
+        {choices.map((choice) => (
+          <label key={choice.value} className="flex items-center gap-2 text-sm">
+            <RadioGroupItem value={choice.value} />
+            {choice.label}
+          </label>
+        ))}
+      </RadioGroup>
+    </div>
   );
 }
 

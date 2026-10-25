@@ -49,7 +49,9 @@ test.describe("Agent memory", () => {
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
     await item.getByLabel("Note", { exact: true }).fill(changed);
     await item
-      .getByLabel("Pin this note so the assistant always has it")
+      .getByRole("checkbox", {
+        name: "Pin this note so the assistant always has it",
+      })
       .check();
     await item.getByRole("button", { name: "Save note" }).click();
     await expect(item.getByText("Note saved.")).toBeVisible();

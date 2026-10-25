@@ -2,7 +2,8 @@ import { Plural, Trans } from "@lingui/react/macro";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 
-import { Actions, Disclosure, InsetPanel } from "@/components/settings";
+import { Disclosure } from "@/components/layout/item";
+import { Actions, InsetPanel } from "@/components/layout/section";
 import { Button } from "@/components/ui/button";
 import {
   changesOAuthCredentials,

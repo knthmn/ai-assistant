@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ComponentTestingProvider } from "@/components/testUtils";
+import { chooseOption, ComponentTestingProvider } from "@/components/testUtils";
 import type {
   WebSettingsDto,
   WebSettingsUpdateInput,
@@ -75,7 +75,7 @@ describe("WebSettingsSection", () => {
 
     load.resolve(defaults);
     expect(
-      await screen.findByLabelText("Default search provider"),
+      await screen.findByRole("combobox", { name: "Default search provider" }),
     ).toBeInTheDocument();
   });
 
@@ -90,16 +90,17 @@ describe("WebSettingsSection", () => {
     mocks.get.mockResolvedValueOnce(defaults);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
-      await screen.findByLabelText("Default search provider"),
+      await screen.findByRole("combobox", { name: "Default search provider" }),
     ).toBeInTheDocument();
   });
 
   it("offers keyless Exa as the default", async () => {
     renderSection();
 
-    expect(await screen.findByLabelText("Default search provider")).toHaveValue(
-      "exa",
-    );
+    const provider = await screen.findByRole("combobox", {
+      name: "Default search provider",
+    });
+    expect(provider.textContent).toBe("Exa");
     const key = screen.getByLabelText("Exa API key (optional)");
     expect(key).toHaveAttribute("type", "password");
     expect(key).not.toHaveAttribute("placeholder");
@@ -128,11 +129,11 @@ describe("WebSettingsSection", () => {
 
   it("clears an unsaved key when the provider changes", async () => {
     renderSection();
-    const provider = await screen.findByLabelText("Default search provider");
+    await screen.findByRole("combobox", { name: "Default search provider" });
     const key = screen.getByLabelText("Exa API key (optional)");
     fireEvent.change(key, { target: { value: "unsaved-secret" } });
 
-    fireEvent.change(provider, { target: { value: "brave" } });
+    await chooseOption("Default search provider", "Brave");
 
     expect(screen.getByLabelText("Brave API key")).toHaveValue("");
     expect(screen.getByText("Brave search needs an API key.")).toBeVisible();
@@ -140,9 +141,8 @@ describe("WebSettingsSection", () => {
 
   it("saves a provider switch without replacing a blank key", async () => {
     renderSection();
-    fireEvent.change(await screen.findByLabelText("Default search provider"), {
-      target: { value: "brave" },
-    });
+    await screen.findByRole("combobox", { name: "Default search provider" });
+    await chooseOption("Default search provider", "Brave");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Save web search settings" }),
@@ -164,7 +164,7 @@ describe("WebSettingsSection", () => {
       configured: { exa: false, brave: true },
     });
     renderSection();
-    await screen.findByLabelText("Default search provider");
+    await screen.findByRole("combobox", { name: "Default search provider" });
 
     fireEvent.click(screen.getByRole("button", { name: "Remove saved key" }));
     expect(

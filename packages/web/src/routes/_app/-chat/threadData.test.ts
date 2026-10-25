@@ -7,6 +7,7 @@ import {
   FOCUS_SEARCH_MAX_MESSAGES,
   focusStep,
   insertMessage,
+  messageGroups,
   type ThreadData,
   threadMessages,
   visiblePending,
@@ -63,6 +64,32 @@ describe("dayKey", () => {
 
     expect(dayKey(date, "UTC")).toBe("2026-10-18");
     expect(dayKey(date, "Australia/Sydney")).toBe("2026-10-19");
+  });
+});
+
+describe("messageGroups", () => {
+  function at(
+    id: string,
+    author: MessageDto["author"],
+    time: string,
+  ): MessageDto {
+    return { ...message(id), author, createdAt: new Date(time) };
+  }
+
+  it("groups messages from one author in the same minute", () => {
+    const messages = [
+      at("a", "user", "2026-10-18T10:00:05Z"),
+      at("b", "user", "2026-10-18T10:00:50Z"),
+      at("c", "assistant", "2026-10-18T10:00:55Z"),
+      at("d", "assistant", "2026-10-18T10:01:00Z"),
+      at("e", "user", "2026-10-18T10:01:10Z"),
+    ];
+
+    expect(
+      messageGroups(messages, "UTC").map((group) =>
+        group.map((entry) => entry.id),
+      ),
+    ).toEqual([["a", "b"], ["c"], ["d"], ["e"]]);
   });
 });
 

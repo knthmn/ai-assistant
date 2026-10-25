@@ -4,19 +4,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { Disclosure, ItemMenu, useItemMenu } from "@/components/layout/item";
+import { Actions } from "@/components/layout/section";
+import { StatusMessage } from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
-  Actions,
-  Disclosure,
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  ItemMenu,
-  useItemMenu,
-  StatusBadge,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
@@ -187,9 +185,9 @@ export function OAuthAccount({
               )}
             </h5>
             {reconnectRequired ? (
-              <StatusBadge tone="error">
+              <Badge variant="destructive">
                 <Trans>Reconnect required</Trans>
-              </StatusBadge>
+              </Badge>
             ) : null}
           </div>
           <p className="font-mono text-xs break-all text-muted-foreground">
@@ -237,7 +235,7 @@ export function OAuthAccount({
           />
         </Disclosure>
         {account.missingScopes.length === 0 ? null : (
-          <div className="flex flex-col gap-0.5 text-amber-900 dark:text-amber-100">
+          <div className="flex flex-col gap-0.5 text-warning-foreground">
             <p id={missingId} className="text-xs font-medium">
               <Trans>Missing requested scopes</Trans>
             </p>

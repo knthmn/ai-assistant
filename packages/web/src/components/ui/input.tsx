@@ -22,8 +22,4 @@ function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   );
 }
 
-function NativeSelect({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(fieldClass, "h-10", className)} {...props} />;
-}
-
-export { Input, NativeSelect, Textarea };
+export { Input, Textarea };

@@ -9,17 +9,24 @@ import { cn } from "cn";
 import { CircleXIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { Markdown } from "@/components/Markdown";
+import { PageSection } from "@/components/layout/section";
 import {
   EmptyState,
-  FieldError,
   LoadState,
-  SettingsSection,
-  StatusBadge,
   StatusMessage,
-} from "@/components/settings";
+} from "@/components/layout/status";
+import { Markdown } from "@/components/Markdown";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { FieldError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ACTIVITY_SEARCH_MAX_LENGTH,
   type ActivityDto,
@@ -72,6 +79,19 @@ export function ActivityPage({
   const searchErrorId = useId();
   const levelId = useId();
   const rangeId = useId();
+  const levelItems: { value: ActivityLevel; label: string }[] = [
+    { value: "verbose", label: t`Detail and above` },
+    { value: "info", label: t`Info and above` },
+    { value: "warning", label: t`Warning and above` },
+    { value: "failure", label: t`Failed only` },
+  ];
+  const rangeItems: { value: ActivityRange | null; label: string }[] = [
+    { value: null, label: t`All time` },
+    { value: "1h", label: t`Last hour` },
+    { value: "24h", label: t`Last 24 hours` },
+    { value: "7d", label: t`Last 7 days` },
+    { value: "30d", label: t`Last 30 days` },
+  ];
   const [searchText, setSearchText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [focusTarget, setFocusTarget] = useState<FocusTarget>();
@@ -171,7 +191,7 @@ export function ActivityPage({
   }
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Activity</Trans>}
       description={
         <Trans>
@@ -223,43 +243,47 @@ export function ActivityPage({
             <label htmlFor={levelId} className="text-sm font-medium">
               <Trans>Minimum level</Trans>
             </label>
-            <NativeSelect
-              id={levelId}
+            <Select
+              items={levelItems}
               value={minLevel}
-              onChange={(event) => {
-                onFiltersChange({
-                  minLevel: event.target.value as ActivityLevel,
-                  range,
-                });
+              onValueChange={(next) => {
+                if (next !== null) onFiltersChange({ minLevel: next, range });
               }}
             >
-              <option value="verbose">{t`Detail and above`}</option>
-              <option value="info">{t`Info and above`}</option>
-              <option value="warning">{t`Warning and above`}</option>
-              <option value="failure">{t`Failed only`}</option>
-            </NativeSelect>
+              <SelectTrigger id={levelId}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {levelItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-64">
             <label htmlFor={rangeId} className="text-sm font-medium">
               <Trans>Time range</Trans>
             </label>
-            <NativeSelect
-              id={rangeId}
-              value={range ?? ""}
-              onChange={(event) => {
-                const next = event.target.value;
-                onFiltersChange({
-                  minLevel,
-                  range: next === "" ? undefined : (next as ActivityRange),
-                });
+            <Select
+              items={rangeItems}
+              value={range ?? null}
+              onValueChange={(next) => {
+                onFiltersChange({ minLevel, range: next ?? undefined });
               }}
             >
-              <option value="">{t`All time`}</option>
-              <option value="1h">{t`Last hour`}</option>
-              <option value="24h">{t`Last 24 hours`}</option>
-              <option value="7d">{t`Last 7 days`}</option>
-              <option value="30d">{t`Last 30 days`}</option>
-            </NativeSelect>
+              <SelectTrigger id={rangeId}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {rangeItems.map((item) => (
+                  <SelectItem key={item.value ?? "all"} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
         {searching && minLevel === "info" ? (
@@ -354,7 +378,7 @@ export function ActivityPage({
           ) : null}
         </StatusMessage>
       </div>
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -389,7 +413,7 @@ const headerCellClass =
 const rowToneClass: Record<ActivityLevel, string | undefined> = {
   verbose: "text-muted-foreground",
   info: undefined,
-  warning: "bg-amber-500/5",
+  warning: "bg-warning/5",
   failure: "bg-destructive/5",
 };
 
@@ -534,28 +558,31 @@ function ActivityLevelBadge({
 }) {
   if (level === "verbose") {
     return (
-      <StatusBadge id={id}>
+      <Badge variant="muted" id={id}>
         <Trans>Detail</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   if (level === "info") {
     return (
-      <StatusBadge id={id} icon={InfoIcon}>
+      <Badge variant="muted" id={id}>
+        <InfoIcon aria-hidden />
         <Trans>Info</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   if (level === "warning") {
     return (
-      <StatusBadge id={id} tone="attention" icon={TriangleAlertIcon}>
+      <Badge variant="warning" id={id}>
+        <TriangleAlertIcon aria-hidden />
         <Trans>Warning</Trans>
-      </StatusBadge>
+      </Badge>
     );
   }
   return (
-    <StatusBadge id={id} tone="error" icon={CircleXIcon}>
+    <Badge variant="destructive" id={id}>
+      <CircleXIcon aria-hidden />
       <Trans>Failed</Trans>
-    </StatusBadge>
+    </Badge>
   );
 }

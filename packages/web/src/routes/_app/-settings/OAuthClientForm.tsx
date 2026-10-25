@@ -9,19 +9,16 @@ import { Trash2Icon } from "lucide-react";
 import { type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { Detail, DetailList, Disclosure } from "@/components/layout/item";
+import { Actions, ItemSubheading } from "@/components/layout/section";
+import { StatusMessage } from "@/components/layout/status";
+import { Button } from "@/components/ui/button";
 import {
-  Actions,
-  Detail,
-  DetailList,
-  Disclosure,
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  ItemSubheading,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   OAuthClientInput,

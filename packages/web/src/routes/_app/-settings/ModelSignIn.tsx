@@ -3,15 +3,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import {
-  Field,
-  FieldHelp,
-  FieldLabel,
-  StatusMessage,
-  textLinkClass,
-} from "@/components/settings";
+import { StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
+import { Field, FieldHelp, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { textLinkClass } from "@/components/ui/text-link";
 import type {
   LoginMethod,
   LoginProviderId,
@@ -221,7 +217,7 @@ function SignInFlow({
   }, [provider, method, queryClient]);
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg bg-muted/60 p-3">
+    <div className="flex flex-col gap-3 rounded-lg bg-panel p-3">
       {state.outcome === "done" ? (
         <StatusMessage>
           <Trans>Signed in.</Trans>

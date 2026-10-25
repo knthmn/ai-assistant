@@ -57,9 +57,9 @@ export function MobileBar() {
           render={
             <Button
               type="button"
-              variant="ghost"
-              size="icon-lg"
-              className="pointer-events-auto size-11 rounded-full bg-card shadow-md hover:bg-card active:bg-muted"
+              variant="floating"
+              size="icon-touch"
+              className="pointer-events-auto"
               aria-label={t`Open menu`}
             />
           }
@@ -67,7 +67,7 @@ export function MobileBar() {
           <MenuIcon aria-hidden className="size-5" />
         </Drawer.Trigger>
         <Drawer.Portal>
-          <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/30 opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none" />
+          <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-overlay opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none" />
           <Drawer.Viewport className="fixed inset-0 z-50 flex items-stretch justify-start">
             <Drawer.Popup
               finalFocus={() => {
@@ -92,8 +92,8 @@ export function MobileBar() {
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-lg"
-                        className="size-11 rounded-full hover:bg-sidebar-accent"
+                        size="icon-touch"
+                        className="hover:bg-sidebar-accent"
                         aria-label={t`Close menu`}
                       />
                     }
@@ -111,7 +111,7 @@ export function MobileBar() {
                         <Link
                           to={item.to}
                           activeOptions={{ exact: item.exact }}
-                          className="flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium transition-[background-color,box-shadow] duration-100 outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 data-[status=active]:bg-card data-[status=active]:font-semibold data-[status=active]:shadow-sm"
+                          className="flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium focus-ring transition-[background-color,box-shadow] duration-100 outline-none hover:bg-sidebar-accent data-[status=active]:bg-card data-[status=active]:font-semibold data-[status=active]:shadow-sm"
                           onClick={(event) => {
                             if (!isPlainClick(event)) return;
                             if (

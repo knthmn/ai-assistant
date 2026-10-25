@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { MessageBubble, PendingBubble } from "./MessageBubble";
-import { dayKey } from "./threadData";
+import { dayKey, messageGroups } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
 
 const NEAR_BOTTOM_PX = 80;
@@ -40,6 +40,7 @@ export function Thread({
   onJumpToLatest,
   focusMessageId,
   onMessageFocused,
+  bottomInset = 0,
 }: {
   messages: MessageDto[];
   pending: PendingMessage[];
@@ -54,6 +55,7 @@ export function Thread({
   onJumpToLatest: () => void;
   focusMessageId?: string | undefined;
   onMessageFocused?: () => void;
+  bottomInset?: number;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -71,6 +73,7 @@ export function Thread({
   const dateFormat = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "full",
   });
+  const groups = messageGroups(messages, timeZone);
   const oldest = messages[0]?.id;
   const newestMessage = messages.at(-1);
   const newest = newestMessage?.id;
@@ -135,6 +138,12 @@ export function Thread({
       previous.current = { ...previous.current, distanceFromBottom: distance };
     }
   }
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller === null || !nearBottom.current) return;
+    scroller.scrollTop = scroller.scrollHeight;
+  }, [bottomInset]);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -210,7 +219,13 @@ export function Thread({
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         aria-label={t`Messages`}
-        className="relative h-full overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        style={{
+          maskImage: `linear-gradient(to bottom, transparent, black var(--top-fade), black calc(100% - ${String(bottomInset / 2)}px), transparent), linear-gradient(black, black)`,
+          maskSize: "calc(100% - 1rem) 100%, 1rem 100%",
+          maskPosition: "left top, right top",
+          maskRepeat: "no-repeat",
+        }}
+        className="relative h-full overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:4rem] focus-visible:ring-inset md:[--top-fade:0rem]"
       >
         <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8">
           <div ref={topRef} aria-hidden />
@@ -242,23 +257,31 @@ export function Thread({
               <Trans>No messages yet. Send a message to start.</Trans>
             </p>
           )}
-          {messages.map((message, index) => {
-            const previousMessage = messages[index - 1];
+          {groups.map((group, index) => {
+            const first = group[0];
+            if (first === undefined) return null;
+            const previousMessage = groups[index - 1]?.at(-1);
             const newDay =
               previousMessage === undefined ||
               dayKey(previousMessage.createdAt, timeZone) !==
-                dayKey(message.createdAt, timeZone);
+                dayKey(first.createdAt, timeZone);
             return (
-              <Fragment key={message.id}>
+              <Fragment key={first.id}>
                 {newDay && (
                   <p className="text-center text-xs font-medium text-muted-foreground">
-                    {dateFormat.format(message.createdAt)}
+                    {dateFormat.format(first.createdAt)}
                   </p>
                 )}
-                <MessageBubble
-                  message={message}
-                  highlighted={message.id === highlightedId}
-                />
+                <div className="flex flex-col gap-2">
+                  {group.map((message, position) => (
+                    <MessageBubble
+                      key={message.id}
+                      message={message}
+                      showTime={position === group.length - 1}
+                      highlighted={message.id === highlightedId}
+                    />
+                  ))}
+                </div>
               </Fragment>
             );
           })}
@@ -288,21 +311,18 @@ export function Thread({
             </p>
           ) : null}
         </div>
+        <div aria-hidden style={{ height: bottomInset }} />
         <div aria-live="polite" className="sr-only">
           <p key={announcement.key}>{announcement.text}</p>
         </div>
       </section>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-linear-to-b from-background from-40% to-transparent md:hidden"
-      />
       {showJump && (
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
+          variant="floating"
           onClick={jumpToLatest}
-          className="absolute bottom-3 left-1/2 h-9 -translate-x-1/2 rounded-full bg-card px-3.5 shadow-md hover:bg-card"
+          style={{ bottom: bottomInset + 12 }}
+          className="absolute left-1/2 -translate-x-1/2"
         >
           <ArrowDownIcon />
           <Trans>Jump to latest</Trans>

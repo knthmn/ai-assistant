@@ -4,21 +4,25 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Markdown } from "@/components/Markdown";
 import {
   Disclosure,
-  EmptyState,
   ItemCard,
-  ItemList,
   ItemMenu,
   useItemMenu,
-  ItemSubheading,
   ItemTitle,
+} from "@/components/layout/item";
+import {
+  ItemList,
+  ItemSubheading,
+  PageSection,
+} from "@/components/layout/section";
+import {
+  EmptyState,
   LoadState,
-  SettingsSection,
-  StatusBadge,
   StatusMessage,
-} from "@/components/settings";
+} from "@/components/layout/status";
+import { Markdown } from "@/components/Markdown";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MenuItem } from "@/components/ui/menu";
 import {
@@ -52,7 +56,7 @@ export function SkillsSection() {
   const removal = useRemovalStatus();
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Skills</Trans>}
       headingRef={headingRef}
       description={
@@ -102,7 +106,7 @@ export function SkillsSection() {
           )}
         </>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -173,9 +177,9 @@ function SkillItem({
           mono
           badge={
             skill.source === "app" ? (
-              <StatusBadge>
+              <Badge variant="muted">
                 <Trans>Built in</Trans>
-              </StatusBadge>
+              </Badge>
             ) : undefined
           }
           menu={

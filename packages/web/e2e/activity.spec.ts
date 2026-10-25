@@ -8,6 +8,7 @@ import { v7 } from "uuid";
 import type { ActivityLevel } from "../src/definitions/activity.defn.ts";
 import { getPaths } from "../src/server/paths.ts";
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { chooseOption } from "./helpers/select";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { DATA_DIR_FILE } from "./serverEnv.ts";
 
@@ -106,25 +107,21 @@ test.describe("Activity", () => {
     ).toHaveAccessibleName(/^Failed /);
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await page
-      .getByLabel("Minimum level")
-      .selectOption({ label: "Detail and above" });
+    await chooseOption(page, "Minimum level", "Detail and above");
     await expect(page).toHaveURL("/monitoring/activity?level=verbose");
     await expect(table.getByText(texts.checked)).toBeVisible();
     await expect(
       table.getByRole("row").filter({ hasText: texts.checked }),
     ).toHaveAccessibleName(/^Detail /);
 
-    await page
-      .getByLabel("Minimum level")
-      .selectOption({ label: "Warning and above" });
+    await chooseOption(page, "Minimum level", "Warning and above");
     await expect(page).toHaveURL("/monitoring/activity?level=warning");
     await expect(table.getByText(texts.filed)).toBeVisible();
     await expect(table.getByText(texts.failed)).toBeVisible();
     await expect(table.getByText(texts.paid)).toHaveCount(0);
     await expect(table.getByText(texts.checked)).toHaveCount(0);
 
-    await page.getByLabel("Time range").selectOption({ label: "Last hour" });
+    await chooseOption(page, "Time range", "Last hour");
     await expect(page).toHaveURL("/monitoring/activity?level=warning&range=1h");
     await expect(table.getByText(texts.filed)).toBeVisible();
     await expect(table.getByText(texts.failed)).toBeVisible();
@@ -139,18 +136,16 @@ test.describe("Activity", () => {
     await expect(table.getByText(texts.filed)).toBeVisible();
     await expect(table.getByText(texts.failed)).toBeVisible();
     await expect(table.getByText(texts.paid)).toHaveCount(0);
-    await expect(page.getByLabel("Minimum level")).toHaveValue("warning");
+    await expect(
+      page.getByRole("combobox", { name: "Minimum level" }),
+    ).toHaveText("Warning and above");
 
-    await page
-      .getByLabel("Minimum level")
-      .selectOption({ label: "Failed only" });
+    await chooseOption(page, "Minimum level", "Failed only");
     await expect(page).toHaveURL("/monitoring/activity?level=failure");
     await expect(table.getByText(texts.filed)).toHaveCount(0);
     await expect(table.getByText(texts.failed)).toBeVisible();
 
-    await page
-      .getByLabel("Minimum level")
-      .selectOption({ label: "Info and above" });
+    await chooseOption(page, "Minimum level", "Info and above");
     await expect(page).toHaveURL("/monitoring/activity");
     await expect(table.getByText(texts.paid)).toBeVisible();
     await expect(table.getByText(texts.checked)).toHaveCount(0);

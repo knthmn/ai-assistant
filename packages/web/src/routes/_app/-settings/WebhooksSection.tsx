@@ -9,23 +9,26 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { CopyableValue } from "@/components/layout/copyable-value";
 import {
-  Actions,
   CollapsibleItem,
+  ItemMenu,
+  useItemMenu,
+} from "@/components/layout/item";
+import { Actions, ItemList, PageSection } from "@/components/layout/section";
+import {
   EmptyState,
+  LoadState,
+  StatusMessage,
+} from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  ItemList,
-  ItemMenu,
-  useItemMenu,
-  LoadState,
-  SettingsSection,
-  StatusBadge,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
@@ -65,7 +68,7 @@ export function WebhooksSection() {
   }
 
   return (
-    <SettingsSection
+    <PageSection
       headingRef={headingRef}
       title={<Trans>Webhooks</Trans>}
       description={
@@ -112,7 +115,7 @@ export function WebhooksSection() {
           ))}
         </ItemList>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -302,9 +305,9 @@ function WebhookItem({
       mono
       status={
         needsSecret ? (
-          <StatusBadge tone="attention">
+          <Badge variant="warning">
             <Trans>Needs a signing secret</Trans>
-          </StatusBadge>
+          </Badge>
         ) : (
           <span className="text-sm text-muted-foreground">
             {lastRequestAt === null ? (
@@ -389,21 +392,12 @@ function WebhookItem({
       }
     >
       <p className="text-sm break-words">{webhook.purpose}</p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <p className="min-w-0 flex-1 rounded-lg bg-muted/70 px-3 py-2 font-mono text-xs break-all">
-          {webhook.url}
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-describedby={headingId}
-          className="self-start sm:self-auto"
-          onClick={() => void copyUrl()}
-        >
-          <Trans>Copy address</Trans>
-        </Button>
-      </div>
+      <CopyableValue
+        value={webhook.url}
+        copyLabel={<Trans>Copy address</Trans>}
+        describedBy={headingId}
+        onCopy={() => void copyUrl()}
+      />
       <StatusMessage
         tone={feedback === "copied" || feedback === null ? "muted" : "error"}
       >

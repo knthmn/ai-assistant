@@ -5,18 +5,24 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { PageSection } from "@/components/layout/section";
+import { LoadState, StatusMessage } from "@/components/layout/status";
+import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  LoadState,
-  SettingsSection,
-  StatusMessage,
-  textLinkClass,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { textLinkClass } from "@/components/ui/text-link";
 import type {
   WebSearchProvider,
   WebSettingsDto,
@@ -55,6 +61,10 @@ export function WebSettingsForm({
 }) {
   const queryClient = useQueryClient();
   const { t } = useLingui();
+  const searchProviders: { value: WebSearchProvider; label: string }[] = [
+    { value: "exa", label: "Exa" },
+    { value: "brave", label: "Brave" },
+  ];
   const [provider, setProvider] = useState(initialSettings.provider);
   const [apiKey, setApiKey] = useState("");
   const [removeKey, setRemoveKey] = useState(false);
@@ -117,18 +127,26 @@ export function WebSettingsForm({
           <FieldLabel htmlFor="web-search-provider">
             <Trans>Default search provider</Trans>
           </FieldLabel>
-          <NativeSelect
-            id="web-search-provider"
+          <Select
             name="web-search-provider"
+            items={searchProviders}
             value={provider}
             disabled={mutation.isPending}
-            onChange={(event) => {
-              clearDraft(event.target.value as WebSearchProvider);
+            onValueChange={(next) => {
+              if (next !== null) clearDraft(next);
             }}
           >
-            <option value="exa">Exa</option>
-            <option value="brave">Brave</option>
-          </NativeSelect>
+            <SelectTrigger id="web-search-provider">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {searchProviders.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
 
         <Field>
@@ -231,12 +249,12 @@ export function WebSettingsForm({
 
 function WebSearchSection({ children }: { children: ReactNode }) {
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Web search</Trans>}
       description={<Trans>Choose how the assistant searches the web.</Trans>}
     >
       {children}
-    </SettingsSection>
+    </PageSection>
   );
 }
 

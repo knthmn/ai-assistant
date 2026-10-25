@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react";
 import { useLingui as useLinguiMacro } from "@lingui/react/macro";
-import { ArrowUpIcon, FileIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, PaperclipIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -13,9 +13,9 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
-import { formatFileSize } from "@/lib/formatFileSize";
 
-import type { Attachment, Attachments } from "./useAttachments";
+import { FileChip } from "./FileChip";
+import type { Attachments } from "./useAttachments";
 
 const COUNT_FROM = MESSAGE_TEXT_MAX_LENGTH - 2000;
 const HINT_ANNOUNCE_DELAY_MS = 1000;
@@ -119,21 +119,25 @@ export function Composer({
       onSubmit={handleSubmit}
       className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:pb-4"
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-2 rounded-2xl bg-card p-2 shadow-lg has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/40 has-[textarea[aria-invalid=true]]:ring-2 has-[textarea[aria-invalid=true]]:ring-destructive/60">
+      <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col gap-2 rounded-2xl bg-card p-2 shadow-md has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/40 has-[textarea[aria-invalid=true]]:ring-2 has-[textarea[aria-invalid=true]]:ring-destructive/60">
         {attachments.items.length > 0 && (
           <ul
             aria-label={t`Attached files`}
             className="flex flex-wrap gap-2 px-1 pt-1"
           >
             {attachments.items.map((item) => (
-              <AttachmentChip
-                key={item.key}
-                item={item}
-                onRemove={() => {
-                  attachments.remove(item.key);
-                  textareaRef.current?.focus();
-                }}
-              />
+              <li key={item.key} className="max-w-full min-w-0">
+                <FileChip
+                  name={item.file.name}
+                  size={item.file.size}
+                  mediaType={item.file.type}
+                  previewUrl={item.previewUrl}
+                  onRemove={() => {
+                    attachments.remove(item.key);
+                    textareaRef.current?.focus();
+                  }}
+                />
+              </li>
             ))}
           </ul>
         )}
@@ -178,8 +182,7 @@ export function Composer({
           <Button
             type="button"
             variant="secondary"
-            size="icon"
-            className="size-10 rounded-full"
+            size="icon-lg"
             aria-label={t`Attach files`}
             onClick={() => {
               fileInputRef.current?.click();
@@ -189,24 +192,25 @@ export function Composer({
           </Button>
           <Button
             type="submit"
-            size="icon"
-            className="size-10 rounded-full"
+            size="icon-lg"
             aria-label={t`Send`}
-            disabled={!canSend}
+            disabled={
+              !canSend || (length === 0 && attachments.items.length === 0)
+            }
           >
             <ArrowUpIcon className="size-5" />
           </Button>
         </div>
       </div>
-      <p className="mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden">
+      <p className="pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden">
         {attachments.problem}
       </p>
       <p
         id="composer-hint"
         className={
           tooLong
-            ? "mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden"
-            : "mx-auto mt-1 max-w-4xl px-2 text-sm text-muted-foreground empty:hidden"
+            ? "pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden"
+            : "pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-muted-foreground empty:hidden"
         }
       >
         {hint}
@@ -220,51 +224,5 @@ export function Composer({
         </p>
       </div>
     </form>
-  );
-}
-
-function AttachmentChip({
-  item,
-  onRemove,
-}: {
-  item: Attachment;
-  onRemove: () => void;
-}) {
-  const { t } = useLinguiMacro();
-  const { i18n } = useLingui();
-  const name = item.file.name;
-
-  return (
-    <li className="flex max-w-full min-w-0 items-center gap-2 rounded-xl bg-muted py-1 ps-1 pe-1">
-      {item.previewUrl === undefined ? (
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-card">
-          <FileIcon className="size-5 text-muted-foreground" />
-        </span>
-      ) : (
-        <img
-          src={item.previewUrl}
-          alt=""
-          className="size-10 shrink-0 rounded-lg object-cover outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
-        />
-      )}
-      <span className="flex min-w-0 flex-col text-sm">
-        <span className="max-w-48 truncate" title={name}>
-          {name}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {formatFileSize(item.file.size, i18n.locale)}
-        </span>
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="size-8"
-        aria-label={t`Remove ${name}`}
-        onClick={onRemove}
-      >
-        <XIcon />
-      </Button>
-    </li>
   );
 }

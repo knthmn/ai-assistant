@@ -95,6 +95,34 @@ describe("Thread", () => {
     expect(article).toHaveFocus();
   });
 
+  it("shows one time for messages from one author in the same minute", () => {
+    render(
+      <Thread
+        messages={[
+          message("0001", "user"),
+          message("0002", "user"),
+          message("0003", "assistant"),
+        ]}
+        pending={[]}
+        working={false}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+
+    const timed = Array.from(document.querySelectorAll("[data-message-id]"))
+      .filter((article) => article.querySelector("time") !== null)
+      .map((article) => article.getAttribute("data-message-id"));
+    expect(timed).toEqual(["0002", "0003"]);
+  });
+
   it("does not scroll without a focused message", () => {
     renderThread(undefined);
 

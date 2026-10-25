@@ -2,20 +2,28 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { itemCardClass } from "@/components/layout/item";
+import { PageSection } from "@/components/layout/section";
+import { LoadState, StatusMessage } from "@/components/layout/status";
+import { Button } from "@/components/ui/button";
 import {
   Field,
+  FieldError,
   FieldHelp,
   FieldLabel,
-  LoadState,
-  SettingsSection,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/input";
+} from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type {
   AgentSelection,
   ModelDto,
@@ -66,7 +74,7 @@ export function ModelSettingsSection() {
 
 function ProvidersSectionFrame({ children }: { children: ReactNode }) {
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Model providers</Trans>}
       description={
         <Trans>
@@ -76,7 +84,7 @@ function ProvidersSectionFrame({ children }: { children: ReactNode }) {
       }
     >
       {children}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -148,7 +156,12 @@ function ProviderBar({
   );
 
   return (
-    <div className="flex min-h-14 items-center gap-3 rounded-xl bg-card px-4 py-2.5 shadow-sm">
+    <div
+      className={cn(
+        itemCardClass,
+        "min-h-14 flex-row items-center gap-3 px-4 py-2.5",
+      )}
+    >
       <ProviderIcon provider={provider.id} />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="font-medium break-words">{name}</span>
@@ -307,7 +320,7 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
   const error = active?.error ?? "";
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Models</Trans>}
       description={
         <Trans>
@@ -367,11 +380,11 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
             }}
           />
           {sameModel ? (
-            <p className="text-sm text-destructive">
+            <FieldError>
               <Trans>
                 Choose a fallback model that differs from the primary.
               </Trans>
-            </p>
+            </FieldError>
           ) : null}
           <div className="flex flex-col items-start gap-3">
             <Button
@@ -394,7 +407,7 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
           </div>
         </form>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -427,6 +440,10 @@ function ModelSlot({
 }) {
   const { t } = useLingui();
   const ids = { provider: useId(), model: useId(), level: useId() };
+  const levelItems = (draft.model?.thinkingLevels ?? []).map((level) => ({
+    value: level,
+    label: t(thinkingLabels[level]),
+  }));
   const choices = providers
     .filter(
       (provider) =>
@@ -487,26 +504,25 @@ function ModelSlot({
             <FieldLabel htmlFor={ids.level}>
               <Trans>Thinking level</Trans>
             </FieldLabel>
-            <NativeSelect
-              id={ids.level}
-              value={draft.level ?? ""}
+            <Select
+              items={levelItems}
+              value={draft.level}
               disabled={disabled || draft.model === null}
-              onChange={(event) => {
-                onChange({
-                  ...draft,
-                  level: event.target.value as ThinkingLevel,
-                });
+              onValueChange={(level) => {
+                if (level !== null) onChange({ ...draft, level });
               }}
             >
-              {draft.model === null ? (
-                <option value="">{t`Choose a model`}</option>
-              ) : null}
-              {(draft.model?.thinkingLevels ?? []).map((option) => (
-                <option key={option} value={option}>
-                  {t(thinkingLabels[option])}
-                </option>
-              ))}
-            </NativeSelect>
+              <SelectTrigger id={ids.level}>
+                <SelectValue placeholder={t`Choose a model`} />
+              </SelectTrigger>
+              <SelectContent>
+                {levelItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <FieldHelp>
               <Trans>Higher levels think longer and use more tokens.</Trans>
             </FieldHelp>

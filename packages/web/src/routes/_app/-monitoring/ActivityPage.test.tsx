@@ -17,7 +17,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { ComponentTestingProvider } from "@/components/testUtils";
+import { chooseOption, ComponentTestingProvider } from "@/components/testUtils";
 import {
   ACTIVITY_SEARCH_MAX_LENGTH,
   type ActivityDto,
@@ -26,6 +26,12 @@ import {
 } from "@/definitions/activity.defn";
 
 import { type ActivityFilters, ActivityPage } from "./ActivityPage";
+
+const rangeLabels = {
+  "1h": "Last hour",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+} as const;
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -257,21 +263,19 @@ describe("ActivityPage", () => {
     );
     renderPage(undefined, onFiltersChange);
     await screen.findByText("Could not process the bill.");
-    expect(screen.getByLabelText("Minimum level")).toHaveValue("info");
+    expect(
+      screen.getByRole("combobox", { name: "Minimum level" }),
+    ).toHaveTextContent("Info and above");
     expect(screen.queryByText("Detail")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "verbose" },
-    });
+    await chooseOption("Minimum level", "Detail and above");
     expect(await screen.findByText("Detail")).toBeVisible();
     expect(onFiltersChange).toHaveBeenLastCalledWith({
       minLevel: "verbose",
       range: undefined,
     });
 
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "failure" },
-    });
+    await chooseOption("Minimum level", "Failed only");
     await waitFor(() => {
       expect(mocks.list).toHaveBeenLastCalledWith({
         cursor: undefined,
@@ -298,12 +302,12 @@ describe("ActivityPage", () => {
       minLevel: "failure",
       since: undefined,
     });
-    expect(screen.getByLabelText("Time range")).toHaveValue("");
+    expect(
+      screen.getByRole("combobox", { name: "Time range" }),
+    ).toHaveTextContent("All time");
 
     mocks.list.mockResolvedValue(page([]));
-    fireEvent.change(screen.getByLabelText("Time range"), {
-      target: { value: "24h" },
-    });
+    await chooseOption("Time range", "Last 24 hours");
 
     expect(onFiltersChange).toHaveBeenLastCalledWith({
       minLevel: "failure",
@@ -322,9 +326,7 @@ describe("ActivityPage", () => {
       ),
     ).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "info" },
-    });
+    await chooseOption("Minimum level", "Info and above");
     expect(
       await screen.findByText(
         "No activity in this time range. Choose a longer time range or all time.",
@@ -354,7 +356,9 @@ describe("ActivityPage", () => {
         minLevel: "info",
         since: new Date(since),
       });
-      expect(screen.getByLabelText("Time range")).toHaveValue(range);
+      expect(
+        screen.getByRole("combobox", { name: "Time range" }),
+      ).toHaveTextContent(rangeLabels[range]);
 
       fireEvent.change(screen.getByLabelText("Search activity"), {
         target: { value: "bill" },
@@ -480,18 +484,14 @@ describe("ActivityPage", () => {
       expect(screen.getByRole("row", { name: /^Warning / })).toHaveFocus();
     });
 
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "verbose" },
-    });
+    await chooseOption("Minimum level", "Detail and above");
     await waitFor(() => {
       expect(mocks.list).toHaveBeenLastCalledWith({
         cursor: undefined,
         minLevel: "verbose",
       });
     });
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "info" },
-    });
+    await chooseOption("Minimum level", "Info and above");
     const button = await screen.findByRole("button", {
       name: "Load older activity",
     });
@@ -571,9 +571,7 @@ describe("ActivityPage", () => {
       .find((element) => element.classList.contains("sr-only"));
     expect(summary).toBeEmptyDOMElement();
 
-    fireEvent.change(screen.getByLabelText("Minimum level"), {
-      target: { value: "verbose" },
-    });
+    await chooseOption("Minimum level", "Detail and above");
     await waitFor(() => {
       expect(summary).toHaveTextContent("3 activity entries shown.");
     });
@@ -603,15 +601,14 @@ describe("ActivityPage", () => {
     const summary = screen
       .getAllByRole("status")
       .find((element) => element.classList.contains("sr-only"));
-    const level = screen.getByLabelText("Minimum level");
 
-    fireEvent.change(level, { target: { value: "warning" } });
+    await chooseOption("Minimum level", "Warning and above");
     await waitFor(() => {
       expect(summary).toHaveTextContent("2 activity entries shown.");
     });
     const first = summary?.firstElementChild;
 
-    fireEvent.change(level, { target: { value: "info" } });
+    await chooseOption("Minimum level", "Info and above");
     await waitFor(() => {
       expect(summary?.firstElementChild).not.toBe(first);
     });

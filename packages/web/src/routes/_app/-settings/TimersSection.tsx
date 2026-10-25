@@ -6,18 +6,18 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
-  CodeBadge,
-  EmptyState,
   ItemCard,
-  ItemList,
   ItemMenu,
   useItemMenu,
   ItemTitle,
+} from "@/components/layout/item";
+import { ItemList, PageSection } from "@/components/layout/section";
+import {
+  EmptyState,
   LoadState,
-  SettingsSection,
-  StatusBadge,
   StatusMessage,
-} from "@/components/settings";
+} from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
 import { MenuItem } from "@/components/ui/menu";
 import type { TimerDto } from "@/definitions/timer.defn";
 import { client } from "@/lib/orpc";
@@ -42,7 +42,7 @@ export function TimersSection() {
   const removal = useRemovalStatus();
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Timers</Trans>}
       description={
         <Trans>
@@ -81,7 +81,7 @@ export function TimersSection() {
           ))}
         </ItemList>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -227,15 +227,17 @@ function TimerItem({
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {timer.kind === "once" ? (
-          <StatusBadge>
+          <Badge variant="muted">
             <Trans>Once</Trans>
-          </StatusBadge>
+          </Badge>
         ) : (
           <>
-            <StatusBadge>
+            <Badge variant="muted">
               <Trans>Repeats</Trans>
-            </StatusBadge>
-            <CodeBadge>{cron}</CodeBadge>
+            </Badge>
+            <Badge variant="code" render={<code />}>
+              {cron}
+            </Badge>
           </>
         )}
         <span className="text-xs text-muted-foreground">{timer.timeZone}</span>

@@ -5,23 +5,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { ItemCard, ItemMenu, useItemMenu } from "@/components/layout/item";
+import { Actions, ItemList, PageSection } from "@/components/layout/section";
 import {
-  Actions,
   EmptyState,
+  LoadState,
+  StatusMessage,
+} from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
   Field,
   FieldError,
   FieldHelp,
   FieldLabel,
-  ItemCard,
-  ItemList,
-  ItemMenu,
-  useItemMenu,
-  LoadState,
-  SettingsSection,
-  StatusBadge,
-  StatusMessage,
-} from "@/components/settings";
-import { Button } from "@/components/ui/button";
+  CheckboxField,
+} from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import {
@@ -57,7 +56,7 @@ export function MemorySection() {
   const limit = formatNumber(PINNED_NOTES_MAX_LENGTH);
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Notes</Trans>}
       description={
         <Trans>
@@ -106,7 +105,7 @@ export function MemorySection() {
           </ItemList>
         </div>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -148,7 +147,6 @@ function NoteItem({
   const contentId = `${id}-content`;
   const countId = `${id}-count`;
   const errorId = `${id}-error`;
-  const pinnedId = `${id}-pinned`;
   const textId = `${id}-text`;
   const length = content.trim().length;
   const countText = useCharacterCountText(length);
@@ -330,22 +328,17 @@ function NoteItem({
                   <p key={spokenCount.key}>{spokenCount.text}</p>
                 </div>
               </Field>
-              <div className="flex items-start gap-2">
-                <input
-                  id={pinnedId}
-                  type="checkbox"
-                  checked={pinned}
-                  disabled={busy}
-                  onChange={(event) => {
-                    setPinned(event.target.checked);
-                    if (problem?.kind === "budget") setProblem(null);
-                  }}
-                  className="mt-0.5 size-5 shrink-0"
-                />
-                <label htmlFor={pinnedId} className="text-sm">
+              <CheckboxField
+                checked={pinned}
+                disabled={busy}
+                onCheckedChange={(checked) => {
+                  setPinned(checked);
+                  if (problem?.kind === "budget") setProblem(null);
+                }}
+                label={
                   <Trans>Pin this note so the assistant always has it</Trans>
-                </label>
-              </div>
+                }
+              />
               <Actions>
                 <Button type="submit" size="sm" isPending={update.isPending}>
                   <Trans>Save note</Trans>
@@ -374,9 +367,9 @@ function NoteItem({
               </p>
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 {note.pinned ? (
-                  <StatusBadge>
+                  <Badge variant="muted">
                     <Trans>Pinned</Trans>
-                  </StatusBadge>
+                  </Badge>
                 ) : null}
                 <span>
                   <Trans>Updated {updatedAt}</Trans>

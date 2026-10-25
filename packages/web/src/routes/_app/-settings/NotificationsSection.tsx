@@ -5,20 +5,20 @@ import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import {
-  Actions,
-  FieldError,
-  FieldHelp,
   ItemCard,
-  ItemGroup,
   ItemMenu,
   useItemMenu,
-  ItemSubheading,
   ItemTitle,
-  LoadState,
-  SettingsSection,
-  StatusMessage,
-} from "@/components/settings";
+} from "@/components/layout/item";
+import {
+  Actions,
+  ItemGroup,
+  ItemSubheading,
+  PageSection,
+} from "@/components/layout/section";
+import { LoadState, StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
+import { FieldError, FieldHelp, CheckboxField } from "@/components/ui/field";
 import { MenuItem } from "@/components/ui/menu";
 import type { PushDeviceDto } from "@/definitions/push.defn";
 import { client } from "@/lib/orpc";
@@ -57,7 +57,7 @@ export function NotificationsSection() {
   const others = devices.data?.filter((device) => !device.current) ?? [];
 
   return (
-    <SettingsSection
+    <PageSection
       title={<Trans>Notifications</Trans>}
       description={
         <Trans>
@@ -94,7 +94,7 @@ export function NotificationsSection() {
           )}
         </>
       )}
-    </SettingsSection>
+    </PageSection>
   );
 }
 
@@ -108,7 +108,6 @@ function ThisDevice({
   const { t, i18n } = useLingui();
   const deviceName = useDeviceName();
   const queryClient = useQueryClient();
-  const contentId = useId();
   const headingId = useId();
   const statusRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState(false);
@@ -251,21 +250,14 @@ function ThisDevice({
         </Actions>
       ) : (
         <>
-          <div className="flex items-center gap-2">
-            <input
-              id={contentId}
-              type="checkbox"
-              checked={pendingContent ?? device.showContent}
-              aria-disabled={busy}
-              onChange={(event) => {
-                setShowContent(device.id, event.target.checked);
-              }}
-              className="size-5 shrink-0"
-            />
-            <label htmlFor={contentId} className="text-sm">
-              <Trans>Show message content in notifications</Trans>
-            </label>
-          </div>
+          <CheckboxField
+            checked={pendingContent ?? device.showContent}
+            aria-disabled={busy}
+            onCheckedChange={(checked) => {
+              setShowContent(device.id, checked);
+            }}
+            label={<Trans>Show message content in notifications</Trans>}
+          />
           <Actions>
             <Button
               type="button"
