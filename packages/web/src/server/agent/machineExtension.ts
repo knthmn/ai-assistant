@@ -1,5 +1,7 @@
 import { defineExtension, section } from "@earendil-works/pi-durable";
 
+import { DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
+
 export function describeDuration(seconds: number): string {
   if (seconds % 60 === 0) {
     const minutes = seconds / 60;
@@ -30,6 +32,7 @@ export function createMachineExtension(options: {
     "Software and files outside /persist survive restarts but can be lost when the machine is reset. Keep anything that matters in /persist.",
     "/mounts holds the user's files: change them only when the user asks.",
     "/uploads holds the files from the chat and is read-only. Open images with read to see them.",
+    `${DOCS_VM_DIR} holds the app's documentation and is read-only. It is written for people: it calls you "the assistant" and calls the reader, the user, "you". Read it when you need to know how a feature of the app works or what its limits are.`,
     `The machine stops after ${describeDuration(options.idleStopSeconds)} without use, so background processes do not keep running.`,
   ].join("\n");
 

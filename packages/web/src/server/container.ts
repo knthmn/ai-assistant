@@ -10,6 +10,7 @@ import { loadConfig } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureSearchIndexes } from "@/server/database/searchIndex";
+import { installBundledDocsOnce } from "@/server/docs/installDocs";
 import { getSharedModelRuntime } from "@/server/models/ModelRuntime";
 import { createOAuthHttp } from "@/server/oauth/oauthHttp";
 import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
@@ -35,6 +36,7 @@ export function prepareDataDirectory(env: Pick<ServerEnv, "DATA_DIR">) {
   const paths = getPaths(env.DATA_DIR);
   ensureDataDirectories(paths);
   const config = loadConfig(paths);
+  installBundledDocsOnce(paths.docs);
 
   return { paths, config };
 }

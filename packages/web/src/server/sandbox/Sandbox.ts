@@ -41,6 +41,7 @@ type SandboxPaths = Pick<
   | "sandboxPersist"
   | "mounts"
   | "uploads"
+  | "docs"
   | "sandboxCache"
   | "sandboxImages"
   | "sandboxCurrentImageFile"
@@ -420,6 +421,7 @@ export class Sandbox {
       persistDir: paths.sandboxPersist,
       mountsDir: paths.mounts,
       uploadsDir: paths.uploads,
+      docsDir: paths.docs,
     });
     try {
       await this.#prepare(vm, source);

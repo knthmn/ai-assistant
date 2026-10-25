@@ -20,7 +20,7 @@ interface ExtractPageInput {
   inputTruncated: boolean;
 }
 
-const MAX_CONTENT_BYTES = 50 * 1024;
+export const MAX_CONTENT_BYTES = 50 * 1024;
 const MAX_DOM_ELEMENTS = 50_000;
 const UNSUPPORTED_CONTENT_MESSAGE =
   "The response content type is not supported.";

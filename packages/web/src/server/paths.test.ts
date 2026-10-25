@@ -80,6 +80,7 @@ describe("ensureDataDirectories", () => {
       paths.cache,
       paths.scratch,
       paths.sandboxPersist,
+      paths.docs,
       paths.sandboxCache,
       paths.sandboxTemp,
     ]) {

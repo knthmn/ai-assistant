@@ -44,6 +44,7 @@ import {
 } from "@/server/database/webhook.schema";
 
 export const WEBHOOK_RATE_WINDOW_MS = 60 * 60 * 1000;
+export const WEBHOOK_TOKEN_BYTES = 32;
 export const WEBHOOK_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const WEBHOOK_UPLOADS_PER_WEBHOOK_MAX = 4;
 const UPLOAD_BUSY_RETRY_SECONDS = 1;
@@ -180,7 +181,7 @@ export class WebhookService {
           .values({
             id,
             name: input.name,
-            token: randomBytes(32).toString("base64url"),
+            token: randomBytes(WEBHOOK_TOKEN_BYTES).toString("base64url"),
             ...settings.value,
             requestCount: 0,
             ...this.#secretColumns(id, secret.value, now),

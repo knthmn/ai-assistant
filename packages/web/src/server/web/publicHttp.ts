@@ -11,7 +11,8 @@ import {
 } from "@/server/net/publicDestination";
 import { WebError } from "@/server/web/errors";
 
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
+export const FETCH_TIMEOUT_MS = 20_000;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 type Response = Pick<
@@ -94,7 +95,7 @@ export function createPublicHttp(options: {
     callerSignal?: AbortSignal,
   ): Promise<PublicPage> => {
     callerSignal?.throwIfAborted();
-    const deadline = AbortSignal.timeout(options.timeoutMs ?? 20_000);
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS);
     const signal =
       callerSignal === undefined
         ? deadline

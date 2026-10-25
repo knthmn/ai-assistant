@@ -2,8 +2,6 @@ import { constants } from "node:fs";
 import { chmod, lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { parse as parseYaml } from "yaml";
-
 import {
   SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_FILE_MAX_BYTES,
@@ -11,6 +9,7 @@ import {
   SKILL_NAME_PATTERN,
   type SkillProblem,
 } from "@/definitions/skill.defn";
+import { parseFrontmatter } from "@/server/markdown/frontmatter";
 
 export const SKILL_FILE = "SKILL.md";
 const FRONTMATTER_MAX_BYTES = 32 * 1024;
@@ -126,23 +125,9 @@ export async function readSkillFile(
 }
 
 export function parseSkillFile(text: string, directory: string): ParsedSkill {
-  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/u.exec(
-    text,
-  );
-  if (match === null) {
-    return { ok: false, problem: "no-frontmatter", body: text };
-  }
-  const body = text.slice(match[0].length);
-  let data: unknown;
-  try {
-    data = parseYaml(match[1] ?? "");
-  } catch {
-    return { ok: false, problem: "invalid-yaml", body };
-  }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    return { ok: false, problem: "invalid-yaml", body };
-  }
-  const fields = data as Record<string, unknown>;
+  const frontmatter = parseFrontmatter(text);
+  if (!frontmatter.ok) return frontmatter;
+  const { fields, body } = frontmatter;
   const name = fields["name"];
   const description = fields["description"];
   if (typeof name !== "string" || name === "") {

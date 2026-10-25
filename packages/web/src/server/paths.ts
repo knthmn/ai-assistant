@@ -34,6 +34,7 @@ export function getPaths(dataDir: string) {
     scratch,
     sandboxPersist: join(persist, "sandbox"),
     sandboxSkills: join(persist, "sandbox", "skills"),
+    docs: join(cache, "docs"),
     sandboxCache,
     sandboxImages,
     sandboxCurrentImageFile: join(sandboxImages, "current"),
@@ -58,6 +59,7 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.claudeConfig,
     paths.scratch,
     paths.sandboxPersist,
+    paths.docs,
     paths.sandboxCache,
     paths.sandboxTemp,
   ];

@@ -171,6 +171,15 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       expect(skills.exitCode, skills.output).toBe(0);
       expect(skills.output).toContain("writable");
 
+      await writeFile(join(paths.docs, "index.md"), "app docs");
+      const docs = await run(
+        env,
+        "cat /app/docs/index.md && ! touch /app/docs/new.md 2>/dev/null && echo read-only",
+      );
+      expect(docs.exitCode, docs.output).toBe(0);
+      expect(docs.output).toContain("app docs");
+      expect(docs.output).toContain("read-only");
+
       const escape = await run(
         env,
         "ln -s ../config/config.json /persist/escape; cat /persist/escape",

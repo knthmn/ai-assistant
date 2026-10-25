@@ -45,7 +45,7 @@ export async function webhookResponse({
   }
 }
 
-const FORCED_HEADERS = {
+export const FORCED_HEADERS = {
   "content-security-policy": "sandbox; default-src 'none'",
   "x-content-type-options": "nosniff",
 };

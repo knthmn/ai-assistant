@@ -22,6 +22,7 @@ import {
 
 import { configSchema } from "@/server/config";
 import { openAppDatabase, prepareDataDirectory } from "@/server/container";
+import { docValues } from "@/server/docs/docValues";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 
 describe("prepareDataDirectory", () => {
@@ -42,6 +43,21 @@ describe("prepareDataDirectory", () => {
     expect((await stat(paths.scratch)).isDirectory()).toBe(true);
     expect(JSON.parse(await readFile(paths.configFile, "utf8"))).toEqual(
       config,
+    );
+  });
+
+  it("installs the rendered docs for the agent's machine", async () => {
+    const { paths } = prepareDataDirectory({ DATA_DIR: dataDir });
+
+    const index = await readFile(join(paths.docs, "index.md"), "utf8");
+    expect(index).toContain("title: AI Assistant");
+    const timers = await readFile(
+      join(paths.docs, "features", "timers.md"),
+      "utf8",
+    );
+    expect(timers).not.toContain("{{");
+    expect(timers).toContain(
+      `at most every ${docValues["timers.minInterval"] ?? ""}`,
     );
   });
 
