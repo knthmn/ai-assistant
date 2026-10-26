@@ -6,7 +6,9 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { MessageDto } from "@/definitions/message.defn";
 
+import { type ScrollPosition, scrollPositions } from "./chatSession";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
+import { readScrollPosition, restoreScrollPosition } from "./scrollAnchor";
 import { dayKey, messageGroups } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -41,6 +43,7 @@ export function Thread({
   focusMessageId,
   onMessageFocused,
   bottomInset = 0,
+  scrollKey,
 }: {
   messages: MessageDto[];
   pending: PendingMessage[];
@@ -56,12 +59,17 @@ export function Thread({
   focusMessageId?: string | undefined;
   onMessageFocused?: () => void;
   bottomInset?: number;
+  scrollKey: string;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
   const scrollRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  const saveFrame = useRef<number | undefined>(undefined);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const pinnedAnchor = useRef<ScrollPosition | undefined>(undefined);
+  const pinnedTop = useRef(0);
   const previous = useRef<ScrollState | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string>();
@@ -81,23 +89,26 @@ export function Thread({
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    const before = previous.current;
-    if (scroller === null || before === undefined) return;
-    scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
-  }, []);
-
-  useLayoutEffect(() => {
-    const scroller = scrollRef.current;
     if (scroller === null) return;
     const before = previous.current;
     if (before === undefined) {
-      scroller.scrollTop = scroller.scrollHeight;
+      const saved = scrollPositions.get(scrollKey);
+      if (restoreScrollPosition(scroller, saved)) {
+        pinnedAnchor.current = saved;
+        pinnedTop.current = scroller.scrollTop;
+        syncScrollState(scroller);
+        if (!nearBottom.current) setShowJump(true);
+      } else {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
     } else if (before.oldest !== oldest && before.newest === newest) {
+      pinnedAnchor.current = undefined;
       scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
     } else if (
       nearBottom.current ||
       (lastPending !== undefined && before.lastPending !== lastPending)
     ) {
+      pinnedAnchor.current = undefined;
       scroller.scrollTop = scroller.scrollHeight;
       nearBottom.current = true;
     } else if (
@@ -128,7 +139,16 @@ export function Thread({
       distanceFromBottom:
         scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
     };
-  }, [oldest, newest, newestMessage, lastPending, working, replyFailed, t]);
+  }, [
+    oldest,
+    newest,
+    newestMessage,
+    lastPending,
+    working,
+    replyFailed,
+    t,
+    scrollKey,
+  ]);
 
   function syncScrollState(scroller: HTMLElement) {
     const distance =
@@ -152,6 +172,7 @@ export function Thread({
       `[data-message-id="${CSS.escape(focusMessageId)}"]`,
     );
     if (!(target instanceof HTMLElement)) return;
+    pinnedAnchor.current = undefined;
     target.scrollIntoView({ block: "center" });
     target.tabIndex = -1;
     target.addEventListener(
@@ -190,16 +211,74 @@ export function Thread({
     };
   }, [hasOlder, olderFailed, onLoadOlder]);
 
+  function savePosition(scroller: HTMLElement) {
+    scrollPositions.set(
+      scrollKey,
+      readScrollPosition(scroller, nearBottom.current),
+    );
+  }
+
   function handleScroll() {
     const scroller = scrollRef.current;
     if (scroller === null || previous.current === undefined) return;
     syncScrollState(scroller);
+    if (Math.abs(scroller.scrollTop - pinnedTop.current) > 1) {
+      pinnedAnchor.current = undefined;
+    }
     if (nearBottom.current) setShowJump(false);
+    saveFrame.current ??= requestAnimationFrame(() => {
+      saveFrame.current = undefined;
+      savePosition(scroller);
+    });
   }
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    return () => {
+      if (saveFrame.current === undefined || scroller === null) return;
+      cancelAnimationFrame(saveFrame.current);
+      saveFrame.current = undefined;
+      savePosition(scroller);
+    };
+  });
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (scroller === null || content === null) return;
+    const observer = new ResizeObserver(() => {
+      const anchor = pinnedAnchor.current;
+      if (anchor !== undefined) {
+        restoreScrollPosition(scroller, anchor);
+        pinnedTop.current = scroller.scrollTop;
+      } else if (nearBottom.current) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
+    observer.observe(content);
+    const release = () => {
+      pinnedAnchor.current = undefined;
+    };
+    const inputs = [
+      "wheel",
+      "touchstart",
+      "pointerdown",
+      "keydown",
+      "focusin",
+    ] as const;
+    for (const type of inputs) {
+      scroller.addEventListener(type, release, { passive: true });
+    }
+    return () => {
+      observer.disconnect();
+      for (const type of inputs) scroller.removeEventListener(type, release);
+    };
+  }, []);
 
   function jumpToLatest() {
     const scroller = scrollRef.current;
     if (scroller === null) return;
+    pinnedAnchor.current = undefined;
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -227,7 +306,10 @@ export function Thread({
         }}
         className="relative h-full overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:4rem] focus-visible:ring-inset md:[--top-fade:0rem]"
       >
-        <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8">
+        <div
+          ref={contentRef}
+          className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8"
+        >
           <div ref={topRef} aria-hidden />
           <div role="status">
             {olderFailed &&

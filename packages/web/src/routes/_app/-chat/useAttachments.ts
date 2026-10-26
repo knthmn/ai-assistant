@@ -1,5 +1,5 @@
 import { useLingui as useLinguiMacro } from "@lingui/react/macro";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { v4 } from "uuid";
 
 import {
@@ -8,37 +8,23 @@ import {
   isInlineImage,
 } from "@/definitions/attachment.defn";
 
-export type Attachment = {
-  key: string;
-  file: File;
-  previewUrl: string | undefined;
-};
+import {
+  type Attachment,
+  attachments,
+  revokePreview,
+  useAttachmentItems,
+} from "./chatSession";
 
 export type Attachments = ReturnType<typeof useAttachments>;
 
-export function useAttachments() {
+export function useAttachments(chatKey: string) {
   const { t } = useLinguiMacro();
-  const [items, setItems] = useState<Attachment[]>([]);
+  const items = useAttachmentItems(chatKey);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [announcement, setAnnouncement] = useState({ key: 0, text: "" });
-  const urls = useRef(new Set<string>());
-
-  useEffect(() => {
-    const created = urls.current;
-    return () => {
-      for (const url of created) URL.revokeObjectURL(url);
-      created.clear();
-    };
-  }, []);
 
   function announce(text: string) {
     setAnnouncement((current) => ({ key: current.key + 1, text }));
-  }
-
-  function revoke(item: Attachment) {
-    if (item.previewUrl === undefined) return;
-    URL.revokeObjectURL(item.previewUrl);
-    urls.current.delete(item.previewUrl);
   }
 
   function add(files: readonly File[]) {
@@ -46,7 +32,10 @@ export function useAttachments() {
     const maxCount = FILES_PER_MESSAGE_MAX;
     const tooLarge = files.filter((file) => file.size > FILE_MAX_BYTES);
     const fitting = files.filter((file) => file.size <= FILE_MAX_BYTES);
-    const room = Math.max(0, FILES_PER_MESSAGE_MAX - items.length);
+    const room = Math.max(
+      0,
+      FILES_PER_MESSAGE_MAX - attachments.get(chatKey).length,
+    );
     const accepted = fitting.slice(0, room);
     const firstTooLarge = tooLarge[0]?.name ?? "";
 
@@ -66,10 +55,9 @@ export function useAttachments() {
       const previewUrl = isInlineImage(file.type)
         ? URL.createObjectURL(file)
         : undefined;
-      if (previewUrl !== undefined) urls.current.add(previewUrl);
-      return { key: v4(), file, previewUrl };
+      return { key: v4(), file, previewUrl } satisfies Attachment;
     });
-    setItems((current) => [...current, ...added]);
+    attachments.update(chatKey, (current) => [...current, ...added]);
     const names = accepted.map((file) => file.name).join(", ");
     const attached = t`Attached ${names}.`;
     announce(rejection === undefined ? attached : `${attached} ${rejection}`);
@@ -77,18 +65,20 @@ export function useAttachments() {
 
   function remove(key: string) {
     setProblem(undefined);
-    const item = items.find((entry) => entry.key === key);
+    const item = attachments.get(chatKey).find((entry) => entry.key === key);
     if (item === undefined) return;
-    revoke(item);
+    revokePreview(item);
     const name = item.file.name;
     announce(t`Removed ${name}.`);
-    setItems((current) => current.filter((entry) => entry.key !== key));
+    attachments.update(chatKey, (current) =>
+      current.filter((entry) => entry.key !== key),
+    );
   }
 
   function clear() {
     setProblem(undefined);
-    for (const item of items) revoke(item);
-    setItems([]);
+    for (const item of attachments.get(chatKey)) revokePreview(item);
+    attachments.set(chatKey, attachments.empty);
   }
 
   return {

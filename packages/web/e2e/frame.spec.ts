@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import test from "@playwright/test";
 
+import { postChatMessage, postChatMessages } from "./helpers/chat";
 import { openNavigation } from "./helpers/navigation";
 import { waitForHydration } from "./helpers/waitForHydration";
 
@@ -258,16 +259,7 @@ test.describe("App frame keeps the chat state", () => {
     page,
   }) => {
     const tag = randomUUID();
-    for (let index = 0; index < 30; index += 1) {
-      const response = await page.request.post("/api/rpc/chat/send", {
-        headers: { "x-csrf-token": "orpc" },
-        data: {
-          json: { text: `${tag} ${String(index)}`, clientKey: randomUUID() },
-          meta: [],
-        },
-      });
-      expect(response.status()).toBe(200);
-    }
+    await postChatMessages(page, tag, 30);
     await page.clock.install();
     await page.goto("/");
     await waitForHydration(page);
@@ -276,15 +268,94 @@ test.describe("App frame keeps the chat state", () => {
     await thread.evaluate((element) => {
       element.scrollTop = 200;
     });
+    const anchor = thread.getByText(`${tag} 10`, { exact: true });
+    const anchorTop = async () =>
+      anchor.evaluate((element) => element.getBoundingClientRect().top);
+    const before = await anchorTop();
 
     await openNavigation(page);
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL("/settings/general");
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeVisible();
+    await postChatMessage(page, `${tag} while away`);
     await page.clock.fastForward("10:00");
     await page.goBack();
 
     await expect(thread).toBeVisible();
-    expect(await thread.evaluate((element) => element.scrollTop)).toBe(200);
+    await expect
+      .poll(async () => Math.abs((await anchorTop()) - before))
+      .toBeLessThanOrEqual(2);
+  });
+
+  test("keeps a position just above the bottom", async ({ page }) => {
+    const tag = randomUUID();
+    await postChatMessages(page, tag, 12);
+    await page.goto("/");
+    await waitForHydration(page);
+    const thread = page.getByRole("region", { name: "Messages" });
+    await expect(page.getByText(`${tag} 11`, { exact: true })).toBeVisible();
+    await thread.evaluate((element) => {
+      element.scrollTop = element.scrollHeight - element.clientHeight - 150;
+    });
+    const anchor = thread.getByText(`${tag} 11`, { exact: true });
+    const anchorTop = async () =>
+      anchor.evaluate((element) => element.getBoundingClientRect().top);
+    const before = await anchorTop();
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL("/settings/general");
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeVisible();
+    await page.goBack();
+
+    await expect(thread).toBeVisible();
+    await expect
+      .poll(async () => Math.abs((await anchorTop()) - before))
+      .toBeLessThanOrEqual(2);
+    await expect(
+      page.getByRole("button", { name: "Jump to latest" }),
+    ).toBeVisible();
+  });
+
+  test("keeps the draft after a reload", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    const draft = `Draft ${randomUUID()}`;
+    await page.getByRole("textbox", { name: "Message" }).fill(draft);
+
+    await page.reload();
+    await waitForHydration(page);
+
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+      draft,
+    );
+  });
+
+  test("keeps a failed message after the user leaves the chat", async ({
+    page,
+  }) => {
+    await page.route("**/api/rpc/chat/send", (route) => route.abort());
+    await page.goto("/");
+    await waitForHydration(page);
+    const text = `Offline ${randomUUID()}`;
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Your message was not sent.")).toBeVisible();
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL("/settings/general");
+    await page.unroute("**/api/rpc/chat/send");
+    await page.goBack();
+
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByText("Your message was not sent.")).toBeHidden();
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
   });
 
   test("shows messages that arrived while the user was away", async ({
@@ -298,13 +369,9 @@ test.describe("App frame keeps the chat state", () => {
     await expect(page).toHaveURL("/settings/general");
 
     const text = `Sent while away ${randomUUID()}`;
-    const response = await page.request.post("/api/rpc/chat/send", {
-      headers: { "x-csrf-token": "orpc" },
-      data: { json: { text, clientKey: randomUUID() }, meta: [] },
-    });
-    expect(response.status()).toBe(200);
+    await postChatMessage(page, text);
     await page.goBack();
 
-    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByText(text, { exact: true })).toBeInViewport();
   });
 });

@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { client } from "@/lib/orpc";
 
+import { signOutChatSession } from "../-chat/chatSession";
+
 export function SignOutButton() {
   const [signingOut, setSigningOut] = useState(false);
   const { t } = useLingui();
@@ -15,9 +17,11 @@ export function SignOutButton() {
     setSigningOut(true);
     try {
       await client.auth.signOut();
+      signOutChatSession();
       window.location.assign("/login");
     } catch (error) {
       if (error instanceof ORPCError && error.code === "UNAUTHORIZED") {
+        signOutChatSession();
         window.location.assign("/login");
         return;
       }

@@ -10,7 +10,7 @@ The chat is one continuous thread with the assistant. There is no new conversati
 
 ## How to use it
 
-Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work.
+Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
 
 The chat shows Read on the newest user message that the assistant has seen, and Sent on newer ones. A working indicator shows while the assistant works on your messages.
 

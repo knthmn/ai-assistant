@@ -7,6 +7,7 @@ import {
 } from "@/definitions/message.defn";
 import { client } from "@/lib/orpc";
 
+import { setReplyFailure, useReplyFailure } from "./chatSession";
 import { insertMessage, type ThreadData } from "./threadData";
 
 export const RECONNECT_DELAY_MS = 2000;
@@ -19,18 +20,18 @@ export function useChatStream(options: {
 }) {
   const queryClient = useQueryClient();
   const [working, setWorking] = useState(false);
-  const [failedMessageId, setFailedMessageId] = useState<string>();
+  const failedMessageId = useReplyFailure();
 
   const onEvent = useEffectEvent((event: ChatEventDto) => {
     if (event.type === "message") {
       queryClient.setQueryData<ThreadData>(options.queryKey, (data) =>
         insertMessage(data, event.message),
       );
-      setFailedMessageId(undefined);
+      setReplyFailure(undefined);
     } else if (event.type === "status") {
       setWorking(event.working);
     } else {
-      setFailedMessageId(event.messageId);
+      setReplyFailure(event.messageId);
     }
   });
   const initialAfter = useEffectEvent(() => options.after);

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MessageDto } from "@/definitions/message.defn";
 
+import { clearChatSession } from "./chatSession";
 import type { ThreadData } from "./threadData";
 import { usePendingMessages } from "./usePendingMessages";
 
@@ -23,16 +24,16 @@ const queryKey = ["thread"];
 describe("usePendingMessages", () => {
   afterEach(() => {
     cleanup();
+    clearChatSession();
     mocks.send.mockReset();
   });
 
-  function render() {
-    const queryClient = new QueryClient();
+  function render(queryClient = new QueryClient()) {
     queryClient.setQueryData<ThreadData>(queryKey, {
       pages: [{ messages: [], hasMore: false }],
       pageParams: [undefined],
     });
-    const hook = renderHook(() => usePendingMessages(queryKey), {
+    const hook = renderHook(() => usePendingMessages("test", queryKey), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={queryClient}>
           {children}
@@ -102,5 +103,54 @@ describe("usePendingMessages", () => {
     });
 
     expect(result.current.pending).toEqual([]);
+  });
+
+  it("keeps a failed send after the chat unmounts", async () => {
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    const queryClient = new QueryClient();
+    const first = render(queryClient);
+    act(() => {
+      first.result.current.send("Hello");
+    });
+    first.unmount();
+
+    const second = render(queryClient);
+
+    await waitFor(() => {
+      expect(second.result.current.pending).toMatchObject([
+        { text: "Hello", state: "failed" },
+      ]);
+    });
+  });
+
+  it("stores a message that finishes after the chat unmounts", async () => {
+    const sent = Promise.withResolvers<MessageDto>();
+    mocks.send.mockReturnValueOnce(sent.promise);
+    const queryClient = new QueryClient();
+    const first = render(queryClient);
+    act(() => {
+      first.result.current.send("Hello");
+    });
+    first.unmount();
+
+    const clientKey =
+      mocks.send.mock.calls[0]?.[0].clientKey ?? "missing client key";
+    sent.resolve({
+      id: "01900002-0000-7000-8000-0000000000b3",
+      author: "user",
+      level: "normal",
+      text: "Hello",
+      clientKey,
+      files: [],
+      createdAt: new Date(0),
+    });
+
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
+      ).toMatchObject([{ text: "Hello", clientKey }]);
+    });
+    const second = render(queryClient);
+    expect(second.result.current.pending).toEqual([]);
   });
 });

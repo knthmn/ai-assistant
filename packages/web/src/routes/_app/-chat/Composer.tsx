@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
 
+import { setDraft, useDraft } from "./chatSession";
 import { FileChip } from "./FileChip";
 import type { Attachments } from "./useAttachments";
 
@@ -21,11 +22,13 @@ const COUNT_FROM = MESSAGE_TEXT_MAX_LENGTH - 2000;
 const HINT_ANNOUNCE_DELAY_MS = 1000;
 
 export function Composer({
+  chatKey,
   onSend,
   canSend,
   attachments,
   ref,
 }: {
+  chatKey: string;
   onSend: (text: string, files: File[]) => void;
   canSend: boolean;
   attachments: Attachments;
@@ -33,7 +36,10 @@ export function Composer({
 }) {
   const { t } = useLinguiMacro();
   const { i18n } = useLingui();
-  const [text, setText] = useState("");
+  const text = useDraft(chatKey);
+  function setText(value: string) {
+    setDraft(chatKey, value);
+  }
   const [attempted, setAttempted] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);

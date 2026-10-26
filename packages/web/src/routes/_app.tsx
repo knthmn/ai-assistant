@@ -1,15 +1,14 @@
 import {
   createFileRoute,
   Outlet,
-  useMatch,
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { Activity, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { registerServiceWorker } from "@/lib/push";
 
-import { ChatPage } from "./_app/-chat/ChatPage";
+import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
 import { MobileBar } from "./_app/-frame/MobileBar";
 import { NavRail } from "./_app/-frame/NavRail";
 import { visiblePageHeading } from "./_app/-frame/pageHeading";
@@ -19,9 +18,6 @@ export const Route = createFileRoute("/_app")({
 });
 
 function AppFrame() {
-  const onChat = useMatch({ from: "/_app/", shouldThrow: false }) !== undefined;
-  const [chatMounted, setChatMounted] = useState(onChat);
-  if (onChat && !chatMounted) setChatMounted(true);
   const pathname = useRouterState({
     select: (state) => state.resolvedLocation?.pathname,
   });
@@ -46,6 +42,14 @@ function AppFrame() {
     };
   }, [navigate]);
 
+  useEffect(
+    () =>
+      onSignedOutElsewhere(() => {
+        window.location.assign("/login");
+      }),
+    [],
+  );
+
   useEffect(() => {
     const previous = previousPathname.current;
     if (previous === pathname) return;
@@ -64,11 +68,6 @@ function AppFrame() {
       <div className="relative flex min-w-0 flex-1 flex-col md:py-2 md:pe-2">
         <MobileBar />
         <main className="relative min-h-0 flex-1 bg-background md:overflow-hidden md:rounded-2xl md:shadow-md">
-          {chatMounted && (
-            <Activity mode={onChat ? "visible" : "hidden"}>
-              <ChatPage />
-            </Activity>
-          )}
           <Outlet />
         </main>
       </div>

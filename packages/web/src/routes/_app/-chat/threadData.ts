@@ -72,8 +72,8 @@ export function messageGroups(
 }
 
 export function visiblePending(
-  messages: MessageDto[],
-  pending: PendingMessage[],
+  messages: readonly MessageDto[],
+  pending: readonly PendingMessage[],
 ): PendingMessage[] {
   const storedKeys = new Set(messages.map((message) => message.clientKey));
   return pending.filter((entry) => !storedKeys.has(entry.clientKey));

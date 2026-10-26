@@ -11,7 +11,78 @@ import {
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MessageDto } from "@/definitions/message.defn";
 
+import { clearChatSession, scrollPositions } from "./chatSession";
 import { Thread } from "./Thread";
+
+const resizeCallbacks: (() => void)[] = [];
+
+class FakeResizeObserver {
+  constructor(callback: () => void) {
+    resizeCallbacks.push(callback);
+  }
+  observe() {
+    return undefined;
+  }
+  disconnect() {
+    return undefined;
+  }
+}
+
+function geometry(tops: Record<string, number>, viewTop = 100) {
+  return vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      const id = this.getAttribute("data-message-id");
+      const top = id === null ? viewTop : (tops[id] ?? 0);
+      return { top, bottom: top + 50 } as DOMRect;
+    });
+}
+
+function scrollableElements() {
+  const names = ["scrollTop", "scrollHeight", "clientHeight"] as const;
+  const originals = names.map((name) => ({
+    name,
+    descriptor: Object.getOwnPropertyDescriptor(Element.prototype, name),
+  }));
+  const values = new WeakMap<Element, number>();
+  Object.defineProperty(Element.prototype, "scrollTop", {
+    configurable: true,
+    get(this: Element) {
+      return values.get(this) ?? 0;
+    },
+    set(this: Element, value: number) {
+      values.set(this, value);
+    },
+  });
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 2000,
+  });
+  Object.defineProperty(Element.prototype, "clientHeight", {
+    configurable: true,
+    get: () => 400,
+  });
+  return () => {
+    for (const { name, descriptor } of originals) {
+      if (descriptor === undefined) {
+        Reflect.deleteProperty(Element.prototype, name);
+      } else {
+        Object.defineProperty(Element.prototype, name, descriptor);
+      }
+    }
+  };
+}
+
+function scrollSize(element: HTMLElement, scrollHeight: number) {
+  Object.defineProperty(element, "scrollHeight", {
+    configurable: true,
+    value: scrollHeight,
+  });
+  Object.defineProperty(element, "clientHeight", {
+    configurable: true,
+    value: 400,
+  });
+}
 
 function message(id: string, author: MessageDto["author"]): MessageDto {
   return {
@@ -30,6 +101,7 @@ const messages = [message("0001", "user"), message("0002", "assistant")];
 function renderThread(focusMessageId: string | undefined, onFocused = vi.fn()) {
   return render(
     <Thread
+      scrollKey="test"
       messages={messages}
       pending={[]}
       working={false}
@@ -50,15 +122,23 @@ function renderThread(focusMessageId: string | undefined, onFocused = vi.fn()) {
 
 describe("Thread", () => {
   const scrollIntoView = vi.fn();
+  let restoreScrollTop: (() => void) | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
     scrollIntoView.mockReset();
     Element.prototype.scrollIntoView = scrollIntoView;
+    resizeCallbacks.length = 0;
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    restoreScrollTop?.();
+    restoreScrollTop = undefined;
+    clearChatSession();
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
@@ -98,6 +178,7 @@ describe("Thread", () => {
   it("shows one time for messages from one author in the same minute", () => {
     render(
       <Thread
+        scrollKey="test"
         messages={[
           message("0001", "user"),
           message("0002", "user"),
@@ -127,5 +208,155 @@ describe("Thread", () => {
     renderThread(undefined);
 
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("restores a saved anchor and keeps it while content above grows", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    const tops = { "0001": 200, "0002": 300 };
+    geometry(tops);
+    restoreScrollTop = scrollableElements();
+
+    renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+
+    expect(scroller.scrollTop).toBe(180);
+    expect(
+      screen.getByRole("button", { name: "Jump to latest" }),
+    ).toBeVisible();
+
+    tops["0002"] = 350;
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+    expect(scroller.scrollTop).toBe(410);
+
+    scroller.dispatchEvent(new Event("wheel"));
+    tops["0002"] = 400;
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+    expect(scroller.scrollTop).toBe(410);
+  });
+
+  it("saves the anchor when the thread unmounts before the next frame", () => {
+    geometry({ "0001": 50, "0002": 120 });
+    const { unmount } = renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+    scrollSize(scroller, 2000);
+    scroller.scrollTop = 300;
+
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    unmount();
+
+    expect(scrollPositions.get("test")).toEqual({
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+  });
+
+  it("goes to the bottom on a send after a restore", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    geometry({ "0001": 200, "0002": 300 });
+    restoreScrollTop = scrollableElements();
+    const { rerender } = renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+    expect(scroller.scrollTop).toBe(180);
+
+    rerender(
+      <Thread
+        scrollKey="test"
+        messages={messages}
+        pending={[
+          { clientKey: "sent", text: "New", files: [], state: "sending" },
+        ]}
+        working={false}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+    );
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+
+    expect(scroller.scrollTop).toBe(2000);
+  });
+
+  it("stays at the bottom when content grows", () => {
+    restoreScrollTop = scrollableElements();
+    renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+    expect(scroller.scrollTop).toBe(2000);
+
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      value: 2300,
+    });
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+
+    expect(scroller.scrollTop).toBe(2300);
+  });
+
+  it("releases a restored anchor when focus moves into the messages", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    const tops = { "0001": 200, "0002": 300 };
+    geometry(tops);
+    restoreScrollTop = scrollableElements();
+    renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+
+    scroller.dispatchEvent(new FocusEvent("focusin"));
+    tops["0002"] = 400;
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+
+    expect(scroller.scrollTop).toBe(180);
+  });
+
+  it("releases a restored anchor when the user scrolls by other means", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    const tops = { "0001": 200, "0002": 300 };
+    geometry(tops);
+    restoreScrollTop = scrollableElements();
+    renderThread(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+
+    scroller.scrollTop = 500;
+    act(() => {
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    tops["0002"] = 400;
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+
+    expect(scroller.scrollTop).toBe(500);
   });
 });

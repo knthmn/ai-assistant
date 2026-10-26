@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMatch, useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
@@ -14,6 +14,7 @@ import { LoadState } from "@/components/layout/status";
 import { orpc } from "@/lib/orpc";
 import { clearShownNotifications } from "@/lib/push";
 
+import { bottomInsets, MAIN_CHAT } from "./chatSession";
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
 import { ModelNotice } from "./ModelNotice";
@@ -38,9 +39,10 @@ export function ChatPage() {
   const thread = useInfiniteQuery(threadOptions);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const { pending, send, retry, discard } = usePendingMessages(
+    MAIN_CHAT,
     threadOptions.queryKey,
   );
-  const attachments = useAttachments();
+  const attachments = useAttachments(MAIN_CHAT);
   const loaded = thread.data !== undefined;
   const { working, failedMessageId } = useChatStream({
     queryKey: threadOptions.queryKey,
@@ -53,10 +55,9 @@ export function ChatPage() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const messages = threadMessages(thread.data);
-  const focusMessageId = useMatch({
+  const focusMessageId = useSearch({
     from: "/_app/",
-    shouldThrow: false,
-    select: (match) => match.search.message,
+    select: (search) => search.message,
   });
   const navigate = useNavigate();
   const clearFocus = useCallback(() => {
@@ -97,13 +98,19 @@ export function ChatPage() {
   }, []);
 
   const bottomRef = useRef<HTMLDivElement>(null);
-  const [bottomInset, setBottomInset] = useState(0);
+  const [bottomInset, setBottomInset] = useState(
+    () => bottomInsets.get(MAIN_CHAT) ?? 0,
+  );
   useLayoutEffect(() => {
     const bottom = bottomRef.current;
     if (bottom === null) return;
-    setBottomInset(bottom.offsetHeight);
+    function measure(element: HTMLElement) {
+      bottomInsets.set(MAIN_CHAT, element.offsetHeight);
+      setBottomInset(element.offsetHeight);
+    }
+    measure(bottom);
     const observer = new ResizeObserver(() => {
-      setBottomInset(bottom.offsetHeight);
+      measure(bottom);
     });
     observer.observe(bottom);
     return () => {
@@ -140,10 +147,14 @@ export function ChatPage() {
       )}
       {loaded && (
         <Thread
+          key={MAIN_CHAT}
           messages={messages}
           pending={visiblePending(messages, pending)}
           working={working}
-          replyFailed={failedMessageId !== undefined}
+          replyFailed={
+            failedMessageId !== undefined &&
+            messages.some((message) => message.id === failedMessageId)
+          }
           hasOlder={hasNextPage}
           olderFailed={thread.isFetchNextPageError}
           loadingOlder={isFetchingNextPage}
@@ -157,6 +168,7 @@ export function ChatPage() {
             focusComposer();
           }}
           onJumpToLatest={focusComposer}
+          scrollKey={MAIN_CHAT}
           focusMessageId={step === "show" ? focusMessageId : undefined}
           onMessageFocused={clearFocus}
           bottomInset={bottomInset}
@@ -169,6 +181,7 @@ export function ChatPage() {
         <ModelNotice />
         <Composer
           ref={composerRef}
+          chatKey={MAIN_CHAT}
           onSend={send}
           canSend={loaded}
           attachments={attachments}

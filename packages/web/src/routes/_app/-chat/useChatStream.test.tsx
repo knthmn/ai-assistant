@@ -16,6 +16,7 @@ import {
   type MessageDto,
 } from "@/definitions/message.defn";
 
+import { clearChatSession } from "./chatSession";
 import type { ThreadData } from "./threadData";
 import {
   RECONNECT_DELAY_MS,
@@ -113,6 +114,7 @@ describe("useChatStream", () => {
 
   afterEach(() => {
     cleanup();
+    clearChatSession();
     vi.useRealTimers();
     vi.restoreAllMocks();
     mocks.stream.mockReset();
@@ -150,6 +152,18 @@ describe("useChatStream", () => {
 
     expect(connections[0]?.input).toEqual({ after: "a" });
     expect(threadIds()).toEqual(["b", "a"]);
+  });
+
+  it("keeps a reply failure when the chat mounts again", async () => {
+    const first = render();
+    await flush();
+    connections[0]?.push({ type: "replyFailed", messageId: "a" });
+    await flush();
+    first.unmount();
+
+    const second = render();
+
+    expect(second.result.current.failedMessageId).toBe("a");
   });
 
   it("reconnects after the stream ends, from the last message", async () => {

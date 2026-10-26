@@ -35,6 +35,7 @@ test.describe("Authentication", () => {
   test("signs out and in again with the passkey", async ({ page }) => {
     await addVirtualAuthenticator(page);
     await registerPasskey(page);
+    await page.getByRole("textbox", { name: "Message" }).fill("Private draft");
     await page.goto("/settings/general");
     await waitForHydration(page);
 
@@ -42,7 +43,9 @@ test.describe("Authentication", () => {
     await expect(page).toHaveURL("/login");
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
 
-    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "",
+    );
     await expect(page).toHaveURL("/");
   });
 
@@ -55,6 +58,24 @@ test.describe("Authentication", () => {
 
     await expect(page).toHaveURL("/login?reason=expired&redirect=%2F");
     await expect(page.getByText("Your session ended.")).toBeVisible();
+  });
+
+  test("keeps the draft when the session ends", async ({ page }) => {
+    await registerPasskeyOnSettledChat(page);
+    await page.getByRole("textbox", { name: "Message" }).fill("Kept draft");
+    await endSession(page);
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(/\/login\?reason=expired/);
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect(page).toHaveURL("/settings/general");
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Chat" }).click();
+
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "Kept draft",
+    );
   });
 
   test("returns to the page after signing in again", async ({ page }) => {

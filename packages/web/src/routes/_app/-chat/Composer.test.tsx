@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import {
   afterEach,
@@ -15,6 +15,7 @@ import {
   FILES_PER_MESSAGE_MAX,
 } from "@/definitions/attachment.defn";
 
+import { clearChatSession } from "./chatSession";
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
 import { useAttachments } from "./useAttachments";
@@ -32,11 +33,12 @@ function Harness({
 }: {
   onSend: (text: string, files: File[]) => void;
 }) {
-  const attachments = useAttachments();
+  const attachments = useAttachments("test");
   return (
     <FileDropZone onFiles={attachments.add}>
       <Composer
         ref={createRef()}
+        chatKey="test"
         onSend={onSend}
         canSend
         attachments={attachments}
@@ -78,6 +80,7 @@ describe("Composer attachments", () => {
   });
 
   afterEach(() => {
+    clearChatSession();
     Reflect.deleteProperty(URL, "createObjectURL");
     Reflect.deleteProperty(URL, "revokeObjectURL");
   });
@@ -208,5 +211,52 @@ describe("Composer attachments", () => {
         "movie.mov is larger than 100 MB. Choose a smaller file.",
       ),
     ).toHaveLength(2);
+  });
+});
+
+describe("Composer draft", () => {
+  afterEach(() => {
+    clearChatSession();
+  });
+
+  it("keeps the draft when the composer mounts again", () => {
+    const first = renderComposer();
+    fireEvent.change(first.textarea, { target: { value: "Half a thought" } });
+    cleanup();
+
+    const second = renderComposer();
+
+    expect(second.textarea).toHaveValue("Half a thought");
+    expect(window.localStorage.getItem("chat-draft:test")).toBe(
+      "Half a thought",
+    );
+  });
+
+  it("clears the stored draft when the message is sent", () => {
+    const { textarea } = renderComposer();
+    fireEvent.change(textarea, { target: { value: "Hello" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(textarea).toHaveValue("");
+    expect(window.localStorage.getItem("chat-draft:test")).toBeNull();
+  });
+
+  it("keeps attachments and their previews when the composer mounts again", () => {
+    const createObjectURL = vi.fn(() => "blob:kept");
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const first = renderComposer();
+    choose(first.input, [file("photo.png", { type: "image/png" })]);
+    cleanup();
+
+    renderComposer();
+
+    expect(attachedNames()).toEqual(["photo.png"]);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:kept");
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
   });
 });
