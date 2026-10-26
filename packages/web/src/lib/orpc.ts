@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 
+import { sessionEnded } from "@/lib/sessionEnded";
 import { appRouter } from "@/server/endpoints/router";
 
 const getORPCClient = createIsomorphicFn()
@@ -34,7 +35,7 @@ const getORPCClient = createIsomorphicFn()
             error.code === "UNAUTHORIZED" &&
             path[0] !== "auth"
           ) {
-            window.location.assign("/login?reason=expired");
+            sessionEnded();
           }
         }),
       ],

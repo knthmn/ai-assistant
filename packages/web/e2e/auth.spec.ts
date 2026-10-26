@@ -1,5 +1,6 @@
-import test from "@playwright/test";
+import test, { type Page } from "@playwright/test";
 
+import { openNavigation } from "./helpers/navigation";
 import {
   addVirtualAuthenticator,
   createSetupLink,
@@ -46,19 +47,45 @@ test.describe("Authentication", () => {
   });
 
   test("sends the page to sign-in when the session ends", async ({ page }) => {
-    await addVirtualAuthenticator(page);
-    await registerPasskey(page);
-    const response = await page.request.post("/api/rpc/auth/signOut", {
-      headers: { "x-csrf-token": "orpc" },
-      data: { json: null, meta: [] },
-    });
-    expect(response.status()).toBe(200);
+    await registerPasskeyOnSettledChat(page);
+    await endSession(page);
 
     await page.getByRole("textbox", { name: "Message" }).fill("Hello");
     await page.getByRole("button", { name: "Send" }).click();
 
-    await expect(page).toHaveURL("/login?reason=expired");
+    await expect(page).toHaveURL("/login?reason=expired&redirect=%2F");
     await expect(page.getByText("Your session ended.")).toBeVisible();
+  });
+
+  test("returns to the page after signing in again", async ({ page }) => {
+    await registerPasskeyOnSettledChat(page);
+    await endSession(page);
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(
+      "/login?reason=expired&redirect=%2Fsettings%2Fgeneral",
+    );
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect(page).toHaveURL("/settings/general");
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  });
+
+  test("returns a signed-out visitor to the requested page", async ({
+    page,
+  }) => {
+    await addVirtualAuthenticator(page);
+    await registerPasskey(page);
+    await page.goto("about:blank");
+    await page.context().clearCookies();
+
+    await page.goto("/settings/general");
+    await expect(page).toHaveURL("/login?redirect=%2Fsettings%2Fgeneral");
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+
+    await expect(page).toHaveURL("/settings/general");
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
   test("rejects a setup link that was used", async ({ page }) => {
@@ -67,6 +94,7 @@ test.describe("Authentication", () => {
     await page.goto(link);
     await page.getByRole("button", { name: "Create passkey" }).click();
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+    await page.goto("about:blank");
     await page.context().clearCookies();
 
     await page.goto(link);
@@ -91,3 +119,23 @@ test.describe("Authentication", () => {
     );
   });
 });
+
+async function registerPasskeyOnSettledChat(page: Page) {
+  await addVirtualAuthenticator(page);
+  const streamOpened = page.waitForResponse((response) =>
+    response.url().endsWith("/api/rpc/chat/stream"),
+  );
+  const modelStatus = page.waitForResponse((response) =>
+    response.url().endsWith("/api/rpc/models/status"),
+  );
+  await registerPasskey(page);
+  await Promise.all([streamOpened, modelStatus]);
+}
+
+async function endSession(page: Page) {
+  const response = await page.request.post("/api/rpc/auth/signOut", {
+    headers: { "x-csrf-token": "orpc" },
+    data: { json: null, meta: [] },
+  });
+  expect(response.status()).toBe(200);
+}

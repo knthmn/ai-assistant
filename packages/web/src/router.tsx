@@ -7,6 +7,8 @@ import {
 } from "@tanstack/react-start";
 
 import { Button } from "@/components/ui/button";
+import { orpc } from "@/lib/orpc";
+import { onSessionEnded } from "@/lib/sessionEnded";
 
 import * as TanstackQuery from "./lib/queryClient";
 import { routeTree } from "./routeTree.gen";
@@ -47,6 +49,23 @@ export const getRouter = () => {
     router,
     queryClient: rqContext.queryClient,
   });
+
+  if (typeof window !== "undefined") {
+    onSessionEnded(() => {
+      const location = router.latestLocation;
+      if (location.pathname === "/login") return;
+      if (!router.state.matches.some((match) => match.routeId === "/_app")) {
+        return;
+      }
+      rqContext.queryClient.setQueryData(orpc.auth.status.queryKey(), {
+        signedIn: false,
+      });
+      void router.navigate({
+        to: "/login",
+        search: { reason: "expired", redirect: location.href },
+      });
+    });
+  }
 
   return router;
 };

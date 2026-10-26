@@ -6,16 +6,20 @@ import { useState } from "react";
 import * as z from "zod";
 
 import { AuthPanel, type AuthPanelError } from "@/components/AuthPanel";
+import { isAppPath } from "@/lib/appPath";
 import { type AuthFailure, authFailure } from "@/lib/authErrors";
 import { client, orpc } from "@/lib/orpc";
 
 export const Route = createFileRoute("/login")({
-  validateSearch: z.object({ reason: z.enum(["expired"]).optional() }),
+  validateSearch: z.object({
+    reason: z.enum(["expired"]).optional(),
+    redirect: z.string().refine(isAppPath).optional().catch(undefined),
+  }),
   component: LoginPage,
 });
 
 function LoginPage() {
-  const { reason } = Route.useSearch();
+  const { reason, redirect } = Route.useSearch();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -28,7 +32,7 @@ function LoginPage() {
       const response = await startAuthentication({ optionsJSON: options });
       const status = await client.auth.signIn({ challengeId, response });
       queryClient.setQueryData(orpc.auth.status.queryKey(), status);
-      await navigate({ to: "/" });
+      await navigate({ href: redirect ?? "/" });
     } catch (failure) {
       setError((current) => ({
         key: (current?.key ?? 0) + 1,

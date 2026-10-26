@@ -45,7 +45,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     );
     const isPublic = publicPaths.has(location.pathname);
     if (!signedIn && !isPublic) {
-      redirect({ to: "/login", throw: true });
+      redirect({
+        to: "/login",
+        search: location.href === "/" ? {} : { redirect: location.href },
+        throw: true,
+      });
     }
     if (signedIn && location.pathname === "/login") {
       redirect({ to: "/", throw: true });
