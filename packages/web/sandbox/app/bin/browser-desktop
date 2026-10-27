@@ -20,6 +20,7 @@ CA_FILE=/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
 NSS_DB=/root/.pki/nssdb
 APP_BIN=/app/bin
 POLICY_FILE=/etc/chromium/policies/managed/assistant.json
+PROXY=browser-proxy.internal:3128
 
 alive() {
   ps -eo stat=,comm= | awk -v name="$1" '$1 !~ /^Z/ && $2 == name { found = 1 } END { exit !found }'
@@ -107,6 +108,7 @@ start() {
       --no-default-browser-check \
       --hide-crash-restore-bubble \
       --password-store=basic \
+      --proxy-server="https=$PROXY" \
       >"$LOG_DIR/chromium.log" 2>&1 </dev/null 9>&- &
     if ! wait_for 60 cdp_ready; then
       echo "The browser did not start. See $LOG_DIR/chromium.log." >&2

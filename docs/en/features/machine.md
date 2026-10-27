@@ -50,6 +50,8 @@ Other sites on the same addresses as the app, for example behind the same CDN, s
 
 The server inspects HTTPS requests from the VM to put secret values into them (see [Secrets](secrets.md)). The VM trusts the server's certificate authority for this.
 
+The browser's proxy at `browser-proxy.internal:3128` is the exception (see [Browser](browser.md#how-it-works)). It accepts only `CONNECT` tunnels to port 443 of public addresses, with the same blocked destinations as above. Any program in the VM can use it, but the server does not put secret values into tunnelled requests.
+
 ### Requirements
 
 The VM needs hardware acceleration: HVF on macOS, `/dev/kvm` on Linux. Without it, tool calls fail with the reason. Set `sandbox.allowSoftwareEmulation` in `config.json` to run it about ten times slower instead. `sandbox.memory`, `sandbox.cpus` and `sandbox.diskSize` set the VM size (see [Configuration and data](../setup/configuration.md#configjson)).

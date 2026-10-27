@@ -31,7 +31,7 @@ Downloads go to `/root/Downloads`. To give you a file, the assistant attaches it
 
 The page relays the VNC WebSocket through the server at `/api/browser/viewer/websockify`, for signed-in users of the app's origin only. KasmVNC asks for a password that the VM makes each time the display starts. Only the relay sends it. The viewer's HTML and JavaScript come from the host copy that `sandbox:build` takes from the pinned KasmVNC package (`viewer-client/` in the image directory), not from the VM. The server adds a script that ignores messages from other origins and turns off WebRTC, and the frame cannot navigate the app page.
 
-The browser has the same network as the VM (see [The assistant's machine](machine.md#network)). Images built before the browser have no viewer files: rebuild the image and reset the VM to use the browser.
+The browser has the same network rules as the VM (see [The assistant's machine](machine.md#network)), with one difference for HTTPS. Chromium sends HTTPS and secure WebSocket traffic through a proxy on the server at `browser-proxy.internal:3128`. The proxy opens a plain TCP tunnel to port 443 of a public address, so Chromium makes its own TLS connection with HTTP/2. Sites see a normal Chrome connection from the server's network. Bot checks such as Cloudflare block connections that the server makes on behalf of the VM, because these look like Node.js and not like Chrome. The server cannot inspect the tunnel, so secret placeholders in browser requests stay placeholders. Plain HTTP from the browser goes through the VM's normal network. Images built before the browser have no viewer files: rebuild the image and reset the VM to use the browser.
 
 ## Security
 

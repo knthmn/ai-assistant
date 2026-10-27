@@ -3,6 +3,12 @@ import { accessSync, constants } from "node:fs";
 
 import type { Paths } from "../paths.ts";
 import { createAppBlockingHooks } from "./appBlockHooks.ts";
+import {
+  BROWSER_PROXY_HOST,
+  BROWSER_PROXY_PORT,
+  type BrowserProxy,
+  startBrowserProxy,
+} from "./browserProxy.ts";
 import type {
   Accelerator,
   ExecResult,
@@ -32,6 +38,7 @@ export function createGondolinDriver(
   let sdk: Promise<Gondolin> | undefined;
   const loadSdk = () => (sdk ??= import("@earendil-works/gondolin"));
   let httpHooks: ReturnType<typeof createAppBlockingHooks> | undefined;
+  let browserProxy: Promise<BrowserProxy> | undefined;
 
   return {
     async checkpointImage(path) {
@@ -45,6 +52,13 @@ export function createGondolinDriver(
         createSecretHttpHooks(gondolin, secrets),
         { origin: appOrigin },
       );
+      browserProxy ??= startBrowserProxy({ origin: appOrigin }).catch(
+        (error: unknown) => {
+          browserProxy = undefined;
+          throw error;
+        },
+      );
+      const { port: proxyPort } = await browserProxy;
       const options = {
         sandbox: {
           imagePath: source.imageDir,
@@ -68,6 +82,15 @@ export function createGondolinDriver(
         },
         sessionLabel: "ai-assistant",
         httpHooks,
+        dns: {
+          mode: "synthetic" as const,
+          syntheticHostMapping: "per-host" as const,
+        },
+        tcp: {
+          hosts: {
+            [`${BROWSER_PROXY_HOST}:${String(BROWSER_PROXY_PORT)}`]: `127.0.0.1:${String(proxyPort)}`,
+          },
+        },
       };
       const vm: Vm =
         source.kind === "checkpoint"
