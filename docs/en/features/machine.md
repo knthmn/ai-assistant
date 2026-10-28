@@ -1,7 +1,7 @@
 ---
 title: The assistant's machine
 description: The assistant's own Debian VM, its paths, what survives a restart, its network, when it stops and how to reset it.
-order: 10
+order: 11
 ---
 
 # The assistant's machine

@@ -74,6 +74,7 @@ describe("agent web tools", () => {
         afterFetch = JSON.stringify(context.messages);
         return tool("add_message", {
           text: "The result is 42.\n\nSources: [Current report](https://example.com/report)",
+          thread: "main",
           level: "normal",
         });
       },
@@ -108,6 +109,7 @@ describe("agent web tools", () => {
         transcript = JSON.stringify(context.messages.at(-1));
         return tool("add_message", {
           text: "That address is private.",
+          thread: "main",
           level: "normal",
         });
       },

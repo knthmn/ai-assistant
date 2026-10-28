@@ -51,7 +51,7 @@ describe("memory extension", () => {
   }
 
   function reply(text: string) {
-    return call("add_message", { text, level: "normal" });
+    return call("add_message", { text, thread: "main", level: "normal" });
   }
 
   function lastToolText(context: ModelContext): string {
@@ -157,6 +157,39 @@ describe("memory extension", () => {
     await send("When did I say the calendar ends?");
 
     expect(found).toContain("user: The calendar ends in June 2040.");
+  });
+
+  it("filters history by thread and tags each message", async () => {
+    const { message, thread } = getContainer().cradle;
+    const trip = thread.create({ title: "Trip" });
+    const inThread = message.append({
+      author: "user",
+      level: "normal",
+      text: "calendar for the trip",
+      thread: trip.id,
+    });
+    message.append({ author: "user", level: "normal", text: "calendar main" });
+    const found: string[] = [];
+    faux.setResponses([
+      call("history_search", { query: "calendar", thread: trip.id }),
+      (context) => {
+        found.push(lastToolText(context));
+        return call("history_search", { query: "calendar", thread: "main" });
+      },
+      (context) => {
+        found.push(lastToolText(context));
+        return reply("Found");
+      },
+    ]);
+
+    await send("Find calendar messages");
+
+    expect(found[0]).toContain(
+      `[thread ${trip.id}] [message ${inThread.id}] user: calendar for the trip`,
+    );
+    expect(found[0]).not.toContain("calendar main");
+    expect(found[1]).toContain("[thread main]");
+    expect(found[1]).not.toContain("for the trip");
   });
 
   it("cuts long history messages and lists their files", async () => {

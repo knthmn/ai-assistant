@@ -28,57 +28,73 @@ describe("formatUserInput", () => {
   it("starts with the local time of the server", () => {
     process.env["TZ"] = "Australia/Sydney";
 
-    const input = formatUserInput({
-      id: "01900001-0000-7000-8000-00000000004f",
-      author: "user",
-      level: "normal",
-      text: "Hello",
-      clientKey: null,
-      files: [],
-      createdAt: new Date("2026-10-18T03:02:00Z"),
-    });
+    const input = formatUserInput(
+      {
+        id: "01900001-0000-7000-8000-00000000004f",
+        author: "user",
+        level: "normal",
+        text: "Hello",
+        threadId: null,
+        clientKey: null,
+        files: [],
+        createdAt: new Date("2026-10-18T03:02:00Z"),
+      },
+      null,
+    );
 
-    expect(input).toBe("[2026-10-18 14:02 +11:00]\nHello");
+    expect(input).toBe(
+      "[2026-10-18 14:02 +11:00] [thread main] [message 01900001-0000-7000-8000-00000000004f]\nHello",
+    );
   });
 
   it("writes a negative offset", () => {
     process.env["TZ"] = "America/New_York";
 
-    const input = formatUserInput({
-      id: "01900001-0000-7000-8000-00000000004f",
-      author: "user",
-      level: "normal",
-      text: "Hello",
-      clientKey: null,
-      files: [],
-      createdAt: new Date("2026-01-05T15:07:00Z"),
-    });
+    const input = formatUserInput(
+      {
+        id: "01900001-0000-7000-8000-00000000004f",
+        author: "user",
+        level: "normal",
+        text: "Hello",
+        threadId: "01900001-0000-7000-8000-000000000051",
+        clientKey: null,
+        files: [],
+        createdAt: new Date("2026-01-05T15:07:00Z"),
+      },
+      { id: "01900001-0000-7000-8000-000000000051", title: "Trip" },
+    );
 
-    expect(input).toBe("[2026-01-05 10:07 -05:00]\nHello");
+    expect(input).toBe(
+      '[2026-01-05 10:07 -05:00] [thread 01900001-0000-7000-8000-000000000051 "Trip"] [message 01900001-0000-7000-8000-00000000004f]\nHello',
+    );
   });
 
   it("lists the files of the message by their path on the machine", () => {
     process.env["TZ"] = "UTC";
 
-    const input = formatUserInput({
-      id: "01900001-0000-7000-8000-00000000004f",
-      author: "user",
-      level: "normal",
-      text: "",
-      clientKey: null,
-      files: [
-        {
-          id: "01900001-0000-7000-8000-000000000050",
-          name: "photo.png",
-          size: 2.5 * 1024 * 1024,
-          mediaType: "image/png",
-        },
-      ],
-      createdAt: new Date("2026-01-05T15:07:00Z"),
-    });
+    const input = formatUserInput(
+      {
+        id: "01900001-0000-7000-8000-00000000004f",
+        author: "user",
+        level: "normal",
+        text: "",
+        threadId: "01900001-0000-7000-8000-000000000051",
+        clientKey: null,
+        files: [
+          {
+            id: "01900001-0000-7000-8000-000000000050",
+            name: "photo.png",
+            size: 2.5 * 1024 * 1024,
+            mediaType: "image/png",
+          },
+        ],
+        createdAt: new Date("2026-01-05T15:07:00Z"),
+      },
+      { id: "01900001-0000-7000-8000-000000000051", title: "" },
+    );
 
     expect(input).toBe(
-      "[2026-01-05 15:07 +00:00]\n[file] /app/uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
+      "[2026-01-05 15:07 +00:00] [thread 01900001-0000-7000-8000-000000000051 (untitled)] [message 01900001-0000-7000-8000-00000000004f]\n[file] /app/uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
     );
   });
 });
@@ -95,13 +111,14 @@ describe("assistant replies", () => {
     const extension = createAssistantExtension({
       needsReplyReminder: () => false,
       sendMessage: (reply) => {
-        message.append({
+        const sent = message.append({
           author: "assistant",
           level: reply.level,
+          thread: reply.thread,
           text: reply.text,
           sourceId: reply.sourceId,
         });
-        return Promise.resolve(ok(undefined));
+        return Promise.resolve(ok({ id: sent.id }));
       },
     });
     const tool = extension.tools?.find((entry) => entry.name === "add_message");
@@ -123,6 +140,7 @@ describe("assistant replies", () => {
 
     const parameters = tool.parameters as unknown as { required?: string[] };
     expect(parameters.required).toContain("level");
+    expect(parameters.required).toContain("thread");
   });
 
   it.each(["normal", "attention"] as const)(
@@ -131,18 +149,18 @@ describe("assistant replies", () => {
       const { tool, replies } = setup();
 
       await tool.execute(
-        { level, text: "Hi" },
+        { level, thread: "main", text: "Hi" },
         api(`session-${level}`),
         BACKGROUND_CONTEXT,
       );
       await tool.execute(
-        { level, text: "Hi again" },
+        { level, thread: "main", text: "Hi again" },
         api(`session-${level}`),
         BACKGROUND_CONTEXT,
       );
 
       expect(replies()).toEqual([
-        expect.objectContaining({ level, text: "Hi" }),
+        expect.objectContaining({ level, threadId: null, text: "Hi" }),
       ]);
       expect(tool.replay).toBe("safe");
     },
@@ -152,12 +170,12 @@ describe("assistant replies", () => {
     const { tool, replies } = setup();
 
     await tool.execute(
-      { level: "normal", text: "Old" },
+      { level: "normal", thread: "main", text: "Old" },
       api("old"),
       BACKGROUND_CONTEXT,
     );
     await tool.execute(
-      { level: "attention", text: "New" },
+      { level: "attention", thread: "main", text: "New" },
       api("new"),
       BACKGROUND_CONTEXT,
     );
@@ -172,7 +190,7 @@ describe("assistant replies", () => {
     let remind = true;
     const extension = createAssistantExtension({
       needsReplyReminder: () => remind,
-      sendMessage: () => Promise.resolve(ok(undefined)),
+      sendMessage: () => Promise.resolve(ok({ id: "x" })),
     });
     const onYield = (
       extension.hooks?.[0] as

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import type { PendingMessage } from "./usePendingMessages";
 
 export const MAIN_CHAT = "main";
+export const NEW_CHAT = "new";
 const DRAFT_KEY_PREFIX = "chat-draft:";
 
 export type Attachment = {
@@ -188,6 +189,42 @@ export function useReplyFailure(): string | undefined {
   );
 }
 
+const mainUnread = new ValueStore(false);
+
+export function setMainUnread(unread: boolean) {
+  mainUnread.set(unread);
+}
+
+export function useMainUnread(): boolean {
+  return useSyncExternalStore(
+    mainUnread.subscribe,
+    () => mainUnread.get(),
+    () => mainUnread.empty,
+  );
+}
+
+let streamEndedAt: number | undefined;
+
+let composerFocusPending = false;
+
+export function focusComposerAfterCreate() {
+  composerFocusPending = true;
+}
+
+export function takeComposerFocus(): boolean {
+  const pending = composerFocusPending;
+  composerFocusPending = false;
+  return pending;
+}
+
+export function lastStreamEnd(): number | undefined {
+  return streamEndedAt;
+}
+
+export function setLastStreamEnd(time: number) {
+  streamEndedAt = time;
+}
+
 export const scrollPositions = new Map<string, ScrollPosition>();
 export const bottomInsets = new Map<string, number>();
 
@@ -225,6 +262,8 @@ export function clearChatSession() {
   attachments.clear();
   pendingMessages.clear();
   setReplyFailure(undefined);
+  setMainUnread(false);
+  streamEndedAt = undefined;
   scrollPositions.clear();
   bottomInsets.clear();
 }

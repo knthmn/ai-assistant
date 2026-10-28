@@ -123,6 +123,7 @@ describe("WebhookDeliveryService with the agent", () => {
       fauxAssistantMessage(
         fauxToolCall("add_message", {
           text: "Someone pushed to main",
+          thread: "main",
           level: "normal",
         }),
         { stopReason: "toolUse" },
@@ -157,7 +158,11 @@ describe("WebhookDeliveryService with the agent", () => {
       calls.push("user");
       await gate.promise;
       return fauxAssistantMessage(
-        fauxToolCall("add_message", { text: "Hi", level: "normal" }),
+        fauxToolCall("add_message", {
+          text: "Hi",
+          thread: "main",
+          level: "normal",
+        }),
         {
           stopReason: "toolUse",
         },

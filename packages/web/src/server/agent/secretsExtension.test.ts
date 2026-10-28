@@ -109,6 +109,7 @@ describe("secrets extension", () => {
         seen.push(lastToolText(context.messages));
         return call("add_message", {
           text: "Enter it in Settings",
+          thread: "main",
           level: "normal",
         });
       },
@@ -145,7 +146,11 @@ describe("secrets extension", () => {
       },
       (context) => {
         readText = lastToolText(context.messages);
-        return call("add_message", { text: "done", level: "normal" });
+        return call("add_message", {
+          text: "done",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -166,6 +171,7 @@ describe("secrets extension", () => {
       {
         text: "pw hunter2-very-secret",
         level: "normal",
+        thread: "main",
         sourceId: "s:tool:1",
         files: [],
       },
@@ -188,7 +194,11 @@ describe("secrets extension", () => {
       }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "ok", level: "normal" });
+        return call("add_message", {
+          text: "ok",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -210,6 +220,7 @@ describe("secrets extension", () => {
         toolText = lastToolText(context.messages);
         return call("add_message", {
           text: "Please enter it",
+          thread: "main",
           level: "normal",
         });
       },
@@ -230,7 +241,11 @@ describe("secrets extension", () => {
       call("bash", { command: "true", secrets: { "BAD-NAME": "anki" } }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "fixed", level: "normal" });
+        return call("add_message", {
+          text: "fixed",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -248,7 +263,11 @@ describe("secrets extension", () => {
       call("bash", { command: "echo old-secret-value new-secret-value" }),
       (context) => {
         toolText = lastToolText(context.messages);
-        return call("add_message", { text: "ok", level: "normal" });
+        return call("add_message", {
+          text: "ok",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 

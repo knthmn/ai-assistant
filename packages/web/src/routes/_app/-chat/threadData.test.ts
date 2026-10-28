@@ -8,6 +8,8 @@ import {
   focusStep,
   insertMessage,
   messageGroups,
+  placeMessages,
+  removeMessages,
   type ThreadData,
   threadMessages,
   visiblePending,
@@ -20,6 +22,7 @@ function message(id: string): MessageDto {
     author: "user",
     level: "normal",
     text: id,
+    threadId: null,
     clientKey: null,
     files: [],
     createdAt: new Date(0),
@@ -97,12 +100,14 @@ describe("visiblePending", () => {
   it("hides a pending message whose stored row is in the thread", () => {
     const stored = { ...message("1"), clientKey: "stored-key" };
     const sent: PendingMessage = {
+      thread: "main",
       clientKey: "stored-key",
       text: "1",
       files: [],
       state: "failed",
     };
     const waiting: PendingMessage = {
+      thread: "main",
       clientKey: "other-key",
       text: "2",
       files: [],
@@ -161,5 +166,56 @@ describe("focusStep", () => {
     expect(focusStep({ ...base, target: "00001", messages: many })).toBe(
       "giveUp",
     );
+  });
+});
+
+function ids(data: ThreadData | undefined) {
+  return data?.pages.map((page) => page.messages.map((entry) => entry.id));
+}
+
+describe("removeMessages", () => {
+  it("removes moved messages from every page", () => {
+    expect(
+      ids(removeMessages(thread(["3", "2"], ["1"]), new Set(["2", "1"]))),
+    ).toEqual([["3"], []]);
+  });
+
+  it("keeps data without the messages", () => {
+    const data = thread(["3"]);
+    expect(removeMessages(data, new Set(["9"]))).toBe(data);
+  });
+});
+
+describe("placeMessages", () => {
+  it("puts a moved message into the page that covers it", () => {
+    const data: ThreadData = {
+      pages: [
+        { messages: ["6", "5"].map(message), hasMore: true },
+        { messages: ["3", "2"].map(message), hasMore: true },
+      ],
+      pageParams: [undefined, "5"],
+    };
+
+    expect(ids(placeMessages(data, [message("4"), message("7")]))).toEqual([
+      ["7", "6", "5"],
+      ["4", "3", "2"],
+    ]);
+  });
+
+  it("skips a message older than the loaded pages", () => {
+    const data: ThreadData = {
+      pages: [{ messages: ["6", "5"].map(message), hasMore: true }],
+      pageParams: [undefined],
+    };
+
+    expect(placeMessages(data, [message("1")])).toBe(data);
+  });
+
+  it("puts an old message into the last page when nothing is older", () => {
+    expect(ids(placeMessages(thread(["6"], ["5"]), [message("1")]))).toEqual([
+      ["6"],
+      ["5", "1"],
+    ]);
+    expect(ids(placeMessages(thread([]), [message("1")]))).toEqual([["1"]]);
   });
 });

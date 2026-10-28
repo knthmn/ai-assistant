@@ -1,0 +1,57 @@
+import { useLingui } from "@lingui/react";
+import { Plural, Trans } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
+import { SpoolIcon } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
+
+import { ThreadTitle, UnreadDot } from "./ThreadTitle";
+
+export function ThreadCard({ thread }: { thread: ThreadSummaryDto }) {
+  const { i18n } = useLingui();
+  const time =
+    thread.lastMessageAt === null
+      ? undefined
+      : new Intl.DateTimeFormat(i18n.locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(thread.lastMessageAt);
+
+  return (
+    <Link
+      to="/threads/$threadId"
+      params={{ threadId: thread.id }}
+      data-thread-card={thread.id}
+      className="flex items-center gap-3 self-start rounded-xl border bg-card px-4 py-3 text-sm focus-ring outline-none hover:bg-muted"
+    >
+      <SpoolIcon aria-hidden className="size-5 text-muted-foreground" />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex items-center gap-2 font-medium">
+          <span className="truncate" title={thread.title || undefined}>
+            <ThreadTitle title={thread.title} />
+          </span>
+          {thread.unread && <UnreadDot />}
+          {thread.archivedAt !== null && (
+            <Badge variant="muted">
+              <Trans>Archived</Trans>
+            </Badge>
+          )}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          <Plural
+            value={thread.messageCount}
+            one="# message"
+            other="# messages"
+          />
+          {time !== undefined && (
+            <>
+              {" · "}
+              <Trans>last {time}</Trans>
+            </>
+          )}
+        </span>
+      </span>
+    </Link>
+  );
+}

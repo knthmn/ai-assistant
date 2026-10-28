@@ -106,7 +106,9 @@ describe("timers extension", () => {
         const id = getContainer().cradle.timer.list()[0]?.id ?? "";
         return call("cancel_timer", { id });
       }),
-      collect(() => call("add_message", { text: "Done", level: "normal" })),
+      collect(() =>
+        call("add_message", { text: "Done", thread: "main", level: "normal" }),
+      ),
     ]);
 
     await send("Remind me to call the dentist");
@@ -133,7 +135,11 @@ describe("timers extension", () => {
       },
       (context) => {
         seen.push(lastText(context.messages));
-        return call("add_message", { text: "Sorry", level: "normal" });
+        return call("add_message", {
+          text: "Sorry",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -165,6 +171,7 @@ describe("timers extension", () => {
         wake = lastText(context.messages);
         return call("add_message", {
           text: "Time to stretch",
+          thread: "main",
           level: "normal",
         });
       },

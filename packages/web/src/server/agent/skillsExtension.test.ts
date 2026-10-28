@@ -49,7 +49,7 @@ describe("skills extension", () => {
   }
 
   function reply(text: string) {
-    return call("add_message", { text, level: "normal" });
+    return call("add_message", { text, thread: "main", level: "normal" });
   }
 
   async function send(text: string) {

@@ -3,6 +3,7 @@ import { defineRelations } from "drizzle-orm";
 import { activityTable } from "./activity.schema";
 import { attachmentTable } from "./attachment.schema";
 import { passkeyTable, sessionTable, setupTokenTable } from "./auth.schema";
+import { chatThreadTable } from "./chatThread.schema";
 import { memoryTable } from "./memory.schema";
 import { messageTable } from "./message.schema";
 import {
@@ -18,6 +19,7 @@ import { webhookRequestTable, webhookTable } from "./webhook.schema";
 export const schema = {
   activity: activityTable,
   attachment: attachmentTable,
+  chatThread: chatThreadTable,
   memory: memoryTable,
   message: messageTable,
   oauthAccount: oauthAccountTable,

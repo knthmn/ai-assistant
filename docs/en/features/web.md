@@ -1,7 +1,7 @@
 ---
 title: Web search and page reading
 description: The web_search and web_fetch tools, the search providers and the limits of page reading.
-order: 13
+order: 14
 ---
 
 # Web search and page reading

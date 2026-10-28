@@ -1,0 +1,336 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+import test, { type Page } from "@playwright/test";
+import { v7 } from "uuid";
+
+import { getPaths } from "../src/server/paths.ts";
+import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { chooseOption } from "./helpers/select";
+import { waitForHydration } from "./helpers/waitForHydration";
+import { DATA_DIR_FILE } from "./serverEnv.ts";
+
+const expect = test.expect;
+
+function openDatabase() {
+  const dataDir = readFileSync(DATA_DIR_FILE, "utf8");
+  return new DatabaseSync(getPaths(dataDir).appDatabaseFile);
+}
+
+function seedMessage(text: string, threadId: string | null = null) {
+  const database = openDatabase();
+  try {
+    const id = v7();
+    database
+      .prepare(
+        "insert into message (id, author, level, text, thread_id, created_at) values (?, 'assistant', 'normal', ?, ?, ?)",
+      )
+      .run(id, text, threadId, Date.now());
+    return id;
+  } finally {
+    database.close();
+  }
+}
+
+function seedThread(title: string) {
+  const database = openDatabase();
+  try {
+    const id = v7();
+    database
+      .prepare(
+        "insert into chat_thread (id, title, created_at) values (?, ?, ?)",
+      )
+      .run(id, title, Date.now());
+    return id;
+  } finally {
+    database.close();
+  }
+}
+
+async function openThreadList(page: Page) {
+  await page.getByRole("link", { name: /^Threads/ }).click();
+  await expect(page).toHaveURL("/threads");
+  return page.getByRole("navigation", { name: "Threads" });
+}
+
+function threadComposer(page: Page) {
+  return page.getByRole("textbox", { name: "Reply in thread" });
+}
+
+async function sendInThread(page: Page, text: string) {
+  await threadComposer(page).fill(text);
+  await page
+    .locator("form", { has: threadComposer(page) })
+    .getByRole("button", { name: "Send" })
+    .click();
+}
+
+test.describe("Chat threads", () => {
+  test("creates a thread with its first message and renames it", async ({
+    page,
+  }) => {
+    const title = `Trip ${randomUUID().slice(0, 8)}`;
+    await page.goto("/");
+    await waitForHydration(page);
+
+    await openThreadList(page);
+    await page.getByRole("link", { name: "New thread" }).click();
+    await sendInThread(page, "Plan the trip");
+
+    await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+    await expect(
+      page
+        .getByRole("region", { name: "Thread messages" })
+        .getByText("Plan the trip"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Unnamed thread" }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Rename thread" }).click();
+    const input = page.getByRole("textbox", { name: "Thread title" });
+    await expect(input).toBeFocused();
+    await input.fill(title);
+    await input.press("Enter");
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Rename thread" }),
+    ).toBeFocused();
+
+    await page.goto("/");
+    await expect(
+      page
+        .getByRole("region", { name: "Messages" })
+        .getByRole("link", { name: new RegExp(title) }),
+    ).toBeVisible();
+  });
+
+  test("moves focus into the panel and back", async ({ page }) => {
+    const title = `Focus ${randomUUID().slice(0, 8)}`;
+    seedThread(title);
+    await page.goto("/");
+    await waitForHydration(page);
+
+    const list = await openThreadList(page);
+    await expect(
+      page.getByRole("heading", { name: "Threads", exact: true }),
+    ).toBeFocused();
+    await list.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeFocused();
+    await page
+      .getByRole("link", { name: /^(Close thread|Back to chat)/ })
+      .click();
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { name: "Chat" })).toBeFocused();
+  });
+
+  test("sends once from a draft and focuses the new thread's composer", async ({
+    page,
+  }) => {
+    await page.route("**/api/rpc/chat/send", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+    await page.goto("/threads/new");
+    await waitForHydration(page);
+
+    await sendInThread(page, "First in the draft");
+    await expect(
+      page.getByText("You can send more once the thread exists."),
+    ).toBeVisible();
+
+    await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+    await expect(threadComposer(page)).toBeFocused();
+  });
+
+  test("stays where the user went while a draft send finishes", async ({
+    page,
+  }) => {
+    await page.route("**/api/rpc/chat/send", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+    await page.goto("/threads/new");
+    await waitForHydration(page);
+
+    const sent = page.waitForResponse("**/api/rpc/chat/send");
+    await sendInThread(page, "Sent before leaving");
+    await page
+      .getByRole("link", { name: /^(Close thread|Back to chat)/ })
+      .click();
+    await expect(page).toHaveURL("/");
+    await (await sent).finished();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(resolve, 500);
+        }),
+    );
+
+    await expect(page).toHaveURL("/");
+  });
+
+  test("shows a missing thread", async ({ page }) => {
+    await page.goto(`/threads/${v7()}`);
+    await waitForHydration(page);
+
+    await expect(
+      page.getByRole("heading", { name: "Thread not found" }),
+    ).toBeVisible();
+    await expect(page.getByText("This thread does not exist.")).toBeVisible();
+  });
+
+  test("moves a message into a new thread", async ({ page }) => {
+    const text = `Side topic ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    await page.goto("/");
+    await waitForHydration(page);
+
+    const messages = page.getByRole("region", { name: "Messages" });
+    const message = messages.getByRole("article").filter({ hasText: text });
+    const move = message.getByRole("button", { name: "Move to thread" });
+    await move.focus();
+    await move.click();
+    await chooseOption(page, "Thread", "New thread");
+    await page.getByRole("button", { name: "Move", exact: true }).click();
+
+    await expect(page.getByText("Moved to a new thread.")).toBeVisible();
+    await expect(messages.getByText(text)).toBeHidden();
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}/);
+    await expect(
+      page.getByRole("region", { name: "Thread messages" }).getByText(text),
+    ).toBeVisible();
+  });
+
+  test("archives and unarchives a thread", async ({ page }) => {
+    const title = `Archive ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    seedMessage("Archived content", threadId);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const badge = page
+      .locator("header", { has: page.getByRole("heading", { name: title }) })
+      .getByText("Archived", { exact: true });
+    await page.getByRole("button", { name: "Thread actions" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await expect(badge).toBeVisible();
+
+    await page.getByRole("button", { name: "Thread actions" }).click();
+    await page.getByRole("menuitem", { name: "Unarchive" }).click();
+    await expect(badge).toBeHidden();
+  });
+
+  test("opens a notification link in the message's thread", async ({
+    page,
+  }) => {
+    const title = `Moved ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    const messageId = seedMessage(`Reply in ${title}`, threadId);
+
+    await page.goto(`/?message=${messageId}`);
+    await waitForHydration(page);
+
+    await expect(page).toHaveURL(`/threads/${threadId}`);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByText(`Reply in ${title}`)).toBeVisible();
+  });
+
+  test("keeps a draft per thread", async ({ page }) => {
+    const title = `Drafts ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    seedMessage("Thread content", threadId);
+    await page.goto("/");
+    await waitForHydration(page);
+    const mainComposer = page.getByRole("textbox", { name: "Message" });
+    await mainComposer.fill("Main draft");
+
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(threadComposer(page)).toHaveValue("");
+    await threadComposer(page).fill("Thread draft");
+
+    await page.goto("/");
+    await waitForHydration(page);
+    await expect(mainComposer).toHaveValue("Main draft");
+    await page.goto(`/threads/${threadId}`);
+    await expect(threadComposer(page)).toHaveValue("Thread draft");
+  });
+
+  test("clears the unread dot after the thread was seen", async ({ page }) => {
+    const title = `Unread ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    seedMessage("A reply you have not seen", threadId);
+    await page.goto("/threads");
+    await waitForHydration(page);
+    const list = page.getByRole("navigation", { name: "Threads" });
+    await expect(
+      list.getByRole("link", { name: `${title} Unread` }),
+    ).toBeVisible();
+
+    await list.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(page.getByText("A reply you have not seen")).toBeVisible();
+    await page
+      .getByRole("link", { name: /^(Close thread|Back to chat)/ })
+      .click();
+    await openThreadList(page);
+
+    await expect(
+      list.getByRole("link", { name: title, exact: true }),
+    ).toBeVisible();
+  });
+
+  test("shows the thread list without WCAG AA violations", async ({ page }) => {
+    const title = `A11y ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    seedMessage("Unread reply", threadId);
+    await page.goto("/");
+    await waitForHydration(page);
+
+    const list = await openThreadList(page);
+    await expect(
+      list.getByRole("link", { name: new RegExp(title) }),
+    ).toBeVisible();
+    expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
+  });
+});
+
+test.describe("Chat threads on a wide screen", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("marks Chat as the current page in a thread", async ({ page }) => {
+    const threadId = seedThread(`Nav ${randomUUID().slice(0, 8)}`);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+
+    await expect(
+      page
+        .getByRole("navigation", { name: "Main" })
+        .getByRole("link", { name: "Chat" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+});
+
+test.describe("Chat threads on a small screen", () => {
+  test.use({ viewport: { width: 400, height: 800 } });
+
+  test("replaces the menu with a back button in a thread", async ({ page }) => {
+    const title = `Small ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeHidden();
+    await page.getByRole("link", { name: "Close thread" }).click();
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+  });
+});

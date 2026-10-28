@@ -1,7 +1,7 @@
 ---
 title: Secrets
 description: How the assistant declares secrets, how the user enters them, how commands get them, host patterns, and what inject and reveal protect. Read before declaring or using a secret.
-order: 14
+order: 15
 ---
 
 # Secrets

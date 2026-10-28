@@ -1,0 +1,50 @@
+---
+title: Threads
+description: How chat threads work, how messages move between main and threads, unread dots and archiving, and the assistant's default rules for moving messages. Read before you create threads or move messages.
+order: 2
+---
+
+# Threads
+
+The chat has a main thread and threads for separate topics. It is still one assistant with one context: threads only organize the messages that you see. Unlike most chat apps, messages can move between main and threads, so a topic that grew inside main can get its own thread later.
+
+## How to use it
+
+Main is the chat page. A thread opens in a panel next to main on wide screens, and full screen on small screens. The threads button at the top of the chat opens the thread list in the same place. It shows the open threads with the newest activity first, and the archived threads in a collapsed section.
+
+- **New thread** (the plus in the thread list) opens an empty thread. The thread exists after you send its first message. A thread without a title shows as "Unnamed thread", and the assistant gives it a title.
+- **Move to thread** in the toolbar of a message (hover it, or press and hold it on a touch screen) moves that one message to Main, to another thread or to a new thread. To move several messages, ask the assistant.
+- To rename a thread, select the pencil next to its title. **Archive** is in the menu of a thread. Archiving takes the thread off the list. A new message in an archived thread, from you or from the assistant, unarchives it.
+
+Main shows a card for each thread at the place of the thread's first message, with its title, message count, last activity and an unread dot. A thread without messages has no card. Archived threads keep their card.
+
+A thread has an unread dot when it has an assistant message that you have not seen. A thread counts as seen when its newest message was on screen. On small screens, the back button of a thread has a dot for assistant messages that arrived in main while the thread was open. It is lost on reload.
+
+## How it works
+
+Each user message reaches the assistant with tags for its thread and its message ID, for example `[thread main] [message 0199…]`. The assistant names the thread for every message that it sends with `add_message`. Its prompt lists the {{threads.promptMax}} open threads with the newest activity. It finds the others with `list_threads`. It creates, moves, renames and archives threads with tools.
+
+Messages move whole. The app never splits or changes a message. A moved message keeps its time, so each thread shows its messages in time order, including messages moved in later. There is no undo: to move messages back, move them again or ask the assistant. There is no marker where messages left. The thread card in main is the only trace.
+
+By default, the assistant:
+
+- replies in the thread of the message that it answers, and sends messages for background inputs to main unless they belong to a thread's topic,
+- moves messages and creates threads only when you ask, and can suggest a thread for a side topic,
+- moves your request with the topic when you ask it to move a topic, replies in the new thread and sends no confirmation where the topic was,
+- gives an untitled thread a short title after its first message.
+
+You can change these defaults with your [instructions](instructions.md). Each move by the assistant adds an entry to [Activity](activity.md). Moves that you make do not.
+
+Thread titles have at most {{threads.titleMaxLength}} characters. Threads cannot be deleted. Notifications open the message in the thread where it is now (see [Notifications](notifications.md)).
+
+## Security
+
+### What it protects against
+
+- Lost messages. A move only changes the thread of a message, and the app keeps every message.
+- Moves that you did not see. Each move by the assistant is in Activity.
+
+### What it does not protect against
+
+- A move that you did not want. The assistant can move messages when you or your instructions allow it. Move them back yourself or ask the assistant.
+- Messages from different topics in one message. The app moves messages whole.

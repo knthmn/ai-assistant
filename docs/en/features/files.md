@@ -1,7 +1,7 @@
 ---
 title: Files in the chat
 description: How to send files to the assistant, how the assistant sends files back, the limits and how the app serves files. Read before you share files in the chat.
-order: 2
+order: 3
 ---
 
 # Files in the chat

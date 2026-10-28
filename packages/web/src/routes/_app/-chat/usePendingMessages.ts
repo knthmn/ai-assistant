@@ -5,13 +5,17 @@ import {
 } from "@tanstack/react-query";
 import { v4 } from "uuid";
 
+import type { MessageDto } from "@/definitions/message.defn";
+import { type ThreadTarget, threadRefOf } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
 import { pendingMessages, usePendingList } from "./chatSession";
+import { messagesOptions } from "./chatView";
 import { insertMessage, type ThreadData } from "./threadData";
 
 export type PendingMessage = {
   clientKey: string;
+  thread: ThreadTarget;
   text: string;
   files: File[];
   state: "sending" | "failed";
@@ -31,23 +35,27 @@ function update(
   );
 }
 
+type SendTarget = {
+  chatKey: string;
+  queryClient: QueryClient;
+  onSent: ((message: MessageDto) => void) | undefined;
+};
+
 async function submit(
-  target: {
-    chatKey: string;
-    queryKey: readonly unknown[];
-    queryClient: QueryClient;
-  },
+  target: SendTarget,
   entry: Omit<PendingMessage, "state">,
 ) {
-  const { chatKey, queryKey, queryClient } = target;
-  const { clientKey, text, files } = entry;
+  const { chatKey, queryClient, onSent } = target;
+  const { clientKey, text, files, thread } = entry;
   try {
-    const message = await client.chat.send({ text, clientKey, files });
-    queryClient.setQueryData<ThreadData>(queryKey, (data) =>
-      insertMessage(data, message),
+    const message = await client.chat.send({ text, clientKey, files, thread });
+    queryClient.setQueryData<ThreadData>(
+      messagesOptions(threadRefOf(message.threadId)).queryKey,
+      (data) => insertMessage(data, message),
     );
     notifyManager.schedule(() => {
       update(chatKey, clientKey, null);
+      onSent?.(message);
     });
   } catch {
     update(chatKey, clientKey, "failed");
@@ -56,14 +64,15 @@ async function submit(
 
 export function usePendingMessages(
   chatKey: string,
-  queryKey: readonly unknown[],
+  thread: ThreadTarget,
+  onSent?: (message: MessageDto) => void,
 ) {
   const queryClient = useQueryClient();
   const pending = usePendingList(chatKey);
-  const target = { chatKey, queryKey, queryClient };
+  const target: SendTarget = { chatKey, queryClient, onSent };
 
   function send(text: string, files: File[] = []) {
-    const entry = { clientKey: v4(), text, files };
+    const entry = { clientKey: v4(), thread, text, files };
     pendingMessages.update(chatKey, (current) => [
       ...current,
       { ...entry, state: "sending" },

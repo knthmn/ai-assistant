@@ -18,6 +18,7 @@ import {
   SKILL_FILE_MAX_BYTES,
   SKILL_NAME_MAX_LENGTH,
 } from "@/definitions/skill.defn";
+import { THREAD_TITLE_MAX_LENGTH } from "@/definitions/thread.defn";
 import { TIMER_NOTE_MAX_LENGTH } from "@/definitions/timer.defn";
 import {
   WEBHOOK_BODY_DEFAULT_BYTES,
@@ -28,6 +29,7 @@ import {
   WEBHOOK_SECRET_MIN_LENGTH,
   WEBHOOKS_MAX,
 } from "@/definitions/webhook.defn";
+import { THREADS_SECTION_MAX } from "@/server/agent/threadsExtension";
 import { WEBHOOK_INPUT_BODY_MAX_CHARS } from "@/server/agent/webhookExtension";
 import {
   SESSION_LIFETIME_MS,
@@ -137,6 +139,8 @@ export const docValues: Readonly<Record<string, string>> = {
   "skills.descriptionMaxLength": formatCount(SKILL_DESCRIPTION_MAX_LENGTH),
   "skills.fileMaxSize": formatBytes(SKILL_FILE_MAX_BYTES),
   "skills.scannedMax": formatCount(SKILLS_SCANNED_MAX),
+  "threads.promptMax": formatCount(THREADS_SECTION_MAX),
+  "threads.titleMaxLength": formatCount(THREAD_TITLE_MAX_LENGTH),
   "timers.max": formatCount(TIMERS_MAX),
   "timers.noteMaxLength": formatCount(TIMER_NOTE_MAX_LENGTH),
   "timers.lateAfter": formatDuration(TIMER_LATE_AFTER_MS),

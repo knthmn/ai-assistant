@@ -115,11 +115,14 @@ describe("AssistantService", () => {
     text: string,
     files?: string[],
     level: "normal" | "attention" = "normal",
+    thread = "main",
   ) {
     return fauxAssistantMessage(
       fauxToolCall(
         "add_message",
-        files === undefined ? { text, level } : { text, level, files },
+        files === undefined
+          ? { text, thread, level }
+          : { text, thread, level, files },
       ),
       { stopReason: "toolUse" },
     );
@@ -290,6 +293,7 @@ describe("AssistantService", () => {
       const reply = {
         text: "Here",
         level: "normal" as const,
+        thread: "main",
         sourceId: "s:tool:1",
         files: [path],
       };
@@ -429,7 +433,7 @@ describe("AssistantService", () => {
     await sendUserMessage("What time is it?");
 
     expect(userText).toMatch(
-      /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}\]\nWhat time is it\?$/,
+      /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}\] \[thread main\] \[message [0-9a-f-]{36}\]\nWhat time is it\?$/,
     );
   });
 
@@ -522,6 +526,64 @@ describe("AssistantService", () => {
 
     expect(chat()).toEqual(["user: Hello", "assistant: Hi"]);
     expect(failed).toEqual([]);
+  });
+
+  it("replies into the thread of a user message", async () => {
+    const { message, assistant, thread } = getContainer().cradle;
+    const trip = thread.create({ title: "Trip" });
+    let userText = "";
+    faux.setResponses([
+      (context) => {
+        userText = JSON.stringify(
+          context.messages.findLast((entry) => entry.role === "user")?.content,
+        );
+        return addMessage("Booked", undefined, "normal", trip.id);
+      },
+      endTurn(),
+    ]);
+    const sent = message.append({
+      author: "user",
+      level: "normal",
+      text: "Book it",
+      thread: trip.id,
+    });
+
+    await assistant.replyTo(sent);
+
+    expect(userText).toContain(
+      `[thread ${trip.id} \\"Trip\\"] [message ${sent.id}]`,
+    );
+    expect(
+      message
+        .list({ thread: trip.id, limit: 10 })
+        .messages.map((entry) => entry.text),
+    ).toEqual(["Booked", "Book it"]);
+  });
+
+  it("does not send a reply to an unknown thread", async () => {
+    const { message, assistant } = getContainer().cradle;
+    let toolText = "";
+    faux.setResponses([
+      addMessage(
+        "Lost",
+        undefined,
+        "normal",
+        "0198f2a0-0000-7000-8000-000000000000",
+      ),
+      (context) => {
+        const last = context.messages.at(-1);
+        toolText = JSON.stringify(last?.content);
+        return addMessage("Found");
+      },
+      endTurn(),
+    ]);
+
+    await assistant.replyTo(
+      message.append({ author: "user", level: "normal", text: "Hi" }),
+    );
+
+    expect(toolText).toContain("The thread does not exist.");
+    expect(chat()).toEqual(["user: Hi", "assistant: Found"]);
   });
 
   it("answers a message only once when it is submitted twice", async () => {
@@ -629,7 +691,7 @@ describe("AssistantService", () => {
         return fauxAssistantMessage(fauxText("child result"));
       }
       if (last?.role === "toolResult") {
-        if (text.includes("Message sent")) return endTurn();
+        if (/Message \S+ sent/.test(text)) return endTurn();
         return text.includes("Started") ? addMessage("On it") : addMessage("?");
       }
       if (text.includes("Research")) {

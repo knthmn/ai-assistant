@@ -1,7 +1,7 @@
 ---
 title: OAuth accounts
 description: How the assistant declares OAuth integrations, how the user approves them and links accounts, how commands use the tokens, and the approval rules. Read before declaring or using an OAuth integration.
-order: 15
+order: 16
 ---
 
 # OAuth accounts

@@ -1,7 +1,14 @@
 import { sql } from "drizzle-orm";
-import { check, integer, snakeCase, text } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  index,
+  integer,
+  snakeCase,
+  text,
+} from "drizzle-orm/sqlite-core";
 
 import { messageAuthors, messageLevels } from "../../definitions/message.defn";
+import { chatThreadTable } from "./chatThread.schema";
 
 export const messageTable = snakeCase.table(
   "message",
@@ -10,12 +17,14 @@ export const messageTable = snakeCase.table(
     author: text({ enum: messageAuthors }).notNull(),
     level: text({ enum: messageLevels }).notNull().default("normal"),
     text: text().notNull(),
+    threadId: text().references(() => chatThreadTable.id),
     sourceId: text().unique(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
   },
   (table) => [
+    index("message_thread_id_id").on(table.threadId, table.id),
     check(
       "message_author",
       sql`${table.author} in (${sql.raw(messageAuthors.map((author) => `'${author}'`).join(", "))})`,

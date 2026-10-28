@@ -6,11 +6,11 @@ order: 1
 
 # Chat
 
-The chat is one continuous thread with the assistant. There is no new conversation and no reset. Older parts of the thread leave the assistant's context over time. The assistant keeps what must last in its [notes](memory.md) and [skills](skills.md), and it can search the chat history.
+The chat is one continuous conversation with the assistant. There is no new conversation and no reset. Messages can be organized into [threads](threads.md), but it is still one assistant with one context. Older parts of the chat leave the assistant's context over time. The assistant keeps what must last in its [notes](memory.md) and [skills](skills.md), and it can search the chat history.
 
 ## How to use it
 
-Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
+Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. Each thread has its own draft. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
 
 The chat shows Read on the newest user message that the assistant has seen, and Sent on newer ones. A working indicator shows while the assistant works on your messages.
 

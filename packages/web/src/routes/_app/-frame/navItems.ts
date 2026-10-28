@@ -12,12 +12,19 @@ import {
 export type NavItem = {
   to: "/" | "/behavior" | "/browser" | "/monitoring" | "/settings";
   exact: boolean;
+  alsoActiveUnder?: string;
   icon: LucideIcon;
   label: MessageDescriptor;
 };
 
 export const navItems: NavItem[] = [
-  { to: "/", exact: true, icon: MessageSquareIcon, label: msg`Chat` },
+  {
+    to: "/",
+    exact: true,
+    alsoActiveUnder: "/threads",
+    icon: MessageSquareIcon,
+    label: msg`Chat`,
+  },
   { to: "/behavior", exact: false, icon: BrainIcon, label: msg`Behavior` },
   { to: "/browser", exact: false, icon: GlobeIcon, label: msg`Browser` },
   {
@@ -28,3 +35,16 @@ export const navItems: NavItem[] = [
   },
   { to: "/settings", exact: false, icon: SettingsIcon, label: msg`Settings` },
 ];
+
+const ACTIVE_PROPS = {
+  "data-status": "active",
+  "aria-current": "page",
+} as const;
+
+export function extraActiveProps(item: NavItem, pathname: string) {
+  const under = item.alsoActiveUnder;
+  return under !== undefined &&
+    (pathname === under || pathname.startsWith(`${under}/`))
+    ? ACTIVE_PROPS
+    : {};
+}

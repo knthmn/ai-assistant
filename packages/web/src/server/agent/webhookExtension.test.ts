@@ -174,7 +174,11 @@ describe("webhook tool", () => {
       (context) => {
         result = toolText(context);
         return fauxAssistantMessage(
-          fauxToolCall("add_message", { text: "ok", level: "normal" }),
+          fauxToolCall("add_message", {
+            text: "ok",
+            thread: "main",
+            level: "normal",
+          }),
           { stopReason: "toolUse" },
         );
       },

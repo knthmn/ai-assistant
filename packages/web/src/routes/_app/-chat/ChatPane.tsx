@@ -1,0 +1,387 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { isDefinedError, ORPCError } from "@orpc/client";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { cn } from "cn";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { toast } from "sonner";
+
+import { LoadState } from "@/components/layout/status";
+import { Badge } from "@/components/ui/badge";
+import { textLinkClass } from "@/components/ui/text-link";
+import type { MessageDto } from "@/definitions/message.defn";
+import {
+  MAIN_THREAD,
+  type ThreadTarget,
+  threadRefOf,
+} from "@/definitions/thread.defn";
+import { client, orpc } from "@/lib/orpc";
+
+import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
+import { bottomInsets, focusComposerAfterCreate } from "./chatSession";
+import {
+  type ChatView,
+  messagesOptions,
+  threadLocation,
+  threadsOptions,
+  viewKey,
+  viewRef,
+} from "./chatView";
+import { Composer } from "./Composer";
+import { EditableTitle } from "./EditableTitle";
+import { FileDropZone } from "./FileDropZone";
+import { MessageList } from "./MessageList";
+import { ModelNotice } from "./ModelNotice";
+import { MoveDialog } from "./MoveDialog";
+import { PanelHeader } from "./PanelHeader";
+import { useStreamState } from "./streamContext";
+import { ThreadActions } from "./ThreadActions";
+import { focusStep, threadMessages, visiblePending } from "./threadData";
+import { ThreadsButton } from "./ThreadsButton";
+import { ThreadTitle } from "./ThreadTitle";
+import { useAttachments } from "./useAttachments";
+import { usePageVisible } from "./usePageVisible";
+import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
+
+export function ChatPane({
+  view,
+  focusMessageId,
+}: {
+  view: ChatView;
+  focusMessageId?: string | undefined;
+}) {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const chatKey = viewKey(view);
+  const currentRef = viewRef(view);
+  const pageVisible = usePageVisible();
+
+  const threads = useQuery(threadsOptions);
+  const allThreads = threads.data ?? [];
+  const listed =
+    view.kind === "thread"
+      ? allThreads.find((thread) => thread.id === view.id)
+      : undefined;
+  const single = useQuery({
+    ...orpc.chat.thread.queryOptions({
+      input: { id: view.kind === "thread" ? view.id : "" },
+    }),
+    enabled:
+      view.kind === "thread" && threads.isSuccess && listed === undefined,
+    retry: false,
+  });
+  const summary = listed ?? single.data;
+  const missingThread =
+    view.kind === "thread" &&
+    listed === undefined &&
+    single.error instanceof ORPCError &&
+    isDefinedError(single.error) &&
+    single.error.code === "THREAD_NOT_FOUND";
+  const threadFailed =
+    view.kind === "thread" &&
+    listed === undefined &&
+    single.isError &&
+    !missingThread;
+  const inPanel = view.kind !== "main";
+
+  const shown = useInfiniteQuery({
+    ...messagesOptions(currentRef ?? MAIN_THREAD),
+    enabled: view.kind !== "new" && !missingThread,
+  });
+  const messages = view.kind === "new" ? [] : threadMessages(shown.data);
+  const loaded = view.kind === "new" || shown.data !== undefined;
+
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const attachments = useAttachments(chatKey);
+  const target: ThreadTarget =
+    view.kind === "new" ? { new: {} } : (currentRef ?? MAIN_THREAD);
+  const { pending, send, retry, discard } = usePendingMessages(
+    chatKey,
+    target,
+    (message) => {
+      if (
+        view.kind !== "new" ||
+        message.threadId === null ||
+        !router.matchRoute({ to: "/threads/new" })
+      ) {
+        return;
+      }
+      focusComposerAfterCreate();
+      void navigate({
+        ...threadLocation(message.threadId),
+        replace: true,
+      });
+    },
+  );
+
+  const { working, failedMessageId } = useStreamState();
+  const creating = view.kind === "new" && pending.length > 0;
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = shown;
+  const loadOlder = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const location = useQuery({
+    ...orpc.chat.locate.queryOptions({
+      input: { messageId: focusMessageId ?? "" },
+    }),
+    enabled: focusMessageId !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
+  const clearFocus = useCallback(() => {
+    void navigate({
+      ...threadLocation(currentRef ?? MAIN_THREAD),
+      replace: true,
+    });
+  }, [navigate, currentRef]);
+  const focusRef =
+    location.data?.found === true
+      ? threadRefOf(location.data.threadId)
+      : undefined;
+  const step =
+    focusMessageId === undefined ||
+    !loaded ||
+    focusRef === undefined ||
+    focusRef !== currentRef
+      ? undefined
+      : focusStep({
+          target: focusMessageId,
+          messages,
+          hasOlder: hasNextPage,
+          loadingOlder: isFetchingNextPage,
+          olderFailed: shown.isFetchNextPageError,
+        });
+
+  useEffect(() => {
+    if (focusMessageId === undefined) return;
+    if (location.isError || location.data?.found === false) {
+      toast.error(t`Could not find the message.`);
+      clearFocus();
+    } else if (focusRef !== undefined && focusRef !== currentRef) {
+      void navigate({
+        ...threadLocation(focusRef, focusMessageId),
+        replace: true,
+      });
+    }
+  }, [
+    focusMessageId,
+    location.isError,
+    location.data,
+    focusRef,
+    currentRef,
+    navigate,
+    clearFocus,
+    t,
+  ]);
+
+  useEffect(() => {
+    if (step === "giveUp") {
+      toast.error(t`Could not find the message.`);
+      clearFocus();
+    } else if (step === "loadOlder") {
+      void fetchNextPage();
+    }
+  }, [step, clearFocus, fetchNextPage, t]);
+
+  const [seenId, setSeenId] = useState<string>();
+  const marked = useRef<string | undefined>(undefined);
+  const readThreadId = view.kind === "thread" ? view.id : undefined;
+  useEffect(() => {
+    if (
+      readThreadId === undefined ||
+      !pageVisible ||
+      summary?.unread !== true ||
+      seenId === undefined ||
+      marked.current === seenId
+    ) {
+      return;
+    }
+    marked.current = seenId;
+    void client.chat
+      .markThreadRead({ id: readThreadId, upToId: seenId })
+      .catch(() => {
+        marked.current = undefined;
+      });
+  }, [readThreadId, pageVisible, summary?.unread, seenId]);
+
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [bottomInset, setBottomInset] = useState(
+    () => bottomInsets.get(chatKey) ?? 0,
+  );
+  useLayoutEffect(() => {
+    const bottom = bottomRef.current;
+    if (bottom === null) return;
+    function measure(element: HTMLElement) {
+      bottomInsets.set(chatKey, element.offsetHeight);
+      setBottomInset(element.offsetHeight);
+    }
+    measure(bottom);
+    const observer = new ResizeObserver(() => {
+      measure(bottom);
+    });
+    observer.observe(bottom);
+    return () => {
+      observer.disconnect();
+    };
+  }, [chatKey]);
+
+  const [moving, setMoving] = useState<MessageDto>();
+
+  function focusComposer() {
+    composerRef.current?.focus();
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {!inPanel && (
+        <h1 tabIndex={-1} className="sr-only">
+          <Trans>Chat</Trans>
+        </h1>
+      )}
+      {inPanel ? (
+        <PanelHeader closeLabel={t`Close thread`}>
+          <EditableTitle
+            thread={summary}
+            fallback={
+              view.kind === "new" ? (
+                <ThreadTitle title="" />
+              ) : missingThread ? (
+                <Trans>Thread not found</Trans>
+              ) : threadFailed ? (
+                <Trans>Could not load the thread</Trans>
+              ) : (
+                <span className="sr-only">
+                  <Trans>Loading thread…</Trans>
+                </span>
+              )
+            }
+          />
+          {summary?.archivedAt != null && (
+            <Badge variant="muted" className="ms-1">
+              <Trans>Archived</Trans>
+            </Badge>
+          )}
+          {summary !== undefined && (
+            <div className="ms-auto">
+              <ThreadActions thread={summary} size="icon-touch" />
+            </div>
+          )}
+        </PanelHeader>
+      ) : (
+        <header className={cn(CHAT_HEADER_CLASS, "justify-end ps-16 md:ps-1")}>
+          <ThreadsButton threads={allThreads} />
+        </header>
+      )}
+      <FileDropZone
+        className={CHAT_SHEET_CLASS}
+        onFiles={(files) => {
+          attachments.add(files);
+          focusComposer();
+        }}
+      >
+        <div
+          {...(inPanel ? { "data-chat-panel": "" } : {})}
+          className="relative flex min-w-0 flex-1 flex-col"
+        >
+          {missingThread ? (
+            <div className="flex flex-1 flex-col items-center gap-2 py-12 text-muted-foreground">
+              <Trans>This thread does not exist.</Trans>
+              <Link to="/" className={textLinkClass}>
+                <Trans>Back to chat</Trans>
+              </Link>
+            </div>
+          ) : !loaded || threadFailed ? (
+            <LoadState
+              className="flex-1 items-center py-12 text-base"
+              failed={
+                (shown.isError && !shown.isFetching) ||
+                (threadFailed && !single.isFetching)
+              }
+              onRetry={() => {
+                focusComposer();
+                if (threadFailed) void single.refetch();
+                void shown.refetch();
+              }}
+              loading={<Trans>Loading messages…</Trans>}
+              error={<Trans>Could not load the messages.</Trans>}
+            />
+          ) : (
+            <MessageList
+              key={chatKey}
+              scrollKey={chatKey}
+              messages={messages}
+              pending={visiblePending(messages, pending)}
+              working={working}
+              replyFailed={
+                failedMessageId !== undefined &&
+                messages.some((message) => message.id === failedMessageId)
+              }
+              hasOlder={view.kind !== "new" && hasNextPage}
+              olderFailed={shown.isFetchNextPageError}
+              loadingOlder={isFetchingNextPage}
+              onLoadOlder={loadOlder}
+              onRetry={(entry: PendingMessage) => {
+                retry(entry);
+                focusComposer();
+              }}
+              onDiscard={(entry: PendingMessage) => {
+                discard(entry);
+                focusComposer();
+              }}
+              onJumpToLatest={focusComposer}
+              focusMessageId={step === "show" ? focusMessageId : undefined}
+              onMessageFocused={clearFocus}
+              bottomInset={bottomInset}
+              cards={view.kind === "main" ? allThreads : []}
+              emptyText={
+                view.kind === "main"
+                  ? undefined
+                  : t`No messages yet. Send a message to start this thread.`
+              }
+              onMove={view.kind === "new" ? undefined : setMoving}
+              onLatestSeen={setSeenId}
+              label={inPanel ? t`Thread messages` : undefined}
+            />
+          )}
+          <div
+            ref={bottomRef}
+            className="pointer-events-none absolute inset-x-0 bottom-0"
+          >
+            <ModelNotice />
+            <Composer
+              ref={composerRef}
+              chatKey={chatKey}
+              label={inPanel ? t`Reply in thread` : undefined}
+              placeholder={inPanel ? t`Reply in thread` : undefined}
+              onSend={send}
+              canSend={loaded && !missingThread && !threadFailed && !creating}
+              blockedHint={
+                creating
+                  ? t`You can send more once the thread exists.`
+                  : undefined
+              }
+              attachments={attachments}
+            />
+          </div>
+        </div>
+        <MoveDialog
+          message={moving}
+          threads={allThreads}
+          finalFocus={composerRef}
+          onClose={() => {
+            setMoving(undefined);
+          }}
+        />
+      </FileDropZone>
+    </div>
+  );
+}

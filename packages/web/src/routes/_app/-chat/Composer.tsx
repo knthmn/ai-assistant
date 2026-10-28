@@ -7,6 +7,7 @@ import {
   type Ref,
   type SubmitEvent,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -17,6 +18,7 @@ import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
 import { setDraft, useDraft } from "./chatSession";
 import { FileChip } from "./FileChip";
 import type { Attachments } from "./useAttachments";
+import { useCompositionGuard } from "./useCompositionGuard";
 
 const COUNT_FROM = MESSAGE_TEXT_MAX_LENGTH - 2000;
 const HINT_ANNOUNCE_DELAY_MS = 1000;
@@ -25,12 +27,18 @@ export function Composer({
   chatKey,
   onSend,
   canSend,
+  blockedHint,
   attachments,
+  label,
+  placeholder,
   ref,
 }: {
+  label?: string | undefined;
+  placeholder?: string | undefined;
   chatKey: string;
   onSend: (text: string, files: File[]) => void;
   canSend: boolean;
+  blockedHint?: string | undefined;
   attachments: Attachments;
   ref: Ref<HTMLTextAreaElement>;
 }) {
@@ -43,7 +51,7 @@ export function Composer({
   const [attempted, setAttempted] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const composing = useRef(false);
+  const composition = useCompositionGuard();
   const length = text.trim().length;
   const overLimit = length > MESSAGE_TEXT_MAX_LENGTH;
   const tooLong = attempted && overLimit;
@@ -52,8 +60,9 @@ export function Composer({
   const remaining = numberFormat.format(
     Math.max(0, MESSAGE_TEXT_MAX_LENGTH - length),
   );
+  const hintId = useId();
   const hint = !canSend
-    ? t`You can send once the messages have loaded.`
+    ? (blockedHint ?? t`You can send once the messages have loaded.`)
     : overLimit
       ? t`The message is ${over} characters too long. Shorten it to send it.`
       : length > COUNT_FROM
@@ -105,8 +114,7 @@ export function Composer({
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      !composing.current &&
+      !composition.isComposing(event) &&
       window.matchMedia("(pointer: fine)").matches
     ) {
       event.preventDefault();
@@ -155,18 +163,11 @@ export function Composer({
           }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={() => {
-            setTimeout(() => {
-              composing.current = false;
-            });
-          }}
-          aria-label={t`Message`}
+          {...composition.handlers}
+          aria-label={label ?? t`Message`}
           aria-invalid={tooLong}
-          aria-describedby="composer-hint"
-          placeholder={t`Message the assistant`}
+          aria-describedby={hintId}
+          placeholder={placeholder ?? t`Message the assistant`}
           rows={1}
           autoComplete="off"
           spellCheck
@@ -212,7 +213,7 @@ export function Composer({
         {attachments.problem}
       </p>
       <p
-        id="composer-hint"
+        id={hintId}
         className={
           tooLong
             ? "pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden"

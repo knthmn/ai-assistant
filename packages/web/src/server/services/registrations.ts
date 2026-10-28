@@ -13,6 +13,7 @@ import { PushService } from "@/server/services/PushService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
+import { ThreadService } from "@/server/services/ThreadService";
 import { TimerService } from "@/server/services/TimerService";
 import { UploadService } from "@/server/services/UploadService";
 import { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
@@ -23,6 +24,7 @@ import { WebSettingsService } from "@/server/services/WebSettingsService";
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   activity: asClass(ActivityService).singleton(),
   message: asClass(MessageService).singleton(),
+  thread: asClass(ThreadService).singleton(),
   push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),
   instructions: asClass(InstructionsService).singleton(),

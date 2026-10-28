@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import {
   afterEach,
   beforeEach,
@@ -12,7 +13,7 @@ import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { clearChatSession, scrollPositions } from "./chatSession";
-import { Thread } from "./Thread";
+import { MessageList } from "./MessageList";
 
 const resizeCallbacks: (() => void)[] = [];
 
@@ -90,6 +91,7 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
     author,
     level: "normal",
     text: `Message ${id}`,
+    threadId: null,
     clientKey: null,
     files: [],
     createdAt: new Date(0),
@@ -98,9 +100,14 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
 
 const messages = [message("0001", "user"), message("0002", "assistant")];
 
-function renderThread(focusMessageId: string | undefined, onFocused = vi.fn()) {
+function renderList(
+  focusMessageId: string | undefined,
+  onFocused = vi.fn(),
+  extra: Partial<ComponentProps<typeof MessageList>> = {},
+) {
   return render(
-    <Thread
+    <MessageList
+      {...extra}
       scrollKey="test"
       messages={messages}
       pending={[]}
@@ -120,7 +127,7 @@ function renderThread(focusMessageId: string | undefined, onFocused = vi.fn()) {
   );
 }
 
-describe("Thread", () => {
+describe("MessageList", () => {
   const scrollIntoView = vi.fn();
   let restoreScrollTop: (() => void) | undefined;
 
@@ -144,7 +151,7 @@ describe("Thread", () => {
 
   it("scrolls to and briefly highlights the focused message", () => {
     const onFocused = vi.fn();
-    renderThread("0002", onFocused);
+    renderList("0002", onFocused);
     const article = screen
       .getByText("Message 0002")
       .closest("[data-message-id]");
@@ -166,7 +173,7 @@ describe("Thread", () => {
   });
 
   it("highlights a focused user message", () => {
-    renderThread("0001");
+    renderList("0001");
 
     const article = screen
       .getByText("Message 0001")
@@ -177,7 +184,7 @@ describe("Thread", () => {
 
   it("shows one time for messages from one author in the same minute", () => {
     render(
-      <Thread
+      <MessageList
         scrollKey="test"
         messages={[
           message("0001", "user"),
@@ -204,8 +211,33 @@ describe("Thread", () => {
     expect(timed).toEqual(["0002", "0003"]);
   });
 
+  it("reports the newest message as seen when it is on screen", () => {
+    const onLatestSeen = vi.fn();
+    renderList(undefined, vi.fn(), { onLatestSeen });
+
+    expect(onLatestSeen).toHaveBeenLastCalledWith("0002");
+  });
+
+  it("gives the message toolbars one tab stop and moves with arrow keys", () => {
+    renderList(undefined, vi.fn(), { onMove: vi.fn() });
+    const [first, second] = screen.getAllByRole("button", {
+      name: "Move to thread",
+    });
+
+    expect(first).toHaveAttribute("tabindex", "-1");
+    expect(second).toHaveAttribute("tabindex", "0");
+    act(() => {
+      second?.focus();
+    });
+    fireEvent.keyDown(second as HTMLElement, { key: "ArrowUp" });
+
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(second).toHaveAttribute("tabindex", "-1");
+  });
+
   it("does not scroll without a focused message", () => {
-    renderThread(undefined);
+    renderList(undefined);
 
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
@@ -220,7 +252,7 @@ describe("Thread", () => {
     geometry(tops);
     restoreScrollTop = scrollableElements();
 
-    renderThread(undefined);
+    renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
 
     expect(scroller.scrollTop).toBe(180);
@@ -242,9 +274,9 @@ describe("Thread", () => {
     expect(scroller.scrollTop).toBe(410);
   });
 
-  it("saves the anchor when the thread unmounts before the next frame", () => {
+  it("saves the anchor when the list unmounts before the next frame", () => {
     geometry({ "0001": 50, "0002": 120 });
-    const { unmount } = renderThread(undefined);
+    const { unmount } = renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
     scrollSize(scroller, 2000);
     scroller.scrollTop = 300;
@@ -269,16 +301,22 @@ describe("Thread", () => {
     });
     geometry({ "0001": 200, "0002": 300 });
     restoreScrollTop = scrollableElements();
-    const { rerender } = renderThread(undefined);
+    const { rerender } = renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
     expect(scroller.scrollTop).toBe(180);
 
     rerender(
-      <Thread
+      <MessageList
         scrollKey="test"
         messages={messages}
         pending={[
-          { clientKey: "sent", text: "New", files: [], state: "sending" },
+          {
+            clientKey: "sent",
+            thread: "main",
+            text: "New",
+            files: [],
+            state: "sending",
+          },
         ]}
         working={false}
         replyFailed={false}
@@ -300,7 +338,7 @@ describe("Thread", () => {
 
   it("stays at the bottom when content grows", () => {
     restoreScrollTop = scrollableElements();
-    renderThread(undefined);
+    renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
     expect(scroller.scrollTop).toBe(2000);
 
@@ -324,7 +362,7 @@ describe("Thread", () => {
     const tops = { "0001": 200, "0002": 300 };
     geometry(tops);
     restoreScrollTop = scrollableElements();
-    renderThread(undefined);
+    renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
 
     scroller.dispatchEvent(new FocusEvent("focusin"));
@@ -345,7 +383,7 @@ describe("Thread", () => {
     const tops = { "0001": 200, "0002": 300 };
     geometry(tops);
     restoreScrollTop = scrollableElements();
-    renderThread(undefined);
+    renderList(undefined);
     const scroller = screen.getByRole("region", { name: "Messages" });
 
     scroller.scrollTop = 500;

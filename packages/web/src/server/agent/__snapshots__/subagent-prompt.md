@@ -34,6 +34,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - AI Assistant (/app/docs/index.md): What the assistant is and how this documentation is organized. Read first.
 - Security model (/app/docs/security.md): The trust model of the app, its boundaries and what it does not protect. Read before you connect accounts, give the assistant secrets or expose the app.
 - Chat (/app/docs/features/chat.md): How the chat with the assistant works, how the assistant replies, message levels and read receipts. Read to understand how the assistant's messages reach the user.
+- Threads (/app/docs/features/threads.md): How chat threads work, how messages move between main and threads, unread dots and archiving, and the assistant's default rules for moving messages. Read before you create threads or move messages.
 - Files in the chat (/app/docs/features/files.md): How to send files to the assistant, how the assistant sends files back, the limits and how the app serves files. Read before you share files in the chat.
 - Notifications (/app/docs/features/notifications.md): When the app sends push notifications, how message levels change them, and how to turn them on per device.
 - Activity (/app/docs/features/activity.md): The record of the assistant's work in Monitoring > Activity, its levels and how it differs from the chat.
@@ -133,3 +134,4 @@ Search the messages of this chat, including old ones that are no longer in your 
 - query: Words to look for. A message matches when it contains any of them. Single characters are ignored when the query has longer words.
 - after: Only messages on or after this date (YYYY-MM-DD).
 - before: Only messages before this date (YYYY-MM-DD).
+- thread: Only messages in this thread: "main" or a thread ID.

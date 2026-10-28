@@ -259,6 +259,7 @@ describe("authRouter", () => {
     const headers = signedInHeaders();
     const events = await call(chatRouter.stream, {}, context(headers).options);
     await events.next();
+    await events.next();
 
     revokeAll(getContainer().cradle.database, { passkeys: false });
     const next = events.next();

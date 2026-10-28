@@ -15,11 +15,14 @@ import {
   type ChatEventDto,
   type MessageDto,
 } from "@/definitions/message.defn";
+import { orpc } from "@/lib/orpc";
 
 import { clearChatSession } from "./chatSession";
+import { messagesOptions, threadsOptions } from "./chatView";
 import type { ThreadData } from "./threadData";
 import {
   RECONNECT_DELAY_MS,
+  RESYNC_AFTER_MS,
   STALL_TIMEOUT_MS,
   useChatStream,
 } from "./useChatStream";
@@ -37,11 +40,12 @@ const mocks = vi.hoisted(() => ({
   stream: vi.fn<(...args: unknown[]) => unknown>(),
 }));
 
-vi.mock("@/lib/orpc", () => ({
+vi.mock("@/lib/orpc", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/orpc")>()),
   client: { chat: { stream: mocks.stream } },
 }));
 
-const queryKey = ["thread"];
+const queryKey = messagesOptions("main").queryKey;
 
 function message(id: string): MessageDto {
   return {
@@ -49,6 +53,7 @@ function message(id: string): MessageDto {
     author: "assistant",
     level: "normal",
     text: id,
+    threadId: null,
     clientKey: null,
     files: [],
     createdAt: new Date(0),
@@ -121,16 +126,13 @@ describe("useChatStream", () => {
   });
 
   function render() {
-    return renderHook(
-      () => useChatStream({ queryKey, after: "a", enabled: true }),
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <QueryClientProvider client={queryClient}>
-            {children}
-          </QueryClientProvider>
-        ),
-      },
-    );
+    return renderHook(() => useChatStream({ after: "a", enabled: true }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
   }
 
   async function flush(ms = 0) {
@@ -164,6 +166,51 @@ describe("useChatStream", () => {
     const second = render();
 
     expect(second.result.current.failedMessageId).toBe("a");
+  });
+
+  it("applies thread lists and moves from the stream", async () => {
+    const other = messagesOptions("01900002-0000-7000-8000-0000000000b3");
+    queryClient.setQueryData<ThreadData>(other.queryKey, {
+      pages: [{ messages: [], hasMore: false }],
+      pageParams: [undefined],
+    });
+    render();
+    await flush();
+
+    connections[0]?.push({ type: "threads", threads: [] });
+    connections[0]?.push({
+      type: "moved",
+      messages: [
+        { ...message("a"), threadId: "01900002-0000-7000-8000-0000000000b3" },
+      ],
+      from: ["main"],
+      to: "01900002-0000-7000-8000-0000000000b3",
+    });
+    await flush();
+
+    expect(queryClient.getQueryData(threadsOptions.queryKey)).toEqual([]);
+    expect(threadIds()).toEqual([]);
+    expect(
+      queryClient
+        .getQueryData<ThreadData>(other.queryKey)
+        ?.pages[0]?.messages.map((entry) => entry.id),
+    ).toEqual(["a"]);
+  });
+
+  it("adds a streamed thread message to that thread only", async () => {
+    render();
+    await flush();
+
+    connections[0]?.push({
+      type: "message",
+      message: {
+        ...message("b"),
+        threadId: "01900002-0000-7000-8000-0000000000b3",
+      },
+    });
+    await flush();
+
+    expect(threadIds()).toEqual(["a"]);
   });
 
   it("reconnects after the stream ends, from the last message", async () => {
@@ -210,6 +257,68 @@ describe("useChatStream", () => {
 
     expect(connections).toHaveLength(2);
     expect(connections[1]?.input).toEqual({ after: "a" });
+  });
+
+  function spyOnResync() {
+    return vi.spyOn(queryClient, "invalidateQueries");
+  }
+
+  it("does not refetch the message lists on the first connect", async () => {
+    const invalidate = spyOnResync();
+    render();
+    await flush();
+
+    expect(connections).toHaveLength(1);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("refetches the message lists after a failed stream reconnects", async () => {
+    render();
+    await flush();
+    const invalidate = spyOnResync();
+    connections[0]?.fail();
+    await flush(RECONNECT_DELAY_MS);
+
+    expect(connections).toHaveLength(2);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+      queryKey: orpc.chat.list.key(),
+    });
+  });
+
+  it("refetches the message lists after the page was hidden", async () => {
+    render();
+    await flush();
+    const invalidate = spyOnResync();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+      queryKey: orpc.chat.list.key(),
+    });
+  });
+
+  it("refetches the message lists only when the chat was away for a while", async () => {
+    const first = render();
+    await flush();
+    first.unmount();
+    const invalidate = spyOnResync();
+
+    render();
+    await flush();
+    expect(invalidate).not.toHaveBeenCalled();
+    cleanup();
+
+    await flush(RESYNC_AFTER_MS + 1);
+    render();
+    await flush();
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+      queryKey: orpc.chat.list.key(),
+    });
   });
 
   it("reconnects when the stream stays silent", async () => {

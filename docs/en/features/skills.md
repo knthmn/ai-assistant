@@ -1,7 +1,7 @@
 ---
 title: Skills
 description: Skills are procedures that the assistant saves on its machine. Covers Behavior > Skills, the SKILL.md format and its limits. Read before writing or changing a skill.
-order: 7
+order: 8
 ---
 
 # Skills

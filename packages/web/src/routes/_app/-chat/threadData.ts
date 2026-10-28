@@ -23,6 +23,56 @@ export function insertMessage(
   return { ...data, pages: [{ ...newest, messages }, ...older] };
 }
 
+export function removeMessages(
+  data: ThreadData | undefined,
+  ids: ReadonlySet<string>,
+): ThreadData | undefined {
+  if (data === undefined) return data;
+  const known = data.pages.some((page) =>
+    page.messages.some((message) => ids.has(message.id)),
+  );
+  if (!known) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      messages: page.messages.filter((message) => !ids.has(message.id)),
+    })),
+  };
+}
+
+export function placeMessages(
+  data: ThreadData | undefined,
+  messages: readonly MessageDto[],
+): ThreadData | undefined {
+  if (data === undefined) return data;
+  const known = new Set(
+    data.pages.flatMap((page) => page.messages.map((message) => message.id)),
+  );
+  const pages = data.pages.map((page) => ({
+    ...page,
+    messages: [...page.messages],
+  }));
+  let changed = false;
+  for (const message of messages) {
+    if (known.has(message.id)) continue;
+    const index = pages.findIndex((page, position) => {
+      const oldest = page.messages.at(-1)?.id;
+      const last = position === pages.length - 1;
+      return (
+        (oldest !== undefined && message.id > oldest) || (last && !page.hasMore)
+      );
+    });
+    const page = pages[index];
+    if (page === undefined) continue;
+    page.messages = [...page.messages, message].sort((a, b) =>
+      a.id < b.id ? 1 : -1,
+    );
+    changed = true;
+  }
+  return changed ? { ...data, pages } : data;
+}
+
 export function threadMessages(data: ThreadData | undefined): MessageDto[] {
   return (data?.pages ?? []).flatMap((page) => page.messages).reverse();
 }

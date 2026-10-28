@@ -6,20 +6,27 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { clearChatSession } from "./chatSession";
+import { messagesOptions } from "./chatView";
 import type { ThreadData } from "./threadData";
 import { usePendingMessages } from "./usePendingMessages";
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn<
-    (input: { text: string; clientKey: string; files: File[] }) => unknown
+    (input: {
+      text: string;
+      clientKey: string;
+      files: File[];
+      thread: unknown;
+    }) => unknown
   >(),
 }));
 
-vi.mock("@/lib/orpc", () => ({
+vi.mock("@/lib/orpc", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/orpc")>()),
   client: { chat: { send: mocks.send } },
 }));
 
-const queryKey = ["thread"];
+const queryKey = messagesOptions("main").queryKey;
 
 describe("usePendingMessages", () => {
   afterEach(() => {
@@ -33,7 +40,7 @@ describe("usePendingMessages", () => {
       pages: [{ messages: [], hasMore: false }],
       pageParams: [undefined],
     });
-    const hook = renderHook(() => usePendingMessages("test", queryKey), {
+    const hook = renderHook(() => usePendingMessages("test", "main"), {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={queryClient}>
           {children}
@@ -51,6 +58,7 @@ describe("usePendingMessages", () => {
         author: "user",
         level: "normal",
         text,
+        threadId: null,
         clientKey,
         files: [],
         createdAt: new Date(0),
@@ -80,6 +88,7 @@ describe("usePendingMessages", () => {
       text: "Hello",
       clientKey: failed.clientKey,
       files: [photo],
+      thread: "main",
     });
     expect(
       queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
@@ -140,6 +149,7 @@ describe("usePendingMessages", () => {
       author: "user",
       level: "normal",
       text: "Hello",
+      threadId: null,
       clientKey,
       files: [],
       createdAt: new Date(0),

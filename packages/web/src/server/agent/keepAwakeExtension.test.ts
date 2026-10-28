@@ -78,7 +78,9 @@ describe("keep-awake extension", () => {
         return call("release_machine", {});
       }),
       collect(() => call("release_machine", {})),
-      collect(() => call("add_message", { text: "Done", level: "normal" })),
+      collect(() =>
+        call("add_message", { text: "Done", thread: "main", level: "normal" }),
+      ),
     ]);
 
     await send("Build the project in the background");
@@ -112,7 +114,11 @@ describe("keep-awake extension", () => {
     faux.setResponses([
       (context) => {
         seen = JSON.stringify(context);
-        return call("add_message", { text: "Ok", level: "normal" });
+        return call("add_message", {
+          text: "Ok",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -132,7 +138,11 @@ describe("keep-awake extension", () => {
       call("keep_machine_awake", { minutes: 5, reason: "   " }),
       (context) => {
         seen = JSON.stringify(context.messages.at(-1));
-        return call("add_message", { text: "Sorry", level: "normal" });
+        return call("add_message", {
+          text: "Sorry",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -150,7 +160,11 @@ describe("keep-awake extension", () => {
       call("keep_machine_awake", { minutes: 5, reason: "build" }),
       (context) => {
         seen = JSON.stringify(context.messages.at(-1));
-        return call("add_message", { text: "Sorry", level: "normal" });
+        return call("add_message", {
+          text: "Sorry",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 

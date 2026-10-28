@@ -11,6 +11,7 @@ import {
   NOTE_CONTENT_MAX_LENGTH,
 } from "@/definitions/memory.defn";
 import type { MessageDto } from "@/definitions/message.defn";
+import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import type {
   MemoryService,
@@ -136,6 +137,12 @@ export function createMemoryExtension(deps: {
               description: "Only messages before this date (YYYY-MM-DD).",
             }),
           ),
+          thread: Type.Optional(
+            Type.String({
+              minLength: 1,
+              description: `Only messages in this thread: "${MAIN_THREAD}" or a thread ID.`,
+            }),
+          ),
           limit: Type.Optional(
             Type.Integer({
               minimum: 1,
@@ -155,6 +162,7 @@ export function createMemoryExtension(deps: {
           }
           const messages = deps.message.search({
             text: args.query,
+            thread: args.thread,
             after,
             before,
             limit: args.limit ?? SEARCH_LIMIT_DEFAULT,
@@ -182,7 +190,7 @@ function formatHistoryMessage(message: MessageDto): string {
       ? `${message.text.slice(0, HISTORY_TEXT_MAX_LENGTH)} [cut; ${String(message.text.length)} characters in total]`
       : message.text;
   const files = message.files.map((file) => `\n[file] ${file.name}`).join("");
-  return `[${formatLocalTime(message.createdAt)}] ${message.author}: ${body}${files}`;
+  return `[${formatLocalTime(message.createdAt)}] [thread ${message.threadId ?? MAIN_THREAD}] [message ${message.id}] ${message.author}: ${body}${files}`;
 }
 
 function parseDate(value: string | undefined): Date | undefined | null {

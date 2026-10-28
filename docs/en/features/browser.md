@@ -1,7 +1,7 @@
 ---
 title: Browser
 description: The assistant's Chromium browser, how the user can watch it and take over, what stays between restarts and what the browser can reach. Read before using the browser.
-order: 12
+order: 13
 ---
 
 # Browser

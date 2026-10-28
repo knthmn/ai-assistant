@@ -1,7 +1,7 @@
 ---
 title: Subagents
 description: How the assistant hands long work to subagents so that it stays free to answer the user. Covers the subagent tool, reports and limits.
-order: 8
+order: 9
 ---
 
 # Subagents

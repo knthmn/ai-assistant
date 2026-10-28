@@ -1,7 +1,7 @@
 ---
 title: Keep the machine awake
 description: How the assistant keeps its machine running for long background work with a keep-awake time, and how it checks the work or extends the time with a timer.
-order: 11
+order: 12
 ---
 
 # Keep the machine awake

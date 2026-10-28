@@ -5,10 +5,13 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { MessageDto } from "@/definitions/message.defn";
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import { type ScrollPosition, scrollPositions } from "./chatSession";
+import { type TimelineItem, timelineItems } from "./chatView";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
 import { readScrollPosition, restoreScrollPosition } from "./scrollAnchor";
+import { ThreadCard } from "./ThreadCard";
 import { dayKey, messageGroups } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -28,7 +31,7 @@ type ScrollState = {
   distanceFromBottom: number;
 };
 
-export function Thread({
+export function MessageList({
   messages,
   pending,
   working,
@@ -44,7 +47,13 @@ export function Thread({
   onMessageFocused,
   bottomInset = 0,
   scrollKey,
+  cards = [],
+  emptyText,
+  onMove,
+  onLatestSeen,
+  label,
 }: {
+  label?: string | undefined;
   messages: MessageDto[];
   pending: PendingMessage[];
   working: boolean;
@@ -60,6 +69,10 @@ export function Thread({
   onMessageFocused?: () => void;
   bottomInset?: number;
   scrollKey: string;
+  cards?: readonly ThreadSummaryDto[];
+  emptyText?: string | undefined;
+  onMove?: ((message: MessageDto) => void) | undefined;
+  onLatestSeen?: ((messageId: string) => void) | undefined;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -68,6 +81,13 @@ export function Thread({
   const nearBottom = useRef(true);
   const saveFrame = useRef<number | undefined>(undefined);
   const contentRef = useRef<HTMLDivElement>(null);
+  const [toolbarChoice, setToolbarChoice] = useState<string>();
+  const toolbarStop =
+    toolbarChoice !== undefined &&
+    messages.some((message) => message.id === toolbarChoice)
+      ? toolbarChoice
+      : messages.at(-1)?.id;
+
   const pinnedAnchor = useRef<ScrollPosition | undefined>(undefined);
   const pinnedTop = useRef(0);
   const previous = useRef<ScrollState | undefined>(undefined);
@@ -81,7 +101,10 @@ export function Thread({
   const dateFormat = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "full",
   });
-  const groups = messageGroups(messages, timeZone);
+  const entries = timelineEntries(
+    timelineItems({ messages, threads: cards, hasOlder }),
+    timeZone,
+  );
   const oldest = messages[0]?.id;
   const newestMessage = messages.at(-1);
   const newest = newestMessage?.id;
@@ -130,6 +153,7 @@ export function Thread({
       const names = newestMessage.files.map((file) => file.name).join(", ");
       announce(names === "" ? text : `${text} ${t`Attached files: ${names}`}`);
     }
+    if (nearBottom.current && newest !== undefined) onLatestSeen?.(newest);
     previous.current = {
       oldest,
       newest,
@@ -148,6 +172,7 @@ export function Thread({
     replyFailed,
     t,
     scrollKey,
+    onLatestSeen,
   ]);
 
   function syncScrollState(scroller: HTMLElement) {
@@ -222,6 +247,7 @@ export function Thread({
     const scroller = scrollRef.current;
     if (scroller === null || previous.current === undefined) return;
     syncScrollState(scroller);
+    if (nearBottom.current && newest !== undefined) onLatestSeen?.(newest);
     if (Math.abs(scroller.scrollTop - pinnedTop.current) > 1) {
       pinnedAnchor.current = undefined;
     }
@@ -297,7 +323,7 @@ export function Thread({
         onScroll={handleScroll}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
-        aria-label={t`Messages`}
+        aria-label={label ?? t`Messages`}
         style={{
           maskImage: `linear-gradient(to bottom, transparent, black var(--top-fade), black calc(100% - ${String(bottomInset / 2)}px), transparent), linear-gradient(black, black)`,
           maskSize: "calc(100% - 1rem) 100%, 1rem 100%",
@@ -334,39 +360,42 @@ export function Thread({
                 </div>
               ))}
           </div>
-          {messages.length === 0 && pending.length === 0 && (
+          {entries.length === 0 && pending.length === 0 && (
             <p className="py-12 text-center text-muted-foreground">
-              <Trans>No messages yet. Send a message to start.</Trans>
+              {emptyText ?? (
+                <Trans>No messages yet. Send a message to start.</Trans>
+              )}
             </p>
           )}
-          {groups.map((group, index) => {
-            const first = group[0];
-            if (first === undefined) return null;
-            const previousMessage = groups[index - 1]?.at(-1);
-            const newDay =
-              previousMessage === undefined ||
-              dayKey(previousMessage.createdAt, timeZone) !==
-                dayKey(first.createdAt, timeZone);
-            return (
-              <Fragment key={first.id}>
-                {newDay && (
+          {entries.map((entry) =>
+            entry.type === "card" ? (
+              <ThreadCard
+                key={`card:${entry.thread.id}`}
+                thread={entry.thread}
+              />
+            ) : (
+              <Fragment key={entry.messages[0]?.id}>
+                {entry.newDay && entry.messages[0] !== undefined && (
                   <p className="text-center text-xs font-medium text-muted-foreground">
-                    {dateFormat.format(first.createdAt)}
+                    {dateFormat.format(entry.messages[0].createdAt)}
                   </p>
                 )}
                 <div className="flex flex-col gap-2">
-                  {group.map((message, position) => (
+                  {entry.messages.map((message, position) => (
                     <MessageBubble
                       key={message.id}
                       message={message}
-                      showTime={position === group.length - 1}
+                      showTime={position === entry.messages.length - 1}
                       highlighted={message.id === highlightedId}
+                      toolbarTabbable={message.id === toolbarStop}
+                      onToolbarFocus={setToolbarChoice}
+                      onMove={onMove}
                     />
                   ))}
                 </div>
               </Fragment>
-            );
-          })}
+            ),
+          )}
           {pending.map((message) => (
             <PendingBubble
               key={message.clientKey}
@@ -412,4 +441,36 @@ export function Thread({
       )}
     </div>
   );
+}
+
+type TimelineEntry =
+  | { type: "card"; thread: ThreadSummaryDto }
+  | { type: "group"; messages: MessageDto[]; newDay: boolean };
+
+function timelineEntries(
+  items: TimelineItem[],
+  timeZone: string,
+): TimelineEntry[] {
+  const entries: TimelineEntry[] = [];
+  let previous: MessageDto | undefined;
+  for (const item of items) {
+    if (item.type === "card") {
+      entries.push(item);
+      continue;
+    }
+    for (const group of messageGroups(item.messages, timeZone)) {
+      const first = group[0];
+      if (first === undefined) continue;
+      entries.push({
+        type: "group",
+        messages: group,
+        newDay:
+          previous === undefined ||
+          dayKey(previous.createdAt, timeZone) !==
+            dayKey(first.createdAt, timeZone),
+      });
+      previous = group.at(-1);
+    }
+  }
+  return entries;
 }

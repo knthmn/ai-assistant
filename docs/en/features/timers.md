@@ -1,7 +1,7 @@
 ---
 title: Timers
 description: One-time and recurring timers that wake the assistant for reminders, follow-ups and recurring work. Covers schedule formats, notes and limits.
-order: 9
+order: 10
 ---
 
 # Timers

@@ -11,6 +11,18 @@ import {
   MessagePageDto,
   MessageQuery,
 } from "@/definitions/message.defn";
+import {
+  MAIN_THREAD,
+  MessageLocateInput,
+  MessageLocationDto,
+  MessageMoveInput,
+  MessageMoveResultDto,
+  ThreadGetInput,
+  ThreadListInput,
+  ThreadReadInput,
+  ThreadSummaryDto,
+  ThreadUpdateInput,
+} from "@/definitions/thread.defn";
 import type { ChatSignal } from "@/server/cradle";
 import { authedProcedure } from "@/server/endpoints/procedure";
 import { unwrapOrThrowORPC } from "@/server/resultUtils";
@@ -21,6 +33,11 @@ const FILE_TOO_LARGE = {
   status: 413,
   data: z.object({ name: z.string() }),
 };
+const THREAD_NOT_FOUND = { status: 404, message: "The thread does not exist" };
+const MESSAGE_NOT_FOUND = {
+  status: 404,
+  message: "The message does not exist",
+};
 
 export const chatRouter = {
   list: authedProcedure
@@ -28,11 +45,18 @@ export const chatRouter = {
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
   send: authedProcedure
-    .errors({ FILE_TOO_LARGE })
+    .errors({ FILE_TOO_LARGE, THREAD_NOT_FOUND })
     .input(MessageCreateInput)
     .output(MessageDto)
     .handler(async ({ context, input, errors }) => {
-      const { upload, message: messages, assistant } = context.cradle;
+      const { upload, message: messages, assistant, thread } = context.cradle;
+      if (
+        typeof input.thread === "string" &&
+        input.thread !== MAIN_THREAD &&
+        !thread.exists(input.thread)
+      ) {
+        throw errors.THREAD_NOT_FOUND();
+      }
       const files = unwrapOrThrowORPC(
         await upload.stage(
           input.files.map((file) => ({
@@ -48,6 +72,7 @@ export const chatRouter = {
         message = messages.append({
           author: "user",
           level: "normal",
+          thread: input.thread,
           text: input.text,
           clientKey: input.clientKey,
           files,
@@ -59,11 +84,81 @@ export const chatRouter = {
       void assistant.replyTo(message);
       return message;
     }),
+  threads: authedProcedure
+    .input(ThreadListInput)
+    .output(z.array(ThreadSummaryDto))
+    .handler(({ context, input }) => context.cradle.thread.list(input)),
+  thread: authedProcedure
+    .errors({ THREAD_NOT_FOUND })
+    .input(ThreadGetInput)
+    .output(ThreadSummaryDto)
+    .handler(({ context, input, errors }) => {
+      const summary = context.cradle.thread.get(input.id);
+      if (summary === undefined) throw errors.THREAD_NOT_FOUND();
+      return summary;
+    }),
+  updateThread: authedProcedure
+    .errors({ THREAD_NOT_FOUND })
+    .input(ThreadUpdateInput)
+    .output(ThreadSummaryDto)
+    .handler(({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        context.cradle.thread.update(input.id, {
+          title: input.title,
+          archived: input.archived,
+        }),
+        errors,
+      ),
+    ),
+  markThreadRead: authedProcedure
+    .errors({ THREAD_NOT_FOUND })
+    .input(ThreadReadInput)
+    .output(z.void())
+    .handler(({ context, input, errors }) => {
+      unwrapOrThrowORPC(
+        context.cradle.thread.markRead(input.id, input.upToId),
+        errors,
+      );
+    }),
+  moveMessage: authedProcedure
+    .errors({ THREAD_NOT_FOUND, MESSAGE_NOT_FOUND })
+    .input(MessageMoveInput)
+    .output(MessageMoveResultDto)
+    .handler(({ context, input, errors }) => {
+      const { thread } = context.cradle;
+      const unreadBefore =
+        typeof input.to === "string" &&
+        input.to !== MAIN_THREAD &&
+        thread.get(input.to)?.unread === true;
+      const result = unwrapOrThrowORPC(
+        thread
+          .move([input.messageId], input.to)
+          .mapErr((error) =>
+            error.type === "MESSAGE_NOT_FOUND"
+              ? { type: "MESSAGE_NOT_FOUND" as const }
+              : error,
+          ),
+        errors,
+      );
+      if (result.to !== null && !unreadBefore) {
+        thread.markRead(result.to, input.messageId);
+      }
+      return { threadId: result.to };
+    }),
+  locate: authedProcedure
+    .input(MessageLocateInput)
+    .output(MessageLocationDto)
+    .handler(({ context, input }) => {
+      const location = context.cradle.thread.locate(input.messageId);
+      return location === undefined
+        ? { found: false, threadId: null }
+        : { found: true, threadId: location.threadId };
+    }),
   stream: authedProcedure
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))
     .handler(async function* ({ context, input, signal }) {
-      const { chatEvents, chatPresence, message, assistant, auth } =
+      const { chatEvents, chatPresence, message, assistant, auth, thread } =
         context.cradle;
       const leave = chatPresence.enter();
       const openedAt = Date.now();
@@ -87,11 +182,15 @@ export const chatRouter = {
           if (batch.length < STREAM_BATCH_SIZE) return;
         }
       }
+      function threads() {
+        return { type: "threads", threads: thread.list({}) } as const;
+      }
       function status() {
         return { type: "status", working: assistant.isWorking() } as const;
       }
 
       try {
+        yield threads();
         yield status();
         yield* newMessages();
         for await (const event of live) {
@@ -104,6 +203,16 @@ export const chatRouter = {
             yield status();
           } else if (event.type === "messageAdded") {
             yield* newMessages();
+          } else if (event.type === "threads") {
+            yield threads();
+          } else if (event.type === "moved") {
+            yield* newMessages();
+            yield {
+              type: "moved",
+              messages: message.listByIds(event.messageIds),
+              from: event.from,
+              to: event.to,
+            } as const;
           } else {
             yield event;
           }

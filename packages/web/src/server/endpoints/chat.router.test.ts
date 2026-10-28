@@ -151,6 +151,7 @@ describe("chatRouter", () => {
       "id",
       "level",
       "text",
+      "threadId",
     ]);
   });
 
@@ -242,11 +243,13 @@ describe("chatRouter.stream", () => {
       signal: controller.signal,
     });
     opened.push(events);
-    return async () => {
+    const next = async () => {
       const result = await events.next();
       if (result.done === true) throw new Error("stream ended");
       return result.value;
     };
+    await expect(next()).resolves.toEqual({ type: "threads", threads: [] });
+    return next;
   }
 
   function append(text: string) {
@@ -456,5 +459,229 @@ describe("chatRouter with a failing agent", () => {
     expect(getContainer().cradle.message.list({ limit: 10 }).messages).toEqual([
       message,
     ]);
+  });
+});
+
+describe("chatRouter threads", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+  const missing = "0198f2a0-0000-7000-8000-000000000000";
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  function context() {
+    return {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+    };
+  }
+
+  it("sends a message into a thread and lists it there", async () => {
+    const thread = getContainer().cradle.thread.create({ title: "Trip" });
+
+    const message = await call(
+      chatRouter.send,
+      { text: "Hi", clientKey: v4(), thread: thread.id },
+      context(),
+    );
+
+    expect(message.threadId).toBe(thread.id);
+    await expect(
+      call(chatRouter.list, { thread: thread.id }, context()),
+    ).resolves.toEqual({ messages: [message], hasMore: false });
+    await expect(call(chatRouter.list, {}, context())).resolves.toEqual({
+      messages: [],
+      hasMore: false,
+    });
+  });
+
+  it("creates a thread with the first message", async () => {
+    const message = await call(
+      chatRouter.send,
+      { text: "Hi", clientKey: v4(), thread: { new: {} } },
+      context(),
+    );
+
+    const threads = await call(chatRouter.threads, {}, context());
+    expect(threads).toMatchObject([
+      { id: message.threadId, title: "", firstMessageId: message.id },
+    ]);
+  });
+
+  it("rejects a message to an unknown thread", async () => {
+    await expect(
+      call(
+        chatRouter.send,
+        { text: "Hi", clientKey: v4(), thread: missing },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "THREAD_NOT_FOUND" });
+  });
+
+  it("renames, archives and reads a thread", async () => {
+    const { thread, message } = getContainer().cradle;
+    const created = thread.create({});
+    const reply = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Hi",
+      thread: created.id,
+    });
+
+    await call(
+      chatRouter.updateThread,
+      { id: created.id, title: "Named", archived: true },
+      context(),
+    );
+    await call(
+      chatRouter.markThreadRead,
+      { id: created.id, upToId: reply.id },
+      context(),
+    );
+
+    await expect(
+      call(chatRouter.thread, { id: created.id }, context()),
+    ).resolves.toMatchObject({ title: "Named", unread: false });
+    await expect(
+      call(chatRouter.threads, { archived: true }, context()),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("reports an unknown thread", async () => {
+    await expect(
+      call(chatRouter.thread, { id: missing }, context()),
+    ).rejects.toMatchObject({ code: "THREAD_NOT_FOUND" });
+    await expect(
+      call(chatRouter.updateThread, { id: missing, title: "x" }, context()),
+    ).rejects.toMatchObject({ code: "THREAD_NOT_FOUND" });
+  });
+
+  it("moves a message to a new thread and locates it", async () => {
+    const message = getContainer().cradle.message.append({
+      author: "user",
+      level: "normal",
+      text: "Topic",
+    });
+
+    const moved = await call(
+      chatRouter.moveMessage,
+      { messageId: message.id, to: { new: {} } },
+      context(),
+    );
+
+    expect(moved.threadId).not.toBeNull();
+    const reply = getContainer().cradle.message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Seen reply",
+    });
+    await call(
+      chatRouter.moveMessage,
+      { messageId: reply.id, to: moved.threadId ?? "" },
+      context(),
+    );
+    await expect(
+      call(chatRouter.thread, { id: moved.threadId ?? "" }, context()),
+    ).resolves.toMatchObject({ unread: false, messageCount: 2 });
+
+    const unseen = getContainer().cradle.message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Unseen",
+      thread: moved.threadId ?? "",
+    });
+    const later = getContainer().cradle.message.append({
+      author: "user",
+      level: "normal",
+      text: "Later",
+    });
+    await call(
+      chatRouter.moveMessage,
+      { messageId: later.id, to: moved.threadId ?? "" },
+      context(),
+    );
+    expect(unseen.id < later.id).toBe(true);
+    await expect(
+      call(chatRouter.thread, { id: moved.threadId ?? "" }, context()),
+    ).resolves.toMatchObject({ unread: true });
+    await expect(
+      call(chatRouter.locate, { messageId: message.id }, context()),
+    ).resolves.toEqual({ found: true, threadId: moved.threadId });
+    await expect(
+      call(chatRouter.locate, { messageId: missing }, context()),
+    ).resolves.toEqual({ found: false, threadId: null });
+  });
+
+  it("reports a missing message to move", async () => {
+    await expect(
+      call(
+        chatRouter.moveMessage,
+        { messageId: missing, to: "main" },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "MESSAGE_NOT_FOUND" });
+  });
+
+  it("streams moves and thread changes", async () => {
+    const controller = new AbortController();
+    const events = await call(
+      chatRouter.stream,
+      {},
+      { ...context(), signal: controller.signal },
+    );
+    const next = async () => (await events.next()).value;
+    try {
+      await expect(next()).resolves.toEqual({ type: "threads", threads: [] });
+      await next();
+      const { thread, message } = getContainer().cradle;
+      const created = thread.create({ title: "T" });
+      await expect(next()).resolves.toEqual({
+        type: "threads",
+        threads: [created],
+      });
+      const sent = message.append({
+        author: "user",
+        level: "normal",
+        text: "Hi",
+      });
+      await expect(next()).resolves.toEqual({ type: "message", message: sent });
+
+      thread.move([sent.id], created.id);
+
+      await expect(next()).resolves.toEqual({
+        type: "moved",
+        messages: [{ ...sent, threadId: created.id }],
+        from: ["main"],
+        to: created.id,
+      });
+      await expect(next()).resolves.toMatchObject({
+        type: "threads",
+        threads: [{ id: created.id, messageCount: 1 }],
+      });
+
+      const reply = message.append({
+        author: "assistant",
+        level: "normal",
+        text: "Reply",
+        thread: created.id,
+      });
+      await expect(next()).resolves.toEqual({
+        type: "message",
+        message: reply,
+      });
+      await expect(next()).resolves.toMatchObject({
+        type: "threads",
+        threads: [{ id: created.id, lastMessageId: reply.id, unread: true }],
+      });
+
+      thread.markRead(created.id, reply.id);
+      await expect(next()).resolves.toMatchObject({
+        type: "threads",
+        threads: [{ id: created.id, unread: false }],
+      });
+    } finally {
+      controller.abort();
+      await events.return(undefined);
+    }
   });
 });

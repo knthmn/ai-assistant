@@ -1,9 +1,16 @@
 import { useLingui } from "@lingui/react";
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
+import { type LucideIcon, SpoolIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   type AttachmentDto,
   attachmentUrl,
@@ -16,6 +23,8 @@ import type { PendingMessage } from "./usePendingMessages";
 
 const FOCUS_CLASS =
   "rounded-lg outline-none focus:outline-2 focus:outline-offset-4 focus:outline-ring";
+const PRESS_CLASS =
+  "data-pressing:select-none data-pressing:[-webkit-touch-callout:none]";
 const HIGHLIGHT_CLASS =
   "rounded-lg ring-2 ring-ring/60 ring-offset-4 ring-offset-background";
 
@@ -23,12 +32,19 @@ export function MessageBubble({
   message,
   showTime = true,
   highlighted = false,
+  toolbarTabbable = false,
+  onToolbarFocus,
+  onMove,
 }: {
+  onToolbarFocus?: ((messageId: string) => void) | undefined;
   message: MessageDto;
   showTime?: boolean;
   highlighted?: boolean;
+  toolbarTabbable?: boolean;
+  onMove?: ((message: MessageDto) => void) | undefined;
 }) {
   const { i18n } = useLingui();
+  const { t } = useLinguiMacro();
   const time = showTime && (
     <time
       dateTime={message.createdAt.toISOString()}
@@ -39,13 +55,55 @@ export function MessageBubble({
       )}
     </time>
   );
+  const [pressed, setPressed] = useState(false);
+  const articleRef = useRef<HTMLElement>(null);
+  const longPress = useLongPress(() => {
+    setPressed(true);
+  });
+  useEffect(() => {
+    if (!pressed) return;
+    function dismiss(event: PointerEvent) {
+      if (!articleRef.current?.contains(event.target as Node)) {
+        setPressed(false);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [pressed]);
+  const toolbar = onMove !== undefined && (
+    <MessageToolbar
+      shown={pressed}
+      tabbable={toolbarTabbable}
+      onFocus={() => {
+        onToolbarFocus?.(message.id);
+      }}
+      actions={[
+        {
+          label: t`Move to thread`,
+          icon: SpoolIcon,
+          onSelect: () => {
+            setPressed(false);
+            onMove(message);
+          },
+        },
+      ]}
+    />
+  );
+  const articleProps = {
+    ref: articleRef,
+    ...(onMove === undefined ? {} : longPress),
+  };
 
   if (message.author === "assistant") {
     return (
       <article
         data-message-id={message.id}
+        {...articleProps}
         className={cn(
-          "flex flex-col gap-1",
+          "group relative flex flex-col gap-1",
+          PRESS_CLASS,
           FOCUS_CLASS,
           highlighted && HIGHLIGHT_CLASS,
         )}
@@ -56,6 +114,7 @@ export function MessageBubble({
         <Markdown id={message.id} text={message.text} />
         <StoredAttachments files={message.files} align="start" />
         {time}
+        {toolbar}
       </article>
     );
   }
@@ -66,6 +125,8 @@ export function MessageBubble({
       messageId={message.id}
       highlighted={highlighted}
       attachments={<StoredAttachments files={message.files} align="end" />}
+      toolbar={toolbar}
+      articleProps={articleProps}
     >
       {time}
     </UserBubble>
@@ -123,8 +184,14 @@ function UserBubble({
   highlighted = false,
   className,
   attachments,
+  toolbar,
+  articleProps,
   children,
 }: {
+  toolbar?: React.ReactNode;
+  articleProps?: React.HTMLAttributes<HTMLElement> & {
+    ref?: React.Ref<HTMLElement>;
+  };
   text: string;
   messageId?: string;
   highlighted?: boolean;
@@ -135,8 +202,10 @@ function UserBubble({
   return (
     <article
       data-message-id={messageId}
+      {...articleProps}
       className={cn(
-        "flex flex-col items-end gap-1",
+        "group flex flex-col items-end gap-1",
+        PRESS_CLASS,
         FOCUS_CLASS,
         highlighted && HIGHLIGHT_CLASS,
       )}
@@ -144,19 +213,153 @@ function UserBubble({
       <span className="sr-only">
         <Trans>You said:</Trans>
       </span>
-      {attachments}
-      {text !== "" && (
-        <p
-          className={cn(
-            "max-w-[85%] rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
-            className,
-          )}
-        >
-          {text}
-        </p>
-      )}
+      <div className="relative flex max-w-[85%] flex-col items-end gap-1">
+        {attachments}
+        {text !== "" && (
+          <p
+            className={cn(
+              "rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
+              className,
+            )}
+          >
+            {text}
+          </p>
+        )}
+        {toolbar}
+      </div>
       {children}
     </article>
+  );
+}
+
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP_PX = 10;
+
+function useLongPress(
+  onLongPress: () => void,
+): React.HTMLAttributes<HTMLElement> {
+  const press = useRef<{ timer: number; x: number; y: number } | undefined>(
+    undefined,
+  );
+  const pressed = useRef<HTMLElement | undefined>(undefined);
+  const fired = useRef(false);
+  useEffect(
+    () => () => {
+      if (press.current !== undefined) window.clearTimeout(press.current.timer);
+    },
+    [],
+  );
+  function cancel() {
+    pressed.current?.removeAttribute("data-pressing");
+    pressed.current = undefined;
+    if (press.current === undefined) return;
+    window.clearTimeout(press.current.timer);
+    press.current = undefined;
+  }
+  return {
+    onPointerDown: (event) => {
+      fired.current = false;
+      if (event.pointerType !== "touch") return;
+      if ((event.target as Element).closest("a, button") !== null) return;
+      cancel();
+      const element = event.currentTarget;
+      element.setAttribute("data-pressing", "");
+      pressed.current = element;
+      press.current = {
+        x: event.clientX,
+        y: event.clientY,
+        timer: window.setTimeout(() => {
+          press.current = undefined;
+          fired.current = true;
+          onLongPress();
+        }, LONG_PRESS_MS),
+      };
+    },
+    onContextMenu: (event) => {
+      if (press.current !== undefined || fired.current) {
+        event.preventDefault();
+        cancel();
+        fired.current = true;
+        onLongPress();
+      }
+    },
+    onPointerMove: (event) => {
+      const start = press.current;
+      if (
+        start !== undefined &&
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) >
+          LONG_PRESS_SLOP_PX
+      ) {
+        cancel();
+      }
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+  };
+}
+
+interface MessageAction {
+  label: string;
+  icon: LucideIcon;
+  onSelect: () => void;
+}
+
+function MessageToolbar({
+  actions,
+  shown,
+  tabbable,
+  onFocus,
+}: {
+  actions: MessageAction[];
+  shown: boolean;
+  tabbable: boolean;
+  onFocus: () => void;
+}) {
+  const { t } = useLinguiMacro();
+  return (
+    <div
+      role="toolbar"
+      tabIndex={-1}
+      aria-label={t`Message actions`}
+      data-shown={shown || undefined}
+      onFocus={onFocus}
+      onKeyDown={(event) => {
+        const step =
+          event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+        if (step === 0) return;
+        const toolbars = Array.from(
+          event.currentTarget
+            .closest("section")
+            ?.querySelectorAll<HTMLElement>('[role="toolbar"]') ?? [],
+        );
+        const next = toolbars[toolbars.indexOf(event.currentTarget) + step];
+        const button = next?.querySelector<HTMLElement>("button");
+        if (button === null || button === undefined) return;
+        event.preventDefault();
+        button.focus();
+      }}
+      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-shown:pointer-events-auto data-shown:opacity-100 motion-reduce:transition-none"
+    >
+      {actions.map((action, index) => (
+        <Tooltip key={action.label}>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-adaptive"
+                tabIndex={tabbable && index === 0 ? 0 : -1}
+                aria-label={action.label}
+                onClick={action.onSelect}
+              />
+            }
+          >
+            <action.icon aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent>{action.label}</TooltipContent>
+        </Tooltip>
+      ))}
+    </div>
   );
 }
 

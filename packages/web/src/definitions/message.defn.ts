@@ -5,6 +5,7 @@ import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
 } from "./attachment.defn";
+import { ThreadRef, ThreadSummaryDto, ThreadTarget } from "./thread.defn";
 
 export const messageAuthors = ["user", "assistant"] as const;
 export const messageLevels = ["normal", "attention"] as const;
@@ -22,6 +23,7 @@ export const MessageDto = z.object({
   author: MessageAuthor,
   level: MessageLevel,
   text: z.string(),
+  threadId: z.uuid().nullable(),
   clientKey: z.uuid().nullable(),
   files: z.array(AttachmentDto),
   createdAt: z.date(),
@@ -31,6 +33,7 @@ export type MessageDto = z.infer<typeof MessageDto>;
 export const MessageCreateInput = z
   .object({
     text: z.string().trim().max(MESSAGE_TEXT_MAX_LENGTH),
+    thread: ThreadTarget.default("main"),
     clientKey: z.uuid().toLowerCase(),
     files: z
       .array(z.file().max(FILE_MAX_BYTES))
@@ -44,6 +47,7 @@ export const MessageCreateInput = z
 export type MessageCreateInput = z.infer<typeof MessageCreateInput>;
 
 export const MessageQuery = z.object({
+  thread: ThreadRef.default("main"),
   before: z.uuid().toLowerCase().optional(),
   limit: z.number().int().min(1).max(100).default(50),
 });
@@ -67,5 +71,12 @@ export const ChatEventDto = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), message: MessageDto }),
   z.object({ type: z.literal("status"), working: z.boolean() }),
   z.object({ type: z.literal("replyFailed"), messageId: z.uuid() }),
+  z.object({ type: z.literal("threads"), threads: z.array(ThreadSummaryDto) }),
+  z.object({
+    type: z.literal("moved"),
+    messages: z.array(MessageDto),
+    from: z.array(ThreadRef),
+    to: ThreadRef,
+  }),
 ]);
 export type ChatEventDto = z.infer<typeof ChatEventDto>;

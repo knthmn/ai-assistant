@@ -54,11 +54,9 @@ function AppFrame() {
     const previous = previousPathname.current;
     if (previous === pathname) return;
     previousPathname.current = pathname;
-    if (sameSection(previous, pathname)) return;
-    if (openingMessage.current) {
-      openingMessage.current = false;
-      return;
-    }
+    const opening = openingMessage.current;
+    openingMessage.current = false;
+    if (sameSection(previous, pathname) || opening) return;
     visiblePageHeading()?.focus();
   }, [pathname]);
 
@@ -80,7 +78,11 @@ function sameSection(
   next: string | undefined,
 ): boolean {
   if (previous === undefined || next === undefined) return false;
-  const section = (pathname: string) => pathname.split("/")[1] ?? "";
+  const section = (pathname: string) => {
+    const first = pathname.split("/")[1] ?? "";
+    return first === "threads" ? "" : first;
+  };
+  if (section(previous) === "" && section(next) === "") return true;
   return section(previous) !== "" && section(previous) === section(next);
 }
 

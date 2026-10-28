@@ -1,13 +1,14 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { AppLogo } from "./AppLogo";
-import { navItems } from "./navItems";
+import { WIDE_SCREEN_QUERY } from "./breakpoints";
+import { extraActiveProps, navItems } from "./navItems";
 import { visiblePageHeading } from "./pageHeading";
 
 type CloseReason = "navigate" | "wide" | null;
@@ -26,11 +27,14 @@ export function MobileBar() {
   const [open, setOpen] = useState(false);
   const closeReason = useRef<CloseReason>(null);
   const { t, i18n } = useLingui();
-  const inChat = useMatch({ from: "/_app/", shouldThrow: false }) !== undefined;
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const chat = useMatch({ from: "/_app/_chat", shouldThrow: false });
+  const chatMain = useMatch({ from: "/_app/_chat/", shouldThrow: false });
+  const inChatPanel = chat !== undefined && chatMain === undefined;
 
   useEffect(() => {
     if (!open) return;
-    const wide = window.matchMedia("(min-width: 48rem)");
+    const wide = window.matchMedia(WIDE_SCREEN_QUERY);
     function closeWhenWide() {
       if (!wide.matches) return;
       closeReason.current = "wide";
@@ -47,6 +51,8 @@ export function MobileBar() {
     setOpen(next);
   }
 
+  if (inChatPanel) return null;
+
   return (
     <div className="pointer-events-none absolute start-0 top-0 z-20 p-2.5 md:hidden">
       <Drawer.Root
@@ -58,7 +64,7 @@ export function MobileBar() {
           render={
             <Button
               type="button"
-              variant={inChat ? "ghost" : "floating"}
+              variant={chatMain === undefined ? "floating" : "ghost"}
               size="icon-touch"
               className="pointer-events-auto"
               aria-label={t`Open menu`}
@@ -112,6 +118,7 @@ export function MobileBar() {
                         <Link
                           to={item.to}
                           activeOptions={{ exact: item.exact }}
+                          inactiveProps={extraActiveProps(item, pathname)}
                           className="flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium focus-ring transition-[background-color,box-shadow] duration-100 outline-none hover:bg-sidebar-accent data-[status=active]:bg-card data-[status=active]:font-semibold data-[status=active]:shadow-sm"
                           onClick={(event) => {
                             if (!isPlainClick(event)) return;

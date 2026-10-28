@@ -1,4 +1,4 @@
-import { asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { v7 } from "uuid";
 
 import type { AttachmentDto } from "@/definitions/attachment.defn";
@@ -9,11 +9,18 @@ import type {
   MessagePageDto,
   MessageQuery,
 } from "@/definitions/message.defn";
+import {
+  MAIN_THREAD,
+  type ThreadRef,
+  type ThreadTarget,
+  threadIdOf,
+} from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
 import { attachmentTable } from "@/server/database/attachment.schema";
 import { inOrder, searchIds } from "@/server/database/ftsQuery";
 import { messageTable } from "@/server/database/message.schema";
 import { messageSearchIndex } from "@/server/database/searchIndex";
+import { insertThread, unarchiveThread } from "@/server/services/ThreadService";
 import type { StagedFile } from "@/server/services/UploadService";
 
 const CLIENT_SOURCE_PREFIX = "client:";
@@ -23,6 +30,7 @@ const messageColumns = {
   author: messageTable.author,
   level: messageTable.level,
   text: messageTable.text,
+  threadId: messageTable.threadId,
   sourceId: messageTable.sourceId,
   createdAt: messageTable.createdAt,
 };
@@ -50,6 +58,7 @@ export class MessageService {
       author: MessageAuthor;
       level: MessageLevel;
       text: string;
+      thread?: ThreadTarget;
       files?: readonly StagedFile[];
     } & (
       | { sourceId?: string; clientKey?: never }
@@ -61,7 +70,27 @@ export class MessageService {
         ? input.sourceId
         : `${CLIENT_SOURCE_PREFIX}${input.clientKey}`;
     const files = input.files ?? [];
+    let threadsChanged = false;
     const inserted = this.deps.database.transaction((tx) => {
+      if (
+        sourceId !== undefined &&
+        tx
+          .select({ id: messageTable.id })
+          .from(messageTable)
+          .where(eq(messageTable.sourceId, sourceId))
+          .get() !== undefined
+      ) {
+        return undefined;
+      }
+      const target = input.thread ?? MAIN_THREAD;
+      const threadId =
+        typeof target === "object"
+          ? insertThread(tx, {}).id
+          : threadIdOf(target);
+      if (threadId !== null) {
+        threadsChanged = true;
+        unarchiveThread(tx, threadId);
+      }
       const row = tx
         .insert(messageTable)
         .values({
@@ -69,9 +98,9 @@ export class MessageService {
           author: input.author,
           level: input.level,
           text: input.text,
+          threadId,
           sourceId: sourceId ?? null,
         })
-        .onConflictDoNothing({ target: messageTable.sourceId })
         .returning(messageColumns)
         .get();
       if (row !== undefined && files.length > 0) {
@@ -93,6 +122,9 @@ export class MessageService {
     if (inserted !== undefined) {
       const message = this.#toDto(inserted);
       this.deps.chatEvents.publish("chat", { type: "messageAdded" });
+      if (threadsChanged) {
+        this.deps.chatEvents.publish("chat", { type: "threads" });
+      }
       if (message.author === "assistant") {
         this.deps.push.notifyMessage(message).catch((error: unknown) => {
           this.deps.logger.error(
@@ -139,14 +171,19 @@ export class MessageService {
       .get();
   }
 
-  public list(query: MessageQuery): MessagePageDto {
+  public list(
+    query: Omit<MessageQuery, "thread"> & { thread?: ThreadRef },
+  ): MessagePageDto {
     const rows = this.deps.database
       .select(messageColumns)
       .from(messageTable)
       .where(
-        query.before === undefined
-          ? undefined
-          : lt(messageTable.id, query.before),
+        and(
+          threadFilter(query.thread ?? MAIN_THREAD),
+          query.before === undefined
+            ? undefined
+            : lt(messageTable.id, query.before),
+        ),
       )
       .orderBy(desc(messageTable.id))
       .limit(query.limit + 1)
@@ -170,8 +207,21 @@ export class MessageService {
     );
   }
 
+  public listByIds(ids: readonly string[]): MessageDto[] {
+    if (ids.length === 0) return [];
+    return this.#withFiles(
+      this.deps.database
+        .select(messageColumns)
+        .from(messageTable)
+        .where(inArray(messageTable.id, [...ids]))
+        .orderBy(asc(messageTable.id))
+        .all(),
+    );
+  }
+
   public search(query: {
     text: string;
+    thread?: ThreadRef | undefined;
     after?: Date | undefined;
     before?: Date | undefined;
     limit: number;
@@ -181,6 +231,7 @@ export class MessageService {
       filter: sql.join(
         [
           sql`1`,
+          ...(query.thread === undefined ? [] : [threadFilter(query.thread)]),
           ...(query.after === undefined
             ? []
             : [sql`message.created_at >= ${query.after.getTime()}`]),
@@ -242,4 +293,11 @@ export class MessageService {
     }
     return message;
   }
+}
+
+function threadFilter(thread: ThreadRef) {
+  const threadId = threadIdOf(thread);
+  return threadId === null
+    ? isNull(messageTable.threadId)
+    : eq(messageTable.threadId, threadId);
 }

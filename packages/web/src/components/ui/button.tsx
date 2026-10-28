@@ -20,6 +20,8 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
         floating:
           "rounded-full bg-card text-foreground shadow-md hover:bg-card active:bg-muted",
+        section:
+          "text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:text-foreground",
       },
       size: {
         default:
@@ -32,6 +34,7 @@ const buttonVariants = cva(
         "icon-sm": "size-8 rounded-full",
         "icon-lg": "size-10 rounded-full",
         "icon-touch": "size-11 rounded-full",
+        "icon-adaptive": "size-8 rounded-full pointer-coarse:size-11",
       },
     },
     defaultVariants: {

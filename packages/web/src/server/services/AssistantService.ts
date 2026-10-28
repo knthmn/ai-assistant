@@ -9,15 +9,17 @@ import {
 import { err, ok, type Result } from "neverthrow";
 
 import type { MessageDto } from "@/definitions/message.defn";
+import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
   type AssistantReply,
   createAssistantExtension,
   formatUserInput,
+  type ReplyError,
 } from "@/server/agent/assistantExtension";
 import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
-import { type EnvFileError, stageEnvFiles } from "@/server/agent/envFiles";
+import { stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
@@ -30,6 +32,8 @@ import {
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
 import { createSubagentExtension } from "@/server/agent/subagentExtension";
+import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
+import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import { createWebhookExtension } from "@/server/agent/webhookExtension";
@@ -86,6 +90,12 @@ export class AssistantService {
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
       }),
+      createThreadsExtension({
+        thread: this.deps.thread,
+        activity: this.deps.activity,
+        redactor: this.deps.redactor,
+        logger: this.deps.logger,
+      }),
       createActivityExtension({ activity: this.deps.activity }),
       createSubagentExtension({
         hold: () => this.deps.sandbox.hold(),
@@ -132,20 +142,31 @@ export class AssistantService {
     reply: AssistantReply,
     env: ExecutionEnv | undefined,
     context: Context,
-  ): Promise<Result<void, EnvFileError>> {
+  ): Promise<Result<{ id: string }, ReplyError>> {
     const { message, upload } = this.deps;
     reply = { ...reply, text: this.deps.redactor.redact(reply.text) };
+    const existing = message.findBySourceId(reply.sourceId);
+    if (existing !== undefined) return ok({ id: existing.id });
+    if (
+      reply.thread !== MAIN_THREAD &&
+      !this.deps.thread.exists(reply.thread)
+    ) {
+      return err({
+        type: "THREAD_NOT_FOUND",
+        data: {
+          message: THREAD_NOT_FOUND_TEXT,
+        },
+      });
+    }
     if (reply.files.length === 0) {
-      message.append({
+      const sent = message.append({
         author: "assistant",
         level: reply.level,
+        thread: reply.thread,
         text: reply.text,
         sourceId: reply.sourceId,
       });
-      return ok(undefined);
-    }
-    if (message.findBySourceId(reply.sourceId) !== undefined) {
-      return ok(undefined);
+      return ok({ id: sent.id });
     }
     if (env === undefined) {
       return err({
@@ -158,18 +179,19 @@ export class AssistantService {
     if (staged.isErr()) return err(staged.error);
     const files = staged.value;
     try {
-      message.append({
+      const sent = message.append({
         author: "assistant",
         level: reply.level,
+        thread: reply.thread,
         text: reply.text,
         sourceId: reply.sourceId,
         files,
       });
+      return ok({ id: sent.id });
     } catch (error) {
       await upload.discard(files);
       throw error;
     }
-    return ok(undefined);
   }
 
   public isWorking(): boolean {
@@ -183,7 +205,12 @@ export class AssistantService {
       await this.start();
       const reply = await this.deps.agent.submit({
         type: "input",
-        content: formatUserInput(message),
+        content: formatUserInput(
+          message,
+          message.threadId === null
+            ? null
+            : (this.deps.thread.get(message.threadId) ?? null),
+        ),
         requestId: message.id,
         whenBusy: "steer",
         entry: { kind: "chat.user", data: { messageId: message.id } },

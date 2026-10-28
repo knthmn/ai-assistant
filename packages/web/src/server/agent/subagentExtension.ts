@@ -26,6 +26,7 @@ import {
 } from "@/server/agent/assistantExtension";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
+import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 
@@ -39,6 +40,7 @@ const EXCLUDED_EXTENSIONS = [
   ASSISTANT_EXTENSION_NAME,
   KEEP_AWAKE_EXTENSION_NAME,
   SUBAGENT_EXTENSION_NAME,
+  THREADS_EXTENSION_NAME,
   TIMERS_EXTENSION_NAME,
   WEBHOOKS_EXTENSION_NAME,
 ];

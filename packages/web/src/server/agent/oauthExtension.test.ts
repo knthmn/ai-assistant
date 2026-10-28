@@ -95,6 +95,7 @@ describe("OAuth agent tools", () => {
         seen.push(JSON.stringify(context.messages));
         return call("add_message", {
           text: "Approve Mail in Settings.",
+          thread: "main",
           level: "normal",
         });
       },
@@ -135,7 +136,11 @@ describe("OAuth agent tools", () => {
       },
       (context) => {
         seen.push(JSON.stringify(context.messages));
-        return call("add_message", { text: "Done", level: "normal" });
+        return call("add_message", {
+          text: "Done",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -173,7 +178,11 @@ describe("OAuth agent tools", () => {
       }),
       (context) => {
         seen.push(context.messages);
-        return call("add_message", { text: "Done", level: "normal" });
+        return call("add_message", {
+          text: "Done",
+          thread: "main",
+          level: "normal",
+        });
       },
     ]);
 
@@ -201,6 +210,7 @@ describe("OAuth agent tools", () => {
         result = JSON.stringify(context.messages.at(-1));
         return call("add_message", {
           text: "Approve reveal in Settings.",
+          thread: "main",
           level: "normal",
         });
       },

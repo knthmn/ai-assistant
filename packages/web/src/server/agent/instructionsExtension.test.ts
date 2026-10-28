@@ -44,7 +44,7 @@ describe("instructions extension", () => {
 
   function reply(text: string) {
     return fauxAssistantMessage(
-      fauxToolCall("add_message", { text, level: "normal" }),
+      fauxToolCall("add_message", { text, thread: "main", level: "normal" }),
       { stopReason: "toolUse" },
     );
   }

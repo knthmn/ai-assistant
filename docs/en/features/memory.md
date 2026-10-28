@@ -1,7 +1,7 @@
 ---
 title: Memory
 description: The assistant's notes in Behavior > Notes and its search of the chat history. Read to understand what the assistant remembers and how to correct it.
-order: 6
+order: 7
 ---
 
 # Memory

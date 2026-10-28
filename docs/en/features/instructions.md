@@ -1,7 +1,7 @@
 ---
 title: Instructions
 description: Your standing instructions for the assistant in Behavior > Instructions, what they can change and who can edit them.
-order: 5
+order: 6
 ---
 
 # Instructions

@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 
 import type { ActivityChangedEvent } from "@/definitions/activity.defn";
 import type { ChatEventDto } from "@/definitions/message.defn";
+import type { ThreadRef } from "@/definitions/thread.defn";
 import type { AgentHarness } from "@/server/agent/agentHarness";
 import type { Redactor } from "@/server/agent/redaction";
 import type { Config } from "@/server/config";
@@ -29,6 +30,7 @@ import type { PushService } from "@/server/services/PushService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import type { SecretService } from "@/server/services/SecretService";
 import type { SkillService } from "@/server/services/SkillService";
+import type { ThreadService } from "@/server/services/ThreadService";
 import type { TimerService } from "@/server/services/TimerService";
 import type { UploadService } from "@/server/services/UploadService";
 import type { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
@@ -40,7 +42,14 @@ import type { WebTransport } from "@/server/web/transport";
 
 export type ChatSignal =
   | { type: "messageAdded" }
-  | Exclude<ChatEventDto, { type: "message" }>;
+  | { type: "threads" }
+  | {
+      type: "moved";
+      messageIds: string[];
+      from: ThreadRef[];
+      to: ThreadRef;
+    }
+  | Extract<ChatEventDto, { type: "status" | "replyFailed" }>;
 
 export type Cradle = {
   logger: Logger;
@@ -68,6 +77,7 @@ export type Cradle = {
   vapidKeys: VapidKeys;
   push: PushService;
   message: MessageService;
+  thread: ThreadService;
   activity: ActivityService;
   memory: MemoryService;
   instructions: InstructionsService;

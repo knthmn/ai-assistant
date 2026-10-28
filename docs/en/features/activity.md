@@ -1,7 +1,7 @@
 ---
 title: Activity
 description: The record of the assistant's work in Monitoring > Activity, its levels and how it differs from the chat.
-order: 4
+order: 5
 ---
 
 # Activity
