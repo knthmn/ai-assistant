@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { cn } from "cn";
 import {
   useCallback,
   useEffect,
@@ -14,6 +15,7 @@ import { LoadState } from "@/components/layout/status";
 import { orpc } from "@/lib/orpc";
 import { clearShownNotifications } from "@/lib/push";
 
+import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
 import { bottomInsets, MAIN_CHAT } from "./chatSession";
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
@@ -123,70 +125,75 @@ export function ChatPage() {
   }
 
   return (
-    <FileDropZone
-      className="flex h-full flex-col"
-      onFiles={(files) => {
-        attachments.add(files);
-        focusComposer();
-      }}
-    >
+    <div data-chat-sheets="" className="flex h-full flex-col">
       <h1 tabIndex={-1} className="sr-only">
         <Trans>Chat</Trans>
       </h1>
-      {!loaded && (
-        <LoadState
-          className="flex-1 items-center py-12 text-base"
-          failed={thread.isError && !thread.isFetching}
-          onRetry={() => {
-            focusComposer();
-            void thread.refetch();
-          }}
-          loading={<Trans>Loading messages…</Trans>}
-          error={<Trans>Could not load the messages.</Trans>}
-        />
-      )}
-      {loaded && (
-        <Thread
-          key={MAIN_CHAT}
-          messages={messages}
-          pending={visiblePending(messages, pending)}
-          working={working}
-          replyFailed={
-            failedMessageId !== undefined &&
-            messages.some((message) => message.id === failedMessageId)
-          }
-          hasOlder={hasNextPage}
-          olderFailed={thread.isFetchNextPageError}
-          loadingOlder={isFetchingNextPage}
-          onLoadOlder={loadOlder}
-          onRetry={(entry: PendingMessage) => {
-            retry(entry);
-            focusComposer();
-          }}
-          onDiscard={(entry: PendingMessage) => {
-            discard(entry);
-            focusComposer();
-          }}
-          onJumpToLatest={focusComposer}
-          scrollKey={MAIN_CHAT}
-          focusMessageId={step === "show" ? focusMessageId : undefined}
-          onMessageFocused={clearFocus}
-          bottomInset={bottomInset}
-        />
-      )}
-      <div
-        ref={bottomRef}
-        className="pointer-events-none absolute inset-x-0 bottom-0"
+      <header className={cn(CHAT_HEADER_CLASS, "justify-end ps-16 md:ps-1")} />
+      <FileDropZone
+        className={CHAT_SHEET_CLASS}
+        onFiles={(files) => {
+          attachments.add(files);
+          focusComposer();
+        }}
       >
-        <ModelNotice />
-        <Composer
-          ref={composerRef}
-          chatKey={MAIN_CHAT}
-          onSend={send}
-          canSend={loaded}
-          attachments={attachments}
-        />
-      </div>
-    </FileDropZone>
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {!loaded && (
+            <LoadState
+              className="flex-1 items-center py-12 text-base"
+              failed={thread.isError && !thread.isFetching}
+              onRetry={() => {
+                focusComposer();
+                void thread.refetch();
+              }}
+              loading={<Trans>Loading messages…</Trans>}
+              error={<Trans>Could not load the messages.</Trans>}
+            />
+          )}
+          {loaded && (
+            <Thread
+              key={MAIN_CHAT}
+              messages={messages}
+              pending={visiblePending(messages, pending)}
+              working={working}
+              replyFailed={
+                failedMessageId !== undefined &&
+                messages.some((message) => message.id === failedMessageId)
+              }
+              hasOlder={hasNextPage}
+              olderFailed={thread.isFetchNextPageError}
+              loadingOlder={isFetchingNextPage}
+              onLoadOlder={loadOlder}
+              onRetry={(entry: PendingMessage) => {
+                retry(entry);
+                focusComposer();
+              }}
+              onDiscard={(entry: PendingMessage) => {
+                discard(entry);
+                focusComposer();
+              }}
+              onJumpToLatest={focusComposer}
+              scrollKey={MAIN_CHAT}
+              focusMessageId={step === "show" ? focusMessageId : undefined}
+              onMessageFocused={clearFocus}
+              bottomInset={bottomInset}
+            />
+          )}
+          <div
+            ref={bottomRef}
+            className="pointer-events-none absolute inset-x-0 bottom-0"
+          >
+            <ModelNotice />
+            <Composer
+              ref={composerRef}
+              chatKey={MAIN_CHAT}
+              onSend={send}
+              canSend={loaded}
+              attachments={attachments}
+            />
+          </div>
+        </div>
+      </FileDropZone>
+    </div>
   );
 }

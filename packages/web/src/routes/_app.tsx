@@ -67,7 +67,7 @@ function AppFrame() {
       <NavRail />
       <div className="relative flex min-w-0 flex-1 flex-col md:py-2 md:pe-2">
         <MobileBar />
-        <main className="relative min-h-0 flex-1 bg-background md:overflow-hidden md:rounded-2xl md:shadow-md">
+        <main className="relative min-h-0 flex-1 bg-background md:overflow-hidden md:rounded-2xl md:border md:has-data-chat-sheets:rounded-none md:has-data-chat-sheets:border-0 md:has-data-chat-sheets:bg-transparent">
           <Outlet />
         </main>
       </div>

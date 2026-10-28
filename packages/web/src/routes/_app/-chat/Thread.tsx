@@ -304,11 +304,11 @@ export function Thread({
           maskPosition: "left top, right top",
           maskRepeat: "no-repeat",
         }}
-        className="relative h-full overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:4rem] focus-visible:ring-inset md:[--top-fade:0rem]"
+        className="relative h-full overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:1rem] focus-visible:ring-inset"
       >
         <div
           ref={contentRef}
-          className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-16 pb-4 md:px-6 md:pt-8"
+          className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-4 pb-4 md:px-6"
         >
           <div ref={topRef} aria-hidden />
           <div role="status">

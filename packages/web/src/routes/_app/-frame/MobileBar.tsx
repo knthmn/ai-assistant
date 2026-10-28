@@ -1,6 +1,6 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 
@@ -26,6 +26,7 @@ export function MobileBar() {
   const [open, setOpen] = useState(false);
   const closeReason = useRef<CloseReason>(null);
   const { t, i18n } = useLingui();
+  const inChat = useMatch({ from: "/_app/", shouldThrow: false }) !== undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -57,7 +58,7 @@ export function MobileBar() {
           render={
             <Button
               type="button"
-              variant="floating"
+              variant={inChat ? "ghost" : "floating"}
               size="icon-touch"
               className="pointer-events-auto"
               aria-label={t`Open menu`}
