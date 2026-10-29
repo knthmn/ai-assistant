@@ -30,7 +30,18 @@ The assistant works as a dispatcher. It does these things itself: replies, threa
 - **Questions** go both ways through the assistant. When a report asks a question or names a missing value or approval, the assistant asks you and sends your answer on. When you ask about delegated work and the report does not answer it, the assistant asks the subagent.
 - **Approval** for work outside the machine, such as sending an email, comes from you first. The assistant puts what you approved in the task, because a subagent acts outside the machine only when its task says so.
 
-A subagent starts with only its task. It does not see the chat, so the task must contain everything it needs. It uses the same machine, the same files and most of the same tools, such as secrets, OAuth, the browser, the web tools, memory and skills. It writes or updates a skill for a procedure that works, and it saves notes only for stable facts it finds in its own work. It names both in its report. It cannot write to the chat, start subagents, set timers, manage webhooks, write activity or keep the machine awake.
+A subagent starts with only its task. It does not see the chat, so the task must contain everything it needs. It uses the same machine, the same files and most of the same tools, such as secrets, OAuth, the browser, the web tools, memory and skills. It writes or updates a skill for a procedure that works, and it saves notes only for stable facts it finds in its own work. It names both in its report. It cannot write to the chat, start background subagents, set timers, manage webhooks, write activity or keep the machine awake.
+
+## Helpers
+
+A subagent can run its own helpers with `run_subagent`, for a separate job inside its task, such as a cold read of its work or a second opinion. The tool waits until the helper finishes and returns the helper's report, so the subagent's own report includes the result.
+
+- A new name starts a helper with a tier and only the task the subagent gives it. A known name continues that helper with its earlier work, and can change its tier.
+- A helper cannot run helpers, write to the chat or use the tools that subagents lack.
+- A second call to a helper that still works is rejected.
+- When the assistant cancels a subagent, its running helper stops too.
+- The assistant's `status` does not list helpers. The subagent names the helpers it used in its report.
+- After a restart, the waiting tool call continues with the same helper and task.
 
 ## Model tiers
 

@@ -7,7 +7,10 @@ import {
 import { LEVEL_GUIDE } from "@/server/agent/activityExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
 import { describeDuration } from "@/server/agent/describeDuration";
-import { SUBAGENT_REPORT_TAG } from "@/server/agent/subagentExtension";
+import {
+  RUN_SUBAGENT_TOOL_NAME,
+  SUBAGENT_REPORT_TAG,
+} from "@/server/agent/subagentExtension";
 import {
   AGENT_SKILLS_VM_DIR,
   APP_VM_DIR,
@@ -57,8 +60,8 @@ function mainOperatingModel(settings: CoreSettings): string {
 
 function subagentOperatingModel(settings: CoreSettings): string {
   return [
-    "You are a subagent of a personal assistant. You work on tasks from the main assistant and you never talk to the user. You have no chat.",
-    "- Your final text is your report to the main assistant.",
+    "You are a subagent of a personal assistant. You work on tasks from the main assistant, or from another subagent when you are its helper, and you never talk to the user. You have no chat.",
+    "- Your final text is your report to the one who gave you the task.",
     `- The main assistant and other subagents share your machine. Times are in the user's time zone, ${settings.zone}.`,
     ...machine(settings).map((line) => `- ${line}`),
   ].join("\n");
@@ -97,6 +100,14 @@ const SUBAGENT_DEFAULTS = [
   "- Save a note only for a stable fact that you found in your own work, such as an account or a setting, and name it in your report.",
   "- When you use information from the web, name the sources in your report.",
 ].join("\n");
+
+const HELPER_DEFAULT = `- For a separate job inside your task, such as a cold read of your work or a second opinion, use ${RUN_SUBAGENT_TOOL_NAME}. Name the helpers you used in your report.`;
+
+function subagentDefaults(input: PromptInput): string {
+  return input.agent.tools.some((tool) => tool.name === RUN_SUBAGENT_TOOL_NAME)
+    ? `${SUBAGENT_DEFAULTS}\n${HELPER_DEFAULT}`
+    : SUBAGENT_DEFAULTS;
+}
 
 function secretRules(main: boolean): string {
   return [
@@ -159,7 +170,7 @@ export function createCoreExtension(deps: {
           : subagentOperatingModel(settings()),
       ),
       section("defaults", (input) =>
-        isMainAgent(input) ? MAIN_DEFAULTS : SUBAGENT_DEFAULTS,
+        isMainAgent(input) ? MAIN_DEFAULTS : subagentDefaults(input),
       ),
       section("rules", (input) => rules(isMainAgent(input))),
     ],

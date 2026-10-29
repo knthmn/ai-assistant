@@ -245,6 +245,7 @@ function createRecordingAgent(
       return Promise.resolve();
     },
     ...agentStateStub(),
+    abortConversation: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
 }

@@ -6,6 +6,7 @@ import {
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
 import {
+  type ConversationId,
   defineExtension,
   Harness,
   MemoryStorage,
@@ -56,6 +57,20 @@ describe("createAgentHarness", () => {
     await harness.close();
 
     expect(opens).toBe(2);
+  });
+
+  it("does not open the harness again to abort a conversation after close", async () => {
+    let opens = 0;
+    const harness = setup(() => {
+      opens++;
+      return Promise.resolve(new MemoryStorage());
+    });
+    await harness.start([extension]);
+    await harness.close();
+
+    await harness.abortConversation(1 as ConversationId);
+
+    expect(opens).toBe(1);
   });
 
   it("opens again after the harness closed itself", async () => {

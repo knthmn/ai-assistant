@@ -37,7 +37,11 @@ import {
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
-import { createSubagentExtension } from "@/server/agent/subagentExtension";
+import {
+  createSubagentExtension,
+  createSubagentRunExtension,
+  SUBAGENT_RUN_EXTENSION_NAME,
+} from "@/server/agent/subagentExtension";
 import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
 import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
@@ -56,7 +60,11 @@ export class AssistantService {
 
   public start(): Promise<void> {
     this.#started ??= this.#extensions()
-      .then((extensions) => this.deps.agent.start(extensions))
+      .then((extensions) =>
+        this.deps.agent.start(extensions, {
+          mainExcluded: [SUBAGENT_RUN_EXTENSION_NAME],
+        }),
+      )
       .then(() => {
         this.deps.agent.watch((state) => {
           this.#onAgentState(state);
@@ -111,6 +119,12 @@ export class AssistantService {
       createActivityExtension({ activity: this.deps.activity }),
       createSubagentExtension({
         hold: () => this.deps.sandbox.hold(),
+        redactor,
+        logger: this.deps.logger,
+      }),
+      createSubagentRunExtension({
+        hold: () => this.deps.sandbox.hold(),
+        abortConversation: (id) => this.deps.agent.abortConversation(id),
         redactor,
         logger: this.deps.logger,
       }),

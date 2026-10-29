@@ -755,6 +755,7 @@ describe("AssistantService status", () => {
         },
         enqueue: () => Promise.resolve(),
         ...agentState,
+        abortConversation: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
     },
@@ -871,6 +872,7 @@ describe("AssistantService timers", () => {
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
       ...agentStateStub(),
+      abortConversation: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     timerScheduler: {
@@ -903,6 +905,7 @@ describe("AssistantService start", () => {
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
       ...agentState,
+      abortConversation: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });

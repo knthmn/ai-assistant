@@ -3,6 +3,7 @@ import type { Models } from "@earendil-works/pi-ai";
 import {
   createRegistry,
   type Conversation,
+  type ConversationId,
   type Extension,
   Harness,
   InboxDoc,
@@ -42,12 +43,16 @@ export type AgentReply =
   | { status: "unanswered"; reason: string; detail: string | undefined };
 
 export type AgentHarness = {
-  start(extensions: readonly Extension[]): Promise<void>;
+  start(
+    extensions: readonly Extension[],
+    options?: { mainExcluded?: readonly string[] },
+  ): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
   placedChatMessageIds(): string[];
+  abortConversation(id: ConversationId): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -76,6 +81,7 @@ export function createAgentHarness(options: {
   let opened: Promise<Opened> | undefined;
   let active: Opened | undefined;
   let published = IDLE_AGENT_STATE;
+  let mainExcluded: readonly string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
 
   function publish() {
@@ -128,9 +134,10 @@ export function createAgentHarness(options: {
       },
       context,
     );
-    harness.resume();
     const root = await harness.root(context);
     await applyModel(root, options.activeModel());
+    await excludeFromMain(root);
+    harness.resume();
     const observer = await observe(harness, root);
     return { harness, root, ...observer };
   }
@@ -148,6 +155,18 @@ export function createAgentHarness(options: {
         model: { provider: selection.provider, modelId: selection.modelId },
         thinkingLevel: null,
       },
+      context,
+    );
+  }
+
+  async function excludeFromMain(root: Conversation) {
+    const agent = await root.agent(context);
+    const selected = new Set(
+      agent.extensions.map((extension) => extension.name),
+    );
+    if (!mainExcluded.some((name) => selected.has(name))) return;
+    await root.configure(
+      { extensions: { remove: mainExcluded.map((name) => ({ name })) } },
       context,
     );
   }
@@ -189,11 +208,13 @@ export function createAgentHarness(options: {
   }
 
   return {
-    async start(extensions) {
+    async start(extensions, startOptions) {
       for (const extension of extensions) {
         registry.install(extension);
       }
-      await getOpened();
+      mainExcluded = startOptions?.mainExcluded ?? [];
+      const current = await getOpened();
+      await excludeFromMain(current.root);
     },
     async submit(draft) {
       const current = await getOpened();
@@ -250,6 +271,12 @@ export function createAgentHarness(options: {
     },
     placedChatMessageIds() {
       return active?.placed() ?? [];
+    },
+    async abortConversation(id) {
+      if (opened === undefined) return;
+      const current = await opened;
+      const conversation = await current.harness.conversation(id, context);
+      await conversation?.abort(context);
     },
     async close() {
       const closing = opened;

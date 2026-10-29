@@ -295,6 +295,7 @@ describe("secrets extension", () => {
           Promise.reject(new Error("provider said hunter2-very-secret")),
         enqueue: () => Promise.resolve(),
         ...agentStateStub(),
+        abortConversation: () => Promise.resolve(),
         close: () => Promise.resolve(),
       },
     });

@@ -1,4 +1,5 @@
 import type { Context, JsonValue } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type AssistantMessage, Type } from "@earendil-works/pi-ai";
 import {
   AgentDoc,
@@ -14,6 +15,7 @@ import {
   type EntryId,
   InboxDoc,
   LiveDoc,
+  type TaskId,
   type ToolExecutionResult,
   type Tx,
 } from "@earendil-works/pi-durable";
@@ -35,6 +37,8 @@ import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 import { tierModel } from "@/server/models/tiers";
 
 const SUBAGENT_EXTENSION_NAME = "subagents";
+export const SUBAGENT_RUN_EXTENSION_NAME = "subagent-run";
+export const RUN_SUBAGENT_TOOL_NAME = "run_subagent";
 export const SUBAGENT_REPORT_KIND = "subagent.report";
 const SUBAGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const INSTRUCTION_MAX_LENGTH = 20_000;
@@ -59,6 +63,7 @@ type SubagentRecord = {
   oneOff?: boolean;
   firstTask?: string;
   lastSentAt?: number;
+  activeTask?: TaskId;
   reportedAnswers: EntryId[];
 };
 
@@ -102,6 +107,7 @@ type ReporterState =
 
 type SubagentDeps = {
   hold: () => () => void;
+  abortConversation?: (id: ConversationId) => Promise<void>;
   redactor: Pick<Redactor, "redact">;
   logger: Pick<Logger, "warn">;
 };
@@ -297,6 +303,14 @@ function childInstructions(name: string): string {
   ].join("\n");
 }
 
+function helperInstructions(name: string): string {
+  return [
+    `You are the helper "${name}" of a subagent.`,
+    "Work on the task until it is done, then answer with a plain-text report for the subagent: what you did, the result, and the paths of files you made on the machine.",
+    "If you cannot finish, say what is missing and what you tried.",
+  ].join("\n");
+}
+
 export function createSubagentExtension(deps: SubagentDeps) {
   const reporter = createReporter(deps);
 
@@ -466,6 +480,164 @@ export function createSubagentExtension(deps: SubagentDeps) {
     tools: [tool],
     tasks: [SubagentAnchor, reporter],
   });
+}
+
+export function createSubagentRunExtension(deps: SubagentDeps) {
+  const tool = defineTool({
+    name: RUN_SUBAGENT_TOOL_NAME,
+    description:
+      "Run a helper subagent and wait for its report, which comes back as this tool's result. Use it for a separate job inside your task, such as a cold read of a document, a review or a second opinion. A new name starts a helper with only the task you give it; a known name continues that helper with its earlier work. Helpers share your machine and cannot start helpers.",
+    parameters: Type.Object({
+      name: Type.String({
+        pattern: SUBAGENT_NAME_PATTERN.source,
+        description:
+          "Short lowercase name with dashes, unique among your helpers, such as cold-read.",
+      }),
+      message: Type.String({
+        minLength: 1,
+        maxLength: INSTRUCTION_MAX_LENGTH,
+        description: "The task for a new helper, or new instructions.",
+      }),
+      tier: Type.Optional(
+        Type.Union(
+          ModelTier.options.map((tier) => Type.Literal(tier)),
+          {
+            description:
+              "Model tier. Required for a new helper; a known helper keeps its tier unless you change it. Change it only when the work needs another tier: a new model loses the helper's prompt cache. small: bulk or mechanical work. medium: normal work. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion.",
+          },
+        ),
+      ),
+    }),
+    replay: "safe",
+    execute: async (args, api, context) => {
+      const { name, message, tier } = args;
+      const requestId = `subagent-run:${String(api.taskId)}`;
+      const outcome = await api.commit(async (tx) => {
+        const state = await tx.doc(SubagentsDoc, api.conversationId);
+        let agent = state.agents.find((entry) => entry.name === name);
+        if (agent === undefined) {
+          if (tier === undefined) return { status: "noTier" } as const;
+          const anchor = await tx.createTask(SubagentAnchor, null, {
+            ownership: { kind: "conversation" },
+            background: true,
+          });
+          const child = await tx.createConversation({
+            ownership: { kind: "task", taskId: anchor },
+          });
+          await configure(tx, child.id, {
+            extensions: {
+              remove: [...EXCLUDED_EXTENSIONS, SUBAGENT_RUN_EXTENSION_NAME].map(
+                (excluded) => ({ name: excluded }),
+              ),
+            },
+            instructions: helperInstructions(name),
+          });
+          agent = {
+            name,
+            conversationId: child.id,
+            tier,
+            firstTask: firstLine(message),
+            lastSentAt: Date.now(),
+            activeTask: api.taskId,
+            reportedAnswers: [],
+          };
+          state.agents.push(agent);
+        } else if (agent.activeTask !== api.taskId) {
+          if (
+            agent.activeTask !== undefined &&
+            (await taskLive(tx, agent.activeTask))
+          ) {
+            return { status: "busy" } as const;
+          }
+          if (tier !== undefined) agent.tier = tier;
+          agent.lastSentAt = Date.now();
+          agent.activeTask = api.taskId;
+        }
+        await useTierModel(tx, api.conversationId, agent.conversationId, name);
+        return { status: "ok", conversationId: agent.conversationId } as const;
+      }, context);
+      if (outcome.status === "noTier") {
+        return failure(
+          `A new helper needs a tier. ${name} does not exist yet.`,
+        );
+      }
+      if (outcome.status === "busy") {
+        return failure(`${name} is still working on another call.`);
+      }
+
+      const release = deps.hold();
+      try {
+        const child = await api.conversation(outcome.conversationId, context);
+        if (child === undefined) {
+          return failure(`The conversation of ${name} is missing.`);
+        }
+        const settled = await (
+          await child.submit(
+            { type: "input", content: message, requestId, whenBusy: "steer" },
+            context,
+          )
+        )
+          .wait(context)
+          .catch((error: unknown) => {
+            if (context.abortSignal?.aborted === true) {
+              deps
+                .abortConversation?.(outcome.conversationId)
+                .catch((abortError: unknown) => {
+                  deps.logger.warn(
+                    { subagent: name, err: abortError },
+                    "Could not stop a helper subagent",
+                  );
+                });
+            }
+            throw error;
+          });
+        if (settled.status === "unanswered") {
+          if (settled.reason === "aborted") {
+            return failure(`The work of ${name} was cancelled.`);
+          }
+          return failure(
+            `${name} failed. ${failureText(deps.redactor, settled.reason, settled.detail)}`,
+          );
+        }
+        if (settled.type !== "input") return failure(`${name} gave no report.`);
+        const answer = await api.commit(async (tx) => {
+          const entry = await tx.entry(AssistantEntry, settled.answer);
+          const reply = entry?.model?.[0] as AssistantMessage | undefined;
+          return reply === undefined ? "" : answerText(reply);
+        }, context);
+        return text(
+          formatReport(
+            name,
+            "finished",
+            deps.redactor.redact(answer === "" ? "(no text)" : answer),
+          ),
+        );
+      } finally {
+        release();
+        await api
+          .commit(async (tx) => {
+            const state = await tx.doc(SubagentsDoc, api.conversationId);
+            const agent = state.agents.find((entry) => entry.name === name);
+            if (agent?.activeTask === api.taskId) delete agent.activeTask;
+          }, BACKGROUND_CONTEXT)
+          .catch(() => undefined);
+      }
+    },
+  });
+
+  return defineExtension({
+    name: SUBAGENT_RUN_EXTENSION_NAME,
+    tools: [tool],
+  });
+}
+
+async function taskLive(tx: Tx, taskId: TaskId): Promise<boolean> {
+  const task = await tx.task(taskId);
+  return (
+    task !== undefined &&
+    task.state.status !== "terminal" &&
+    task.state.status !== "completing"
+  );
 }
 
 export function describeSubagents(agents: readonly SubagentRecord[]): string {

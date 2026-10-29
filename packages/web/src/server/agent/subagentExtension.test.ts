@@ -41,7 +41,9 @@ import { createInstructionsExtension } from "@/server/agent/instructionsExtensio
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import {
   createSubagentExtension,
+  createSubagentRunExtension,
   describeSubagents,
+  SUBAGENT_RUN_EXTENSION_NAME,
   SUBAGENT_REPORT_KIND,
   SubagentsDoc,
 } from "@/server/agent/subagentExtension";
@@ -91,6 +93,12 @@ function answer(text: string) {
   return fauxAssistantMessage(fauxText(text));
 }
 
+function nested(text: string) {
+  return text
+    .replaceAll("<subagent_report", "&lt;subagent_report")
+    .replaceAll("</subagent_report", "&lt;/subagent_report");
+}
+
 function report(name: string, status: string, body: string) {
   return `<subagent_report name="${name}" status="${status}">\n${body}\n</subagent_report>`;
 }
@@ -124,11 +132,13 @@ describe("subagent extension", () => {
   });
   let main: Handler;
   let child: Handler;
+  let helper: Handler;
   let dir: string;
   let holds: { active: number; total: number };
   let warnings: Record<string, unknown>[];
   let harness: Harness | undefined;
   const childRequests: Request[] = [];
+  const helperRequests: Request[] = [];
 
   const route: FauxResponseFactory = (transcript, options, _state, used) => {
     const messages = transcript.messages;
@@ -140,8 +150,12 @@ describe("subagent extension", () => {
       signal: options?.signal,
     };
     if (request.tools.includes("subagent")) return main(request);
-    childRequests.push(request);
-    return child(request);
+    if (request.tools.includes("run_subagent")) {
+      childRequests.push(request);
+      return child(request);
+    }
+    helperRequests.push(request);
+    return helper(request);
   };
 
   beforeEach(async () => {
@@ -149,8 +163,10 @@ describe("subagent extension", () => {
     holds = { active: 0, total: 0 };
     warnings = [];
     childRequests.length = 0;
+    helperRequests.length = 0;
     main = ({ text }) => answer(`main saw: ${text}`);
     child = () => answer("child done");
+    helper = () => answer("helper done");
     faux.setResponses(Array.from({ length: 200 }, () => route));
   });
 
@@ -282,6 +298,31 @@ describe("subagent extension", () => {
         } as Pick<Logger, "warn">,
       }),
     );
+    registry.install(
+      createSubagentRunExtension({
+        abortConversation: async (id) => {
+          const conversation = await harness
+            ?.conversation(id, context)
+            .catch(() => undefined);
+          await conversation?.abort(context);
+        },
+        hold: () => {
+          holds.active++;
+          holds.total++;
+          let released = false;
+          return () => {
+            if (!released) holds.active--;
+            released = true;
+          };
+        },
+        redactor: { redact: (text) => text.replaceAll("hunter2", "[secret]") },
+        logger: {
+          warn: (fields: object, message: string) => {
+            warnings.push({ ...fields, message });
+          },
+        } as Pick<Logger, "warn">,
+      }),
+    );
     const env = new NodeExecutionEnv({ cwd: dir });
     harness = await Harness.open(
       storage,
@@ -289,7 +330,12 @@ describe("subagent extension", () => {
       context,
     );
     harness.resume();
-    return harness.root(context, { agent: { model: tierModel("medium") } });
+    return harness.root(context, {
+      agent: {
+        model: tierModel("medium"),
+        extensions: { remove: [{ name: SUBAGENT_RUN_EXTENSION_NAME }] },
+      },
+    });
   }
 
   async function say(root: Conversation, text: string) {
@@ -391,7 +437,7 @@ describe("subagent extension", () => {
 
     const [request] = childRequests;
     expect(request?.model).toBe(model.id);
-    expect(request?.tools).toEqual(["bash"]);
+    expect(request?.tools).toEqual(["bash", "run_subagent"]);
     expect(
       request?.messages.filter((message) => message.role !== "system"),
     ).toMatchObject([{ role: "user", content: "Count the files" }]);
@@ -571,6 +617,211 @@ describe("subagent extension", () => {
         /^c \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: task c\nb \(medium\): idle \(send resumes it\)\na \(medium\): idle \(send resumes it\)$/,
       ),
     );
+  });
+
+  describe("helpers", () => {
+    function scriptChild(steps: ToolCall["arguments"][], done = "all done") {
+      child = ({ text, messages }) => {
+        const results = messages.filter(
+          (message) => message.role === "toolResult",
+        ).length;
+        const step = steps[results];
+        return step === undefined
+          ? answer(`${done}: ${text}`)
+          : call("run_subagent", step);
+      };
+    }
+
+    const startWorker = {
+      go: {
+        action: "start",
+        tier: "medium",
+        name: "worker",
+        message: "Write the draft",
+      },
+    };
+
+    it("runs a helper and returns its report as the tool result, and the main agent has no run_subagent", async () => {
+      scriptChild([
+        { name: "cold-read", tier: "large", message: "Read the draft" },
+      ]);
+      helper = () => answer("Reads well.");
+      const mainTools: string[][] = [];
+      scriptMain(startWorker);
+      const baseMain = main;
+      main = (request) => {
+        mainTools.push(request.tools);
+        return baseMain(request);
+      };
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect
+        .poll(() => reports(root))
+        .toEqual([
+          report(
+            "worker",
+            "finished",
+            `all done: ${nested(report("cold-read", "finished", "Reads well."))}`,
+          ),
+        ]);
+
+      expect(helperRequests).toHaveLength(1);
+      expect(helperRequests[0]?.model).toBe("faux-other");
+      expect(helperRequests[0]?.tools).toEqual(["bash"]);
+      expect(helperRequests[0]?.text).toBe("Read the draft");
+      expect(JSON.stringify(helperRequests[0]?.messages)).toContain(
+        'You are the helper \\"cold-read\\" of a subagent',
+      );
+      expect(mainTools.flat()).not.toContain("run_subagent");
+      expect(holds.active).toBe(0);
+    });
+
+    it("continues a helper with its earlier work and changes its tier", async () => {
+      scriptChild([
+        { name: "review", tier: "medium", message: "First pass" },
+        { name: "review", tier: "large", message: "Second pass" },
+      ]);
+      helper = ({ text }) => answer(`reviewed ${text}`);
+      scriptMain(startWorker);
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect.poll(() => reports(root)).toHaveLength(1);
+
+      expect(helperRequests.map((request) => request.model)).toEqual([
+        model.id,
+        "faux-other",
+      ]);
+      expect(JSON.stringify(helperRequests[1]?.messages)).toContain(
+        "First pass",
+      );
+      expect(helperRequests[1]?.text).toBe("Second pass");
+    });
+
+    it("rejects a new helper without a tier and a second call while the helper works", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      helper = async () => {
+        await gate.promise;
+        return answer("slow done");
+      };
+      let calls = 0;
+      child = ({ messages }) => {
+        const last = messages.findLast((message) => message.role !== "system");
+        if (last?.role === "toolResult") return answer("finished");
+        calls++;
+        if (calls > 1) return answer("finished");
+        return fauxAssistantMessage(
+          [
+            fauxToolCall("run_subagent", { name: "nobody", message: "x" }),
+            fauxToolCall("run_subagent", {
+              name: "slow",
+              tier: "medium",
+              message: "one",
+            }),
+            fauxToolCall("run_subagent", {
+              name: "slow",
+              tier: "medium",
+              message: "two",
+            }),
+          ],
+          { stopReason: "toolUse" },
+        );
+      };
+      scriptMain(startWorker);
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect.poll(() => helperRequests.length).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      gate.resolve(undefined);
+      await expect.poll(() => reports(root)).toHaveLength(1);
+
+      const childResults = childRequests
+        .flatMap((request) => request.messages)
+        .filter((message) => message.role === "toolResult")
+        .map((message) =>
+          message.content
+            .flatMap((part) => (part.type === "text" ? [part.text] : []))
+            .join(""),
+        );
+      expect(childResults).toContain(
+        "A new helper needs a tier. nobody does not exist yet.",
+      );
+      expect(childResults).toContain("slow is still working on another call.");
+      expect(childResults).toContain(report("slow", "finished", "slow done"));
+      expect(helperRequests).toHaveLength(1);
+    });
+
+    it("cancels the helper when the main agent cancels the subagent", async () => {
+      let aborted = false;
+      helper = ({ signal }) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            resolve(
+              fauxAssistantMessage(fauxText(""), {
+                stopReason: "aborted",
+                errorMessage: "aborted",
+              }),
+            );
+          });
+        });
+      scriptChild([{ name: "long", tier: "medium", message: "Wait" }]);
+      scriptMain({
+        ...startWorker,
+        cancel: { action: "cancel", name: "worker" },
+      });
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect.poll(() => helperRequests.length).toBe(1);
+      await say(root, "cancel");
+
+      await expect.poll(() => aborted).toBe(true);
+      await expect.poll(() => holds.active).toBe(0);
+    });
+
+    it("waits for the same helper call after a restart", async () => {
+      const file = join(dir, "agent.sqlite");
+      helper = ({ signal }) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => {
+            resolve(
+              fauxAssistantMessage(fauxText(""), {
+                stopReason: "aborted",
+                errorMessage: "aborted",
+              }),
+            );
+          });
+        });
+      scriptChild([{ name: "long", tier: "medium", message: "Work" }]);
+      scriptMain(startWorker);
+      let root = await open(await openNodeSqliteStorage(file));
+
+      await say(root, "go");
+      await expect.poll(() => helperRequests.length).toBe(1);
+      await harness?.close(context);
+
+      helper = () => answer("finished after restart");
+      root = await open(await openNodeSqliteStorage(file));
+
+      await expect
+        .poll(() => reports(root))
+        .toEqual([
+          report(
+            "worker",
+            "finished",
+            `all done: ${nested(report("long", "finished", "finished after restart"))}`,
+          ),
+        ]);
+      expect(
+        helperRequests
+          .at(-1)
+          ?.messages.filter((message) => message.role === "user"),
+      ).toMatchObject([{ content: "Work" }]);
+      expect(warnings).toEqual([]);
+    });
   });
 
   it("runs several subagents at the same time", async () => {
