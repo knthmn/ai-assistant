@@ -8,9 +8,14 @@ import {
 } from "@earendil-works/pi-durable/tools";
 import { err, ok, type Result } from "neverthrow";
 
-import type { MessageDto } from "@/definitions/message.defn";
+import {
+  type AgentStatus,
+  IDLE_AGENT_STATUS,
+  type MessageDto,
+} from "@/definitions/message.defn";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
+import type { AgentState } from "@/server/agent/agentState";
 import {
   type AssistantReply,
   createAssistantExtension,
@@ -44,13 +49,18 @@ import { userTimeZone } from "@/server/timers/schedule";
 export class AssistantService {
   #started: Promise<void> | undefined;
   #isStarted = false;
-  #inFlight = 0;
+  #status: AgentStatus = IDLE_AGENT_STATUS;
+  #lastPlaced: string | undefined;
   constructor(private deps: Cradle) {}
 
   public start(): Promise<void> {
     this.#started ??= this.#extensions()
       .then((extensions) => this.deps.agent.start(extensions))
       .then(() => {
+        this.deps.agent.watch((state) => {
+          this.#onAgentState(state);
+        });
+        this.#onAgentState(this.deps.agent.state(), true);
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
@@ -194,12 +204,36 @@ export class AssistantService {
     }
   }
 
-  public isWorking(): boolean {
-    return this.#inFlight > 0;
+  public status(): AgentStatus {
+    return this.#status;
+  }
+
+  #onAgentState(state: AgentState, initial = false) {
+    if (initial || state.lastPlacedChatMessageId !== this.#lastPlaced) {
+      this.#lastPlaced = state.lastPlacedChatMessageId;
+      try {
+        this.deps.message.markRead(this.deps.agent.placedChatMessageIds());
+      } catch (error) {
+        this.deps.logger.error(
+          { err: error },
+          "Could not mark the placed chat messages as read",
+        );
+      }
+    }
+    if (
+      state.working === this.#status.working &&
+      state.subagentsWorking === this.#status.subagents
+    ) {
+      return;
+    }
+    this.#status = {
+      working: state.working,
+      subagents: state.subagentsWorking,
+    };
+    this.deps.chatEvents.publish("chat", { type: "status", ...this.#status });
   }
 
   public async replyTo(message: MessageDto): Promise<void> {
-    this.#setInFlight(this.#inFlight + 1);
     const release = this.deps.sandbox.hold();
     try {
       await this.start();
@@ -240,18 +274,6 @@ export class AssistantService {
       );
     } finally {
       release();
-      this.#setInFlight(this.#inFlight - 1);
-    }
-  }
-
-  #setInFlight(count: number) {
-    const wasWorking = this.isWorking();
-    this.#inFlight = count;
-    if (wasWorking !== this.isWorking()) {
-      this.deps.chatEvents.publish("chat", {
-        type: "status",
-        working: this.isWorking(),
-      });
     }
   }
 

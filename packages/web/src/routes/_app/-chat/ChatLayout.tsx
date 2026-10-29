@@ -8,16 +8,12 @@ import { clearShownNotifications } from "@/lib/push";
 
 import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
 import { ChatPane } from "./ChatPane";
-import { setMainUnread, takeComposerFocus } from "./chatSession";
-import {
-  marksMainUnread,
-  messagesOptions,
-  newestId,
-  threadsOptions,
-} from "./chatView";
+import { takeComposerFocus } from "./chatSession";
+import { messagesOptions, newestId, threadsOptions } from "./chatView";
 import { StreamContext } from "./streamContext";
 import { threadMessages } from "./threadData";
 import { useChatStream } from "./useChatStream";
+import { useMediaQuery } from "./useMediaQuery";
 
 const MAIN_VIEW = { kind: "main" } as const;
 
@@ -28,13 +24,10 @@ function isChatPath(pathname: string) {
 export function ChatLayout() {
   const mainMatch = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const panelOpen = mainMatch === undefined;
+  const wide = useMediaQuery(WIDE_SCREEN_QUERY);
   const threads = useQuery(threadsOptions);
   const main = useInfiniteQuery(messagesOptions(MAIN_THREAD));
   const mainMessages = threadMessages(main.data);
-
-  useEffect(() => {
-    if (!panelOpen) setMainUnread(false);
-  }, [panelOpen]);
 
   const stream = useChatStream({
     after: newestId([
@@ -42,10 +35,6 @@ export function ChatLayout() {
       ...(threads.data ?? []).map((entry) => entry.lastMessageId),
     ]),
     enabled: main.data !== undefined && !threads.isPending,
-    onMessage: (message) => {
-      const wide = window.matchMedia(WIDE_SCREEN_QUERY).matches;
-      if (marksMainUnread(message, { panelOpen, wide })) setMainUnread(true);
-    },
   });
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -108,6 +97,7 @@ export function ChatLayout() {
         >
           <ChatPane
             view={MAIN_VIEW}
+            hidden={panelOpen && !wide}
             focusMessageId={mainMatch?.search.message}
           />
         </div>

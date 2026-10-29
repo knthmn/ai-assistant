@@ -742,19 +742,23 @@ describe("AssistantService", () => {
 
 describe("AssistantService status", () => {
   const replies: PromiseWithResolvers<AgentReply>[] = [];
+  let agentState = agentStateStub();
   const { getContainer, nukeAppState } = useTestDependencies({
-    agent: () => ({
-      start: () => Promise.resolve(),
-      submit: () => {
-        const reply = Promise.withResolvers<AgentReply>();
-        replies.push(reply);
-        return reply.promise;
-      },
-      enqueue: () => Promise.resolve(),
-      configureModel: () => Promise.resolve(),
-      ...agentStateStub(),
-      close: () => Promise.resolve(),
-    }),
+    agent: () => {
+      agentState = agentStateStub();
+      return {
+        start: () => Promise.resolve(),
+        submit: () => {
+          const reply = Promise.withResolvers<AgentReply>();
+          replies.push(reply);
+          return reply.promise;
+        },
+        enqueue: () => Promise.resolve(),
+        configureModel: () => Promise.resolve(),
+        ...agentState,
+        close: () => Promise.resolve(),
+      };
+    },
   });
   const events: ChatSignal[] = [];
   let unsubscribe: () => void;
@@ -782,23 +786,51 @@ describe("AssistantService status", () => {
     );
   }
 
-  it("reports working while replies run", async () => {
+  it("reports the agent state as status", async () => {
     const { assistant } = getContainer().cradle;
+    await assistant.start();
 
-    const first = reply("first");
-    const second = reply("second");
-    await expect.poll(() => replies).toHaveLength(2);
-    expect(assistant.isWorking()).toBe(true);
-    replies[0]?.resolve({ status: "done" });
-    await first;
-    expect(assistant.isWorking()).toBe(true);
-    replies[1]?.resolve({ status: "done" });
-    await second;
+    agentState.setState({ working: true });
+    agentState.setState({ working: true, subagentsWorking: 2 });
+    agentState.setState({ replyReminded: true });
+    agentState.setState({ working: false, subagentsWorking: 0 });
 
-    expect(assistant.isWorking()).toBe(false);
     expect(events).toEqual([
-      { type: "status", working: true },
-      { type: "status", working: false },
+      { type: "status", working: true, subagents: 0 },
+      { type: "status", working: true, subagents: 2 },
+      { type: "status", working: false, subagents: 0 },
+    ]);
+    expect(assistant.status()).toEqual({ working: false, subagents: 0 });
+  });
+
+  it("marks exactly the placed chat messages as read", async () => {
+    const { assistant, message } = getContainer().cradle;
+    await assistant.start();
+    const append = (text: string) =>
+      message.append({ author: "user", level: "normal", text });
+    const first = append("a");
+    const withdrawn = append("b");
+    const last = append("c");
+
+    agentState.setPlaced([first.id, last.id]);
+    agentState.setState({ lastPlacedChatMessageId: last.id });
+
+    const readAt = new Map(
+      message
+        .list({ limit: 10 })
+        .messages.map((entry) => [entry.id, entry.readAt]),
+    );
+    expect(readAt.get(first.id)).toBeInstanceOf(Date);
+    expect(readAt.get(withdrawn.id)).toBeNull();
+    expect(readAt.get(last.id)).toBeInstanceOf(Date);
+    expect(events).toEqual([
+      {
+        type: "read",
+        messages: [
+          { id: first.id, readAt: expect.any(Date) as Date },
+          { id: last.id, readAt: expect.any(Date) as Date },
+        ],
+      },
     ]);
   });
 
@@ -823,9 +855,7 @@ describe("AssistantService status", () => {
     await pending;
 
     expect(events).toEqual([
-      { type: "status", working: true },
       { type: "replyFailed", messageId: expect.any(String) as string },
-      { type: "status", working: false },
     ]);
   });
 });
@@ -864,5 +894,39 @@ describe("AssistantService timers", () => {
     failStart = false;
     await failing.start();
     expect(starts).toEqual([cradle.timer]);
+  });
+});
+
+describe("AssistantService start", () => {
+  const agentState = agentStateStub();
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: () => ({
+      start: () => Promise.resolve(),
+      submit: () => Promise.resolve({ status: "done" }),
+      enqueue: () => Promise.resolve(),
+      configureModel: () => Promise.resolve(),
+      ...agentState,
+      close: () => Promise.resolve(),
+    }),
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("marks the placed chat messages as read when it starts", async () => {
+    const { assistant, message } = getContainer().cradle;
+    const placed = message.append({
+      author: "user",
+      level: "normal",
+      text: "a",
+    });
+    agentState.setPlaced([placed.id]);
+
+    await assistant.start();
+
+    expect(message.list({ limit: 10 }).messages[0]?.readAt).toBeInstanceOf(
+      Date,
+    );
   });
 });

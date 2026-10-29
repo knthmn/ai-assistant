@@ -26,7 +26,6 @@ type ScrollState = {
   oldest: string | undefined;
   newest: string | undefined;
   lastPending: string | undefined;
-  working: boolean;
   replyFailed: boolean;
   distanceFromBottom: number;
 };
@@ -34,7 +33,6 @@ type ScrollState = {
 export function MessageList({
   messages,
   pending,
-  working,
   replyFailed,
   hasOlder,
   olderFailed,
@@ -56,7 +54,6 @@ export function MessageList({
   label?: string | undefined;
   messages: MessageDto[];
   pending: PendingMessage[];
-  working: boolean;
   replyFailed: boolean;
   hasOlder: boolean;
   olderFailed: boolean;
@@ -134,11 +131,7 @@ export function MessageList({
       pinnedAnchor.current = undefined;
       scroller.scrollTop = scroller.scrollHeight;
       nearBottom.current = true;
-    } else if (
-      before.newest !== newest ||
-      before.working !== working ||
-      before.replyFailed !== replyFailed
-    ) {
+    } else if (before.newest !== newest || before.replyFailed !== replyFailed) {
       setShowJump(true);
     }
     if (
@@ -158,7 +151,6 @@ export function MessageList({
       oldest,
       newest,
       lastPending,
-      working,
       replyFailed,
       distanceFromBottom:
         scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
@@ -168,7 +160,6 @@ export function MessageList({
     newest,
     newestMessage,
     lastPending,
-    working,
     replyFailed,
     t,
     scrollKey,
@@ -386,6 +377,9 @@ export function MessageList({
                       key={message.id}
                       message={message}
                       showTime={position === entry.messages.length - 1}
+                      showRead={
+                        message.author === "user" && message.readAt !== null
+                      }
                       highlighted={message.id === highlightedId}
                       toolbarTabbable={message.id === toolbarStop}
                       onToolbarFocus={setToolbarChoice}
@@ -410,11 +404,7 @@ export function MessageList({
           ))}
         </div>
         <div role="status" className="mx-auto max-w-4xl px-4 pb-6 text-sm">
-          {working ? (
-            <p className="text-muted-foreground motion-safe:animate-pulse">
-              <Trans>Thinking…</Trans>
-            </p>
-          ) : replyFailed ? (
+          {replyFailed ? (
             <p className="text-destructive">
               <Trans>
                 The assistant could not reply. Check the server log.

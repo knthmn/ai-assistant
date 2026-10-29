@@ -57,6 +57,7 @@ function message(id: string): MessageDto {
     clientKey: null,
     files: [],
     createdAt: new Date(0),
+    readAt: null,
   };
 }
 
@@ -177,7 +178,7 @@ describe("useChatStream", () => {
     render();
     await flush();
 
-    connections[0]?.push({ type: "threads", threads: [] });
+    connections[0]?.push({ type: "threads", threads: [], mainUnread: false });
     connections[0]?.push({
       type: "moved",
       messages: [
@@ -195,6 +196,37 @@ describe("useChatStream", () => {
         .getQueryData<ThreadData>(other.queryKey)
         ?.pages[0]?.messages.map((entry) => entry.id),
     ).toEqual(["a"]);
+  });
+
+  it("applies read receipts to every thread and keeps the main unread state", async () => {
+    const other = messagesOptions("01900002-0000-7000-8000-0000000000b3");
+    queryClient.setQueryData<ThreadData>(other.queryKey, {
+      pages: [{ messages: [message("t")], hasMore: false }],
+      pageParams: [undefined],
+    });
+    const { result } = render();
+    await flush();
+    const readAt = new Date(7);
+
+    connections[0]?.push({
+      type: "read",
+      messages: [
+        { id: "a", readAt },
+        { id: "t", readAt },
+      ],
+    });
+    connections[0]?.push({ type: "threads", threads: [], mainUnread: true });
+    await flush();
+
+    expect(
+      queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages[0]
+        ?.readAt,
+    ).toEqual(readAt);
+    expect(
+      queryClient.getQueryData<ThreadData>(other.queryKey)?.pages[0]
+        ?.messages[0]?.readAt,
+    ).toEqual(readAt);
+    expect(result.current.mainUnread).toBe(true);
   });
 
   it("adds a streamed thread message to that thread only", async () => {
@@ -325,7 +357,7 @@ describe("useChatStream", () => {
     render();
     await flush();
     await flush(STALL_TIMEOUT_MS - 1);
-    connections[0]?.push({ type: "status", working: false });
+    connections[0]?.push({ type: "status", working: false, subagents: 0 });
     await flush(STALL_TIMEOUT_MS - 1);
     expect(connections).toHaveLength(1);
 
@@ -407,10 +439,14 @@ describe("useChatStream", () => {
     const { result } = render();
     await flush();
 
-    connections[0]?.push({ type: "status", working: true });
+    connections[0]?.push({ type: "status", working: true, subagents: 2 });
     connections[0]?.push({ type: "replyFailed", messageId: "a" });
     await flush();
-    expect(result.current).toEqual({ working: true, failedMessageId: "a" });
+    expect(result.current).toEqual({
+      status: { working: true, subagents: 2 },
+      mainUnread: false,
+      failedMessageId: "a",
+    });
 
     connections[0]?.push({ type: "message", message: message("b") });
     await flush();

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import {
   afterEach,
@@ -95,6 +95,7 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
     clientKey: null,
     files: [],
     createdAt: new Date(0),
+    readAt: null,
   };
 }
 
@@ -111,7 +112,6 @@ function renderList(
       scrollKey="test"
       messages={messages}
       pending={[]}
-      working={false}
       replyFailed={false}
       hasOlder={false}
       olderFailed={false}
@@ -192,7 +192,6 @@ describe("MessageList", () => {
           message("0003", "assistant"),
         ]}
         pending={[]}
-        working={false}
         replyFailed={false}
         hasOlder={false}
         olderFailed={false}
@@ -318,7 +317,6 @@ describe("MessageList", () => {
             state: "sending",
           },
         ]}
-        working={false}
         replyFailed={false}
         hasOlder={false}
         olderFailed={false}
@@ -396,5 +394,42 @@ describe("MessageList", () => {
     });
 
     expect(scroller.scrollTop).toBe(500);
+  });
+
+  it("marks every read user message", () => {
+    const read = (id: string) => ({
+      ...message(id, "user"),
+      readAt: new Date(1),
+    });
+    render(
+      <MessageList
+        scrollKey="test"
+        messages={[
+          read("0001"),
+          read("0002"),
+          message("0003", "user"),
+          message("0004", "assistant"),
+          read("0005"),
+        ]}
+        pending={[]}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+
+    const marked = screen
+      .getAllByText("Read")
+      .map((mark) => mark.closest("article")?.getAttribute("data-message-id"));
+    expect(marked).toEqual(["0001", "0002", "0005"]);
+    const unread = document.querySelector('[data-message-id="0003"]');
+    expect(unread).not.toBeNull();
+    expect(within(unread as HTMLElement).queryByText("Read")).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chatProgress,
+  placedChatMessageIds,
   REPLY_REMINDER,
   rootWorking,
   subagentsWorking,
@@ -108,6 +109,21 @@ describe("chatProgress", () => {
     expect(
       chatProgress(view([chatUser("a"), reminder, chatUser("b")])),
     ).toMatchObject({ awaitingReply: true, replyReminded: false });
+  });
+});
+
+describe("placedChatMessageIds", () => {
+  it("lists the chat messages in the view in order", () => {
+    expect(
+      placedChatMessageIds(
+        view([
+          chatUser("a"),
+          toolResult("add_message"),
+          { kind: "chat.user", data: {} },
+          chatUser("b"),
+        ]),
+      ),
+    ).toEqual(["a", "b"]);
   });
 });
 

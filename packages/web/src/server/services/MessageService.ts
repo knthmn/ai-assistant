@@ -1,4 +1,15 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import { v7 } from "uuid";
 
 import type { AttachmentDto } from "@/definitions/attachment.defn";
@@ -8,6 +19,7 @@ import type {
   MessageLevel,
   MessagePageDto,
   MessageQuery,
+  MessageReadDto,
 } from "@/definitions/message.defn";
 import {
   MAIN_THREAD,
@@ -33,6 +45,7 @@ const messageColumns = {
   threadId: messageTable.threadId,
   sourceId: messageTable.sourceId,
   createdAt: messageTable.createdAt,
+  readAt: messageTable.readAt,
 };
 
 const attachmentColumns = {
@@ -122,7 +135,7 @@ export class MessageService {
     if (inserted !== undefined) {
       const message = this.#toDto(inserted);
       this.deps.chatEvents.publish("chat", { type: "messageAdded" });
-      if (threadsChanged) {
+      if (threadsChanged || message.author === "assistant") {
         this.deps.chatEvents.publish("chat", { type: "threads" });
       }
       if (message.author === "assistant") {
@@ -152,6 +165,42 @@ export class MessageService {
       throw new Error(`No message with source ${sourceId}`);
     }
     return existing;
+  }
+
+  public markRead(ids: readonly string[], readAt = new Date()): void {
+    if (ids.length === 0) return;
+    const marked = this.deps.database
+      .update(messageTable)
+      .set({ readAt })
+      .where(
+        and(
+          inArray(messageTable.id, [...ids]),
+          eq(messageTable.author, "user"),
+          isNull(messageTable.readAt),
+        ),
+      )
+      .returning({ id: messageTable.id })
+      .all();
+    if (marked.length === 0) return;
+    this.deps.chatEvents.publish("chat", {
+      type: "read",
+      messages: marked.map((row) => ({ id: row.id, readAt })),
+    });
+  }
+
+  public recentlyRead(limit: number): MessageReadDto[] {
+    return this.deps.database
+      .select({ id: messageTable.id, readAt: messageTable.readAt })
+      .from(messageTable)
+      .where(
+        and(eq(messageTable.author, "user"), isNotNull(messageTable.readAt)),
+      )
+      .orderBy(desc(messageTable.id))
+      .limit(limit)
+      .all()
+      .flatMap((row) =>
+        row.readAt === null ? [] : [{ id: row.id, readAt: row.readAt }],
+      );
   }
 
   public findBySourceId(sourceId: string): MessageDto | undefined {

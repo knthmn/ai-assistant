@@ -7,6 +7,7 @@ import {
   FOCUS_SEARCH_MAX_MESSAGES,
   focusStep,
   insertMessage,
+  markRead,
   messageGroups,
   placeMessages,
   removeMessages,
@@ -26,6 +27,7 @@ function message(id: string): MessageDto {
     clientKey: null,
     files: [],
     createdAt: new Date(0),
+    readAt: null,
   };
 }
 
@@ -217,5 +219,34 @@ describe("placeMessages", () => {
       ["5", "1"],
     ]);
     expect(ids(placeMessages(thread([]), [message("1")]))).toEqual([["1"]]);
+  });
+});
+
+describe("markRead", () => {
+  it("sets the read time of the listed unread messages in every page", () => {
+    const data = thread(["3", "2"], ["1"]);
+    const readAt = new Date(5);
+
+    const result = markRead(data, [
+      { id: "1", readAt },
+      { id: "3", readAt },
+      { id: "9", readAt },
+    ]);
+
+    expect(
+      threadMessages(result).map((entry) => [entry.id, entry.readAt]),
+    ).toEqual([
+      ["1", readAt],
+      ["2", null],
+      ["3", readAt],
+    ]);
+  });
+
+  it("keeps an earlier read time and the same data when nothing changes", () => {
+    const earlier = new Date(1);
+    const data = markRead(thread(["1"]), [{ id: "1", readAt: earlier }]);
+
+    expect(markRead(data, [{ id: "1", readAt: new Date(2) }])).toBe(data);
+    expect(markRead(data, [{ id: "7", readAt: new Date(2) }])).toBe(data);
   });
 });

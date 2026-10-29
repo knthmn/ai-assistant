@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
-import { type LucideIcon, SpoolIcon } from "lucide-react";
+import { CircleCheckIcon, type LucideIcon, SpoolIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Markdown } from "@/components/Markdown";
@@ -31,6 +31,7 @@ const HIGHLIGHT_CLASS =
 export function MessageBubble({
   message,
   showTime = true,
+  showRead = false,
   highlighted = false,
   toolbarTabbable = false,
   onToolbarFocus,
@@ -39,6 +40,7 @@ export function MessageBubble({
   onToolbarFocus?: ((messageId: string) => void) | undefined;
   message: MessageDto;
   showTime?: boolean;
+  showRead?: boolean;
   highlighted?: boolean;
   toolbarTabbable?: boolean;
   onMove?: ((message: MessageDto) => void) | undefined;
@@ -127,6 +129,19 @@ export function MessageBubble({
       attachments={<StoredAttachments files={message.files} align="end" />}
       toolbar={toolbar}
       articleProps={articleProps}
+      marker={
+        showRead && (
+          <span className="mb-1 shrink-0">
+            <CircleCheckIcon
+              aria-hidden
+              className="size-4 fill-muted-foreground stroke-background"
+            />
+            <span className="sr-only">
+              <Trans>Read</Trans>
+            </span>
+          </span>
+        )
+      }
     >
       {time}
     </UserBubble>
@@ -186,9 +201,11 @@ function UserBubble({
   attachments,
   toolbar,
   articleProps,
+  marker,
   children,
 }: {
   toolbar?: React.ReactNode;
+  marker?: React.ReactNode;
   articleProps?: React.HTMLAttributes<HTMLElement> & {
     ref?: React.Ref<HTMLElement>;
   };
@@ -213,19 +230,22 @@ function UserBubble({
       <span className="sr-only">
         <Trans>You said:</Trans>
       </span>
-      <div className="relative flex max-w-[85%] flex-col items-end gap-1">
-        {attachments}
-        {text !== "" && (
-          <p
-            className={cn(
-              "rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
-              className,
-            )}
-          >
-            {text}
-          </p>
-        )}
-        {toolbar}
+      <div className="flex max-w-[85%] flex-row-reverse items-end gap-1.5">
+        <div className="relative flex min-w-0 flex-col items-end gap-1">
+          {attachments}
+          {text !== "" && (
+            <p
+              className={cn(
+                "rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
+                className,
+              )}
+            >
+              {text}
+            </p>
+          )}
+          {toolbar}
+        </div>
+        {marker}
       </div>
       {children}
     </article>

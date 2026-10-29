@@ -2,12 +2,14 @@ import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { ChatSummaryDto } from "@/definitions/message.defn";
 
 import { AppLogo } from "./AppLogo";
 import { WIDE_SCREEN_QUERY } from "./breakpoints";
+import { ChatNavIndicator, ChatNavUnreadText } from "./ChatNavIndicator";
 import { extraActiveProps, navItems } from "./navItems";
 import { visiblePageHeading } from "./pageHeading";
 
@@ -23,8 +25,13 @@ function isPlainClick(event: MouseEvent) {
   );
 }
 
-export function MobileBar() {
+export function MobileBar({
+  chatSummary,
+}: {
+  chatSummary: ChatSummaryDto | undefined;
+}) {
   const [open, setOpen] = useState(false);
+  const statusId = useId();
   const closeReason = useRef<CloseReason>(null);
   const { t, i18n } = useLingui();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -68,10 +75,19 @@ export function MobileBar() {
               size="icon-touch"
               className="pointer-events-auto"
               aria-label={t`Open menu`}
+              aria-describedby={
+                chatSummary === undefined ? undefined : statusId
+              }
             />
           }
         >
-          <MenuIcon aria-hidden className="size-5" />
+          <span className="relative">
+            <MenuIcon aria-hidden className="size-5" />
+            <ChatNavIndicator summary={chatSummary} />
+          </span>
+          <span id={statusId} hidden>
+            <ChatNavUnreadText summary={chatSummary} />
+          </span>
         </Drawer.Trigger>
         <Drawer.Portal>
           <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-overlay opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-150 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-swiping:duration-0 motion-reduce:transition-none" />
@@ -132,12 +148,20 @@ export function MobileBar() {
                             setOpen(false);
                           }}
                         >
-                          <item.icon
-                            aria-hidden
-                            className="size-5"
-                            strokeWidth={1.75}
-                          />
+                          <span className="relative">
+                            <item.icon
+                              aria-hidden
+                              className="size-5"
+                              strokeWidth={1.75}
+                            />
+                            {item.to === "/" && (
+                              <ChatNavIndicator summary={chatSummary} />
+                            )}
+                          </span>
                           {i18n._(item.label)}
+                          {item.to === "/" && (
+                            <ChatNavUnreadText summary={chatSummary} />
+                          )}
                         </Link>
                       </li>
                     ))}

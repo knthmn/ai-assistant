@@ -107,15 +107,3 @@ export function newestId(ids: readonly (string | null | undefined)[]) {
   }
   return newest;
 }
-
-export function marksMainUnread(
-  message: Pick<MessageDto, "author" | "threadId">,
-  screen: { panelOpen: boolean; wide: boolean },
-): boolean {
-  return (
-    screen.panelOpen &&
-    !screen.wide &&
-    message.threadId === null &&
-    message.author === "assistant"
-  );
-}

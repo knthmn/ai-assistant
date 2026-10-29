@@ -18,6 +18,7 @@ import {
   type AgentState,
   chatProgress,
   IDLE_AGENT_STATE,
+  placedChatMessageIds,
   rootWorking,
   sameAgentState,
   subagentsWorking,
@@ -47,6 +48,7 @@ export type AgentHarness = {
   configureModel(selection: AgentModel): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
+  placedChatMessageIds(): string[];
   close(): Promise<void>;
 };
 
@@ -54,6 +56,7 @@ type Opened = {
   harness: Harness;
   root: Conversation;
   state: () => AgentState;
+  placed: () => string[];
   dispose: () => void;
 };
 
@@ -97,6 +100,7 @@ export function createAgentHarness(options: {
     const unsubscribeGraph = graph.subscribe(publish);
     return {
       state,
+      placed: () => placedChatMessageIds(view.value),
       dispose: () => {
         unsubscribeView();
         unsubscribeGraph();
@@ -253,6 +257,9 @@ export function createAgentHarness(options: {
       return () => {
         listeners.delete(listener);
       };
+    },
+    placedChatMessageIds() {
+      return active?.placed() ?? [];
     },
     async close() {
       const closing = opened;

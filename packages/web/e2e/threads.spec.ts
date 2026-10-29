@@ -33,6 +33,24 @@ function seedMessage(text: string, threadId: string | null = null) {
   }
 }
 
+function markEverythingRead() {
+  const database = openDatabase();
+  try {
+    const newest = database
+      .prepare("select max(id) as id from message")
+      .get() as { id: string | null };
+    if (newest.id === null) return;
+    database.prepare("update chat_thread set read_up_to_id = ?").run(newest.id);
+    database
+      .prepare(
+        "insert into chat_main (id, read_up_to_id) values ('main', ?) on conflict (id) do update set read_up_to_id = excluded.read_up_to_id",
+      )
+      .run(newest.id);
+  } finally {
+    database.close();
+  }
+}
+
 function seedThread(title: string) {
   const database = openDatabase();
   try {
@@ -317,8 +335,73 @@ test.describe("Chat threads on a wide screen", () => {
   });
 });
 
+test.describe("Chat menu item", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("shows unread messages on other pages until main was seen", async ({
+    page,
+  }) => {
+    markEverythingRead();
+    const text = `Unseen in main ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    await page.goto("/settings/general");
+    await waitForHydration(page);
+    const chat = page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: /^Chat/ });
+
+    await expect(chat).toHaveAccessibleName(/unread messages/);
+
+    await chat.click();
+    await expect(page.getByText(text)).toBeVisible();
+    await page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Settings" })
+      .click();
+
+    await expect(chat).toHaveAccessibleName("Chat");
+  });
+});
+
 test.describe("Chat threads on a small screen", () => {
   test.use({ viewport: { width: 400, height: 800 } });
+
+  test("keeps main unread while a thread covers it", async ({ page }) => {
+    markEverythingRead();
+    const threadId = seedThread(`Cover ${randomUUID().slice(0, 8)}`);
+    const text = `Behind the thread ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    const mainReads: string[] = [];
+    page.on("request", (request) => {
+      if (
+        request.url().includes("markThreadRead") &&
+        (request.postData() ?? "").includes('"main"')
+      ) {
+        mainReads.push(request.url());
+      }
+    });
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    const back = page.getByRole("link", {
+      name: "Back to chat, unread messages",
+    });
+
+    await expect(back).toBeVisible();
+    await expect(page.getByText(text)).toBeAttached();
+    expect(mainReads).toEqual([]);
+    await page.reload();
+    await waitForHydration(page);
+    await expect(back).toBeVisible();
+
+    await back.click();
+    await expect(page.getByText(text)).toBeVisible();
+    await expect.poll(() => mainReads.length).toBeGreaterThan(0);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    await expect(
+      page.getByRole("link", { name: "Close thread" }),
+    ).toBeVisible();
+  });
 
   test("replaces the menu with a back button in a thread", async ({ page }) => {
     const title = `Small ${randomUUID().slice(0, 8)}`;
@@ -328,7 +411,9 @@ test.describe("Chat threads on a small screen", () => {
 
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open menu" })).toBeHidden();
-    await page.getByRole("link", { name: "Close thread" }).click();
+    await page
+      .getByRole("link", { name: /^(Close thread|Back to chat)/ })
+      .click();
 
     await expect(page).toHaveURL("/");
     await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();

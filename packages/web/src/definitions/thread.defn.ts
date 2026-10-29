@@ -60,7 +60,7 @@ export const ThreadUpdateInput = z.object({
 export type ThreadUpdateInput = z.infer<typeof ThreadUpdateInput>;
 
 export const ThreadReadInput = z.object({
-  id: z.uuid().toLowerCase(),
+  id: ThreadRef,
   upToId: z.uuid().toLowerCase(),
 });
 export type ThreadReadInput = z.infer<typeof ThreadReadInput>;

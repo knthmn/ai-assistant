@@ -189,20 +189,6 @@ export function useReplyFailure(): string | undefined {
   );
 }
 
-const mainUnread = new ValueStore(false);
-
-export function setMainUnread(unread: boolean) {
-  mainUnread.set(unread);
-}
-
-export function useMainUnread(): boolean {
-  return useSyncExternalStore(
-    mainUnread.subscribe,
-    () => mainUnread.get(),
-    () => mainUnread.empty,
-  );
-}
-
 let streamEndedAt: number | undefined;
 
 let composerFocusPending = false;
@@ -262,7 +248,6 @@ export function clearChatSession() {
   attachments.clear();
   pendingMessages.clear();
   setReplyFailure(undefined);
-  setMainUnread(false);
   streamEndedAt = undefined;
   scrollPositions.clear();
   bottomInsets.clear();

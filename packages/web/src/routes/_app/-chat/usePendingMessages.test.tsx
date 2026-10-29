@@ -62,6 +62,7 @@ describe("usePendingMessages", () => {
         clientKey,
         files: [],
         createdAt: new Date(0),
+        readAt: null,
       } satisfies MessageDto),
     );
     const { result, queryClient } = render();
@@ -153,6 +154,7 @@ describe("usePendingMessages", () => {
       clientKey,
       files: [],
       createdAt: new Date(0),
+      readAt: null,
     });
 
     await waitFor(() => {

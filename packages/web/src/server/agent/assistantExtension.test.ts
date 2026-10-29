@@ -38,6 +38,7 @@ describe("formatUserInput", () => {
         clientKey: null,
         files: [],
         createdAt: new Date("2026-10-18T03:02:00Z"),
+        readAt: null,
       },
       null,
     );
@@ -60,6 +61,7 @@ describe("formatUserInput", () => {
         clientKey: null,
         files: [],
         createdAt: new Date("2026-01-05T15:07:00Z"),
+        readAt: null,
       },
       { id: "01900001-0000-7000-8000-000000000051", title: "Trip" },
     );
@@ -89,6 +91,7 @@ describe("formatUserInput", () => {
           },
         ],
         createdAt: new Date("2026-01-05T15:07:00Z"),
+        readAt: null,
       },
       { id: "01900001-0000-7000-8000-000000000051", title: "" },
     );

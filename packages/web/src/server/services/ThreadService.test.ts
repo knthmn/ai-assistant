@@ -137,6 +137,46 @@ describe("ThreadService", () => {
     expect(cradle().thread.get(thread.id)?.unread).toBe(true);
   });
 
+  it("tracks unread assistant messages in main", () => {
+    const thread = cradle().thread;
+    expect(thread.mainUnread()).toBe(false);
+    append("mine");
+    const other = cradle().thread.create({});
+    append("elsewhere", other.id, "assistant");
+    expect(thread.mainUnread()).toBe(false);
+
+    const first = append("one", "main", "assistant");
+    const second = append("two", "main", "assistant");
+    expect(thread.mainUnread()).toBe(true);
+
+    thread.markRead("main", second.id);
+    thread.markRead("main", first.id);
+    expect(thread.mainUnread()).toBe(false);
+
+    append("three", "main", "assistant");
+    expect(thread.mainUnread()).toBe(true);
+  });
+
+  it("reports unread in main or in an open thread", () => {
+    const thread = cradle().thread;
+    const archived = thread.create({});
+    const reply = append("old", archived.id, "assistant");
+    thread.update(archived.id, { archived: true });
+    expect(thread.anyUnread()).toBe(false);
+
+    const open = thread.create({});
+    const openReply = append("new", open.id, "assistant");
+    expect(thread.anyUnread()).toBe(true);
+    thread.markRead(open.id, openReply.id);
+    expect(thread.anyUnread()).toBe(false);
+
+    const main = append("main", "main", "assistant");
+    expect(thread.anyUnread()).toBe(true);
+    thread.markRead("main", main.id);
+    expect(thread.anyUnread()).toBe(false);
+    expect(reply.threadId).toBe(archived.id);
+  });
+
   it("does not count user messages as unread", () => {
     const thread = cradle().thread.create({});
     append("mine", thread.id);

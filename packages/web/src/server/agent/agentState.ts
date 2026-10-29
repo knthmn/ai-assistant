@@ -64,6 +64,19 @@ function isReplyReminder(entry: EntryRecord): boolean {
   return message?.role === "user" && message.content === REPLY_REMINDER;
 }
 
+function chatMessageId(entry: EntryRecord): string | undefined {
+  if (entry.kind !== CHAT_USER_ENTRY_KIND) return undefined;
+  const data = entry.data as { messageId?: unknown } | undefined;
+  return typeof data?.messageId === "string" ? data.messageId : undefined;
+}
+
+export function placedChatMessageIds(view: ConversationView): string[] {
+  return view.entries.flatMap((entry) => {
+    const id = chatMessageId(entry);
+    return id === undefined ? [] : [id];
+  });
+}
+
 export function chatProgress(
   view: ConversationView,
 ): Pick<
@@ -76,10 +89,8 @@ export function chatProgress(
     const entry = view.entries[index];
     if (entry === undefined) continue;
     if (entry.kind === CHAT_USER_ENTRY_KIND) {
-      const data = entry.data as { messageId?: unknown } | undefined;
       return {
-        lastPlacedChatMessageId:
-          typeof data?.messageId === "string" ? data.messageId : undefined,
+        lastPlacedChatMessageId: chatMessageId(entry),
         awaitingReply: !replied,
         replyReminded: reminded,
       };

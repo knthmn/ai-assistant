@@ -19,6 +19,7 @@ export const messageTable = snakeCase.table(
     text: text().notNull(),
     threadId: text().references(() => chatThreadTable.id),
     sourceId: text().unique(),
+    readAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),

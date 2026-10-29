@@ -1,6 +1,7 @@
 import {
   createFileRoute,
   Outlet,
+  useMatch,
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
@@ -12,6 +13,7 @@ import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
 import { MobileBar } from "./_app/-frame/MobileBar";
 import { NavRail } from "./_app/-frame/NavRail";
 import { visiblePageHeading } from "./_app/-frame/pageHeading";
+import { useChatSummary } from "./_app/-frame/useChatSummary";
 
 export const Route = createFileRoute("/_app")({
   component: AppFrame,
@@ -24,6 +26,9 @@ function AppFrame() {
   const previousPathname = useRef(pathname);
   const openingMessage = useRef(false);
   const navigate = useNavigate();
+  const inChat =
+    useMatch({ from: "/_app/_chat", shouldThrow: false }) !== undefined;
+  const chatSummary = useChatSummary(!inChat);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -62,9 +67,9 @@ function AppFrame() {
 
   return (
     <div className="flex h-dvh bg-background md:bg-sidebar">
-      <NavRail />
+      <NavRail chatSummary={chatSummary} />
       <div className="relative flex min-w-0 flex-1 flex-col md:py-2 md:pe-2">
-        <MobileBar />
+        <MobileBar chatSummary={chatSummary} />
         <main className="relative min-h-0 flex-1 bg-background md:overflow-hidden md:rounded-2xl md:border md:has-data-chat-sheets:rounded-none md:has-data-chat-sheets:border-0 md:has-data-chat-sheets:bg-transparent">
           <Outlet />
         </main>

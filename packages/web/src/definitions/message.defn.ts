@@ -27,6 +27,7 @@ export const MessageDto = z.object({
   clientKey: z.uuid().nullable(),
   files: z.array(AttachmentDto),
   createdAt: z.date(),
+  readAt: z.date().nullable(),
 });
 export type MessageDto = z.infer<typeof MessageDto>;
 
@@ -67,11 +68,27 @@ export const ChatStreamInput = z.object({
 });
 export type ChatStreamInput = z.infer<typeof ChatStreamInput>;
 
+export const AgentStatus = z.object({
+  working: z.boolean(),
+  subagents: z.number().int().nonnegative(),
+});
+export type AgentStatus = z.infer<typeof AgentStatus>;
+
+export const IDLE_AGENT_STATUS: AgentStatus = { working: false, subagents: 0 };
+
+export const MessageReadDto = z.object({ id: z.uuid(), readAt: z.date() });
+export type MessageReadDto = z.infer<typeof MessageReadDto>;
+
 export const ChatEventDto = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), message: MessageDto }),
-  z.object({ type: z.literal("status"), working: z.boolean() }),
+  AgentStatus.extend({ type: z.literal("status") }),
   z.object({ type: z.literal("replyFailed"), messageId: z.uuid() }),
-  z.object({ type: z.literal("threads"), threads: z.array(ThreadSummaryDto) }),
+  z.object({ type: z.literal("read"), messages: z.array(MessageReadDto) }),
+  z.object({
+    type: z.literal("threads"),
+    threads: z.array(ThreadSummaryDto),
+    mainUnread: z.boolean(),
+  }),
   z.object({
     type: z.literal("moved"),
     messages: z.array(MessageDto),
@@ -80,3 +97,6 @@ export const ChatEventDto = z.discriminatedUnion("type", [
   }),
 ]);
 export type ChatEventDto = z.infer<typeof ChatEventDto>;
+
+export const ChatSummaryDto = z.object({ unread: z.boolean() });
+export type ChatSummaryDto = z.infer<typeof ChatSummaryDto>;

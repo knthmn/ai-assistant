@@ -1,5 +1,6 @@
 import {
   and,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -11,6 +12,7 @@ import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
 import {
+  MAIN_THREAD,
   normalizeThreadTitle,
   type ThreadRef,
   type ThreadSummaryDto,
@@ -18,12 +20,25 @@ import {
   threadRefOf,
 } from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
+import { chatMainTable } from "@/server/database/chatMain.schema";
 import { chatThreadTable } from "@/server/database/chatThread.schema";
 import type { Drizzle } from "@/server/database/database";
 import { messageTable } from "@/server/database/message.schema";
 
 type Transaction = Parameters<Parameters<Drizzle["transaction"]>[0]>[0];
 type DatabaseScope = Drizzle | Transaction;
+
+const MAIN_ROW_ID = "main";
+
+function isUnread(
+  lastAssistantId: string | null | undefined,
+  readUpToId: string | null | undefined,
+): boolean {
+  return (
+    lastAssistantId != null &&
+    (readUpToId == null || lastAssistantId > readUpToId)
+  );
+}
 
 type ThreadNotFound = { type: "THREAD_NOT_FOUND" };
 export type ThreadError =
@@ -198,26 +213,72 @@ export class ThreadService {
     return ok(summary);
   }
 
-  public markRead(id: string, upToId: string): Result<void, ThreadNotFound> {
+  public markRead(
+    ref: ThreadRef,
+    upToId: string,
+  ): Result<void, ThreadNotFound> {
     const db = this.deps.database;
+    if (ref === MAIN_THREAD) {
+      const row = db
+        .insert(chatMainTable)
+        .values({ id: MAIN_ROW_ID, readUpToId: upToId })
+        .onConflictDoUpdate({
+          target: chatMainTable.id,
+          set: { readUpToId: upToId },
+          setWhere: sql`${chatMainTable.readUpToId} is null or ${chatMainTable.readUpToId} < ${upToId}`,
+        })
+        .returning({ id: chatMainTable.id })
+        .get();
+      if (row !== undefined) this.#publishThreads();
+      return ok(undefined);
+    }
     const row = db
       .update(chatThreadTable)
       .set({ readUpToId: upToId })
       .where(
         and(
-          eq(chatThreadTable.id, id),
+          eq(chatThreadTable.id, ref),
           sql`(${chatThreadTable.readUpToId} is null or ${chatThreadTable.readUpToId} < ${upToId})`,
         ),
       )
       .returning({ id: chatThreadTable.id })
       .get();
     if (row === undefined) {
-      return this.exists(id)
+      return this.exists(ref)
         ? ok(undefined)
         : err({ type: "THREAD_NOT_FOUND" });
     }
     this.#publishThreads();
     return ok(undefined);
+  }
+
+  public mainUnread(): boolean {
+    const db = this.deps.database;
+    const last = db
+      .select({ id: messageTable.id })
+      .from(messageTable)
+      .where(
+        and(
+          isNull(messageTable.threadId),
+          eq(messageTable.author, "assistant"),
+        ),
+      )
+      .orderBy(desc(messageTable.id))
+      .limit(1)
+      .get()?.id;
+    const marker = db
+      .select({ readUpToId: chatMainTable.readUpToId })
+      .from(chatMainTable)
+      .where(eq(chatMainTable.id, MAIN_ROW_ID))
+      .get()?.readUpToId;
+    return isUnread(last, marker);
+  }
+
+  public anyUnread(): boolean {
+    return (
+      this.mainUnread() ||
+      this.list({ archived: false }).some((thread) => thread.unread)
+    );
   }
 
   public locate(messageId: string): { threadId: string | null } | undefined {
@@ -330,9 +391,7 @@ export class ThreadService {
       lastMessageAt:
         row.lastMessageAt === null ? null : new Date(row.lastMessageAt),
       messageCount: row.messageCount,
-      unread:
-        row.lastAssistantId !== null &&
-        (row.readUpToId === null || row.lastAssistantId > row.readUpToId),
+      unread: isUnread(row.lastAssistantId, row.readUpToId),
     }));
   }
 }

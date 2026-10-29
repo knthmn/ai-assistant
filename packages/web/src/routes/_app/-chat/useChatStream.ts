@@ -2,9 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
+  type AgentStatus,
   CHAT_STREAM_HEARTBEAT_MS,
   type ChatEventDto,
-  type MessageDto,
+  IDLE_AGENT_STATUS,
 } from "@/definitions/message.defn";
 import { threadRefOf } from "@/definitions/thread.defn";
 import { client, orpc } from "@/lib/orpc";
@@ -18,6 +19,7 @@ import {
 import { messagesOptions, threadsOptions } from "./chatView";
 import {
   insertMessage,
+  markRead,
   placeMessages,
   removeMessages,
   type ThreadData,
@@ -30,10 +32,10 @@ export const RESYNC_AFTER_MS = 2000;
 export function useChatStream(options: {
   after: string | undefined;
   enabled: boolean;
-  onMessage?: (message: MessageDto) => void;
 }) {
   const queryClient = useQueryClient();
-  const [working, setWorking] = useState(false);
+  const [status, setStatus] = useState<AgentStatus>(IDLE_AGENT_STATUS);
+  const [mainUnread, setMainUnread] = useState(false);
   const failedMessageId = useReplyFailure();
 
   const onEvent = useEffectEvent((event: ChatEventDto) => {
@@ -44,11 +46,16 @@ export function useChatStream(options: {
         (data) => insertMessage(data, message),
       );
       setReplyFailure(undefined);
-      options.onMessage?.(message);
     } else if (event.type === "status") {
-      setWorking(event.working);
+      setStatus({ working: event.working, subagents: event.subagents });
+    } else if (event.type === "read") {
+      queryClient.setQueriesData<ThreadData>(
+        { queryKey: orpc.chat.list.key() },
+        (data) => markRead(data, event.messages),
+      );
     } else if (event.type === "threads") {
       queryClient.setQueryData(threadsOptions.queryKey, event.threads);
+      setMainUnread(event.mainUnread);
     } else if (event.type === "moved") {
       const ids = new Set(event.messages.map((message) => message.id));
       for (const ref of event.from) {
@@ -182,5 +189,5 @@ export function useChatStream(options: {
     };
   }, [options.enabled]);
 
-  return { working, failedMessageId };
+  return { status, mainUnread, failedMessageId };
 }

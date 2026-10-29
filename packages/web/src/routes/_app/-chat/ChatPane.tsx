@@ -23,6 +23,7 @@ import {
 } from "@/definitions/thread.defn";
 import { client, orpc } from "@/lib/orpc";
 
+import { AgentStatusPill } from "./AgentStatusPill";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
 import { bottomInsets, focusComposerAfterCreate } from "./chatSession";
 import {
@@ -52,9 +53,11 @@ import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
 export function ChatPane({
   view,
   focusMessageId,
+  hidden = false,
 }: {
   view: ChatView;
   focusMessageId?: string | undefined;
+  hidden?: boolean;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
@@ -121,7 +124,7 @@ export function ChatPane({
     },
   );
 
-  const { working, failedMessageId } = useStreamState();
+  const { failedMessageId, mainUnread } = useStreamState();
   const creating = view.kind === "new" && pending.length > 0;
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = shown;
@@ -194,12 +197,18 @@ export function ChatPane({
 
   const [seenId, setSeenId] = useState<string>();
   const marked = useRef<string | undefined>(undefined);
-  const readThreadId = view.kind === "thread" ? view.id : undefined;
+  const readRef =
+    view.kind === "thread"
+      ? view.id
+      : view.kind === "main" && !hidden
+        ? MAIN_THREAD
+        : undefined;
+  const unread = view.kind === "main" ? mainUnread : summary?.unread === true;
   useEffect(() => {
     if (
-      readThreadId === undefined ||
+      readRef === undefined ||
       !pageVisible ||
-      summary?.unread !== true ||
+      !unread ||
       seenId === undefined ||
       marked.current === seenId
     ) {
@@ -207,11 +216,11 @@ export function ChatPane({
     }
     marked.current = seenId;
     void client.chat
-      .markThreadRead({ id: readThreadId, upToId: seenId })
+      .markThreadRead({ id: readRef, upToId: seenId })
       .catch(() => {
         marked.current = undefined;
       });
-  }, [readThreadId, pageVisible, summary?.unread, seenId]);
+  }, [readRef, pageVisible, unread, seenId]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const [bottomInset, setBottomInset] = useState(
@@ -248,7 +257,14 @@ export function ChatPane({
         </h1>
       )}
       {inPanel ? (
-        <PanelHeader closeLabel={t`Close thread`}>
+        <PanelHeader
+          closeLabel={t`Close thread`}
+          actions={
+            summary !== undefined && (
+              <ThreadActions thread={summary} size="icon-touch" />
+            )
+          }
+        >
           <EditableTitle
             thread={summary}
             fallback={
@@ -270,14 +286,12 @@ export function ChatPane({
               <Trans>Archived</Trans>
             </Badge>
           )}
-          {summary !== undefined && (
-            <div className="ms-auto">
-              <ThreadActions thread={summary} size="icon-touch" />
-            </div>
-          )}
         </PanelHeader>
       ) : (
-        <header className={cn(CHAT_HEADER_CLASS, "justify-end ps-16 md:ps-1")}>
+        <header
+          className={cn(CHAT_HEADER_CLASS, "justify-between ps-16 md:ps-1")}
+        >
+          <AgentStatusPill className="md:ms-2" />
           <ThreadsButton threads={allThreads} />
         </header>
       )}
@@ -320,7 +334,6 @@ export function ChatPane({
               scrollKey={chatKey}
               messages={messages}
               pending={visiblePending(messages, pending)}
-              working={working}
               replyFailed={
                 failedMessageId !== undefined &&
                 messages.some((message) => message.id === failedMessageId)

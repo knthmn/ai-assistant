@@ -49,7 +49,7 @@ export type ChatSignal =
       from: ThreadRef[];
       to: ThreadRef;
     }
-  | Extract<ChatEventDto, { type: "status" | "replyFailed" }>;
+  | Extract<ChatEventDto, { type: "status" | "replyFailed" | "read" }>;
 
 export type Cradle = {
   logger: Logger;

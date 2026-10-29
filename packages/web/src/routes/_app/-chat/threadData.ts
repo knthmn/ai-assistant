@@ -1,6 +1,10 @@
 import type { InfiniteData } from "@tanstack/react-query";
 
-import type { MessageDto, MessagePageDto } from "@/definitions/message.defn";
+import type {
+  MessageDto,
+  MessagePageDto,
+  MessageReadDto,
+} from "@/definitions/message.defn";
 
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -70,6 +74,35 @@ export function placeMessages(
     );
     changed = true;
   }
+  return changed ? { ...data, pages } : data;
+}
+
+export function markRead(
+  data: ThreadData | undefined,
+  reads: readonly MessageReadDto[],
+): ThreadData | undefined {
+  if (data === undefined || reads.length === 0) return data;
+  const readAt = new Map(reads.map((read) => [read.id, read.readAt]));
+  let changed = false;
+  const pages = data.pages.map((page) => {
+    if (
+      !page.messages.some(
+        (message) => message.readAt === null && readAt.has(message.id),
+      )
+    ) {
+      return page;
+    }
+    changed = true;
+    return {
+      ...page,
+      messages: page.messages.map((message) => {
+        const at = readAt.get(message.id);
+        return message.readAt === null && at !== undefined
+          ? { ...message, readAt: at }
+          : message;
+      }),
+    };
+  });
   return changed ? { ...data, pages } : data;
 }
 

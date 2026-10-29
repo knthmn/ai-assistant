@@ -190,9 +190,14 @@ export function useTestDependencies(
 
 export function agentStateStub(initial: Partial<AgentState> = {}) {
   let current: AgentState = { ...IDLE_AGENT_STATE, ...initial };
+  let placed: string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
   return {
     state: () => current,
+    placedChatMessageIds: () => placed,
+    setPlaced: (ids: string[]) => {
+      placed = ids;
+    },
     watch: (listener: (state: AgentState) => void) => {
       listeners.add(listener);
       return () => {

@@ -150,6 +150,7 @@ describe("chatRouter", () => {
       "files",
       "id",
       "level",
+      "readAt",
       "text",
       "threadId",
     ]);
@@ -248,7 +249,11 @@ describe("chatRouter.stream", () => {
       if (result.done === true) throw new Error("stream ended");
       return result.value;
     };
-    await expect(next()).resolves.toEqual({ type: "threads", threads: [] });
+    await expect(next()).resolves.toEqual({
+      type: "threads",
+      threads: [],
+      mainUnread: false,
+    });
     return next;
   }
 
@@ -263,7 +268,11 @@ describe("chatRouter.stream", () => {
   it("starts with the agent status", async () => {
     const next = await open();
 
-    await expect(next()).resolves.toEqual({ type: "status", working: false });
+    await expect(next()).resolves.toEqual({
+      type: "status",
+      working: false,
+      subagents: 0,
+    });
   });
 
   it("sends the messages after the given id, oldest first", async () => {
@@ -294,11 +303,15 @@ describe("chatRouter.stream", () => {
 
     const live = append("live");
     chatEvents.publish("chat", { type: "messageAdded" });
-    chatEvents.publish("chat", { type: "status", working: true });
+    chatEvents.publish("chat", { type: "status", working: true, subagents: 1 });
     chatEvents.publish("chat", { type: "replyFailed", messageId: live.id });
 
     await expect(next()).resolves.toEqual({ type: "message", message: live });
-    await expect(next()).resolves.toEqual({ type: "status", working: true });
+    await expect(next()).resolves.toEqual({
+      type: "status",
+      working: true,
+      subagents: 1,
+    });
     await expect(next()).resolves.toEqual({
       type: "replyFailed",
       messageId: live.id,
@@ -348,6 +361,7 @@ describe("chatRouter.stream", () => {
       await expect(next()).resolves.toEqual({
         type: "status",
         working: false,
+        subagents: 0,
       });
     } finally {
       vi.useRealTimers();
@@ -406,6 +420,28 @@ describe("chatRouter.stream", () => {
     await expect.poll(() => chatPresence.isOpen()).toBe(false);
   });
 
+  it("sends the recently read messages on connect and new reads live", async () => {
+    const { message } = getContainer().cradle;
+    const first = append("first");
+    const second = append("second");
+    const readAt = new Date(1000);
+    message.markRead([first.id], readAt);
+    const next = await open({ after: second.id });
+    await next();
+
+    await expect(next()).resolves.toEqual({
+      type: "read",
+      messages: [{ id: first.id, readAt }],
+    });
+
+    const later = new Date(2000);
+    message.markRead([second.id], later);
+    await expect(next()).resolves.toEqual({
+      type: "read",
+      messages: [{ id: second.id, readAt: later }],
+    });
+  });
+
   it("stops the heartbeat when the request ends", async () => {
     vi.useFakeTimers();
     try {
@@ -418,6 +454,70 @@ describe("chatRouter.stream", () => {
       await expect(pending).rejects.toThrow();
 
       expect(vi.getTimerCount()).toBe(timers - 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("chatRouter.summary", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+  let controller: AbortController;
+  const opened: AsyncGenerator[] = [];
+
+  beforeEach(() => {
+    controller = new AbortController();
+  });
+
+  afterEach(async () => {
+    controller.abort();
+    await Promise.allSettled(opened.map((events) => events.return(undefined)));
+    opened.length = 0;
+    nukeAppState();
+  });
+
+  async function open() {
+    const events = await call(chatRouter.summary, undefined, {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+      signal: controller.signal,
+    });
+    opened.push(events);
+    return async () => {
+      const result = await events.next();
+      if (result.done === true) throw new Error("stream ended");
+      return result.value;
+    };
+  }
+
+  it("sends the summary and its changes without counting as an open chat", async () => {
+    const { chatEvents, chatPresence, message, thread } = getContainer().cradle;
+    const next = await open();
+
+    await expect(next()).resolves.toEqual({ unread: false });
+    expect(chatPresence.isOpen()).toBe(false);
+
+    chatEvents.publish("chat", { type: "status", working: true, subagents: 1 });
+    const reply = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Hi",
+    });
+    await expect(next()).resolves.toEqual({ unread: true });
+
+    chatEvents.publish("chat", { type: "messageAdded" });
+    thread.markRead("main", reply.id);
+    await expect(next()).resolves.toEqual({ unread: false });
+  });
+
+  it("sends the summary again on each heartbeat", async () => {
+    vi.useFakeTimers();
+    try {
+      const next = await open();
+      await next();
+
+      await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+
+      await expect(next()).resolves.toEqual({ unread: false });
     } finally {
       vi.useRealTimers();
     }
@@ -542,6 +642,19 @@ describe("chatRouter threads", () => {
     await expect(
       call(chatRouter.thread, { id: created.id }, context()),
     ).resolves.toMatchObject({ title: "Named", unread: false });
+
+    const mainReply = getContainer().cradle.message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Main",
+    });
+    expect(getContainer().cradle.thread.mainUnread()).toBe(true);
+    await call(
+      chatRouter.markThreadRead,
+      { id: "main", upToId: mainReply.id },
+      context(),
+    );
+    expect(getContainer().cradle.thread.mainUnread()).toBe(false);
     await expect(
       call(chatRouter.threads, { archived: true }, context()),
     ).resolves.toHaveLength(1);
@@ -631,13 +744,18 @@ describe("chatRouter threads", () => {
     );
     const next = async () => (await events.next()).value;
     try {
-      await expect(next()).resolves.toEqual({ type: "threads", threads: [] });
+      await expect(next()).resolves.toEqual({
+        type: "threads",
+        threads: [],
+        mainUnread: false,
+      });
       await next();
       const { thread, message } = getContainer().cradle;
       const created = thread.create({ title: "T" });
       await expect(next()).resolves.toEqual({
         type: "threads",
         threads: [created],
+        mainUnread: false,
       });
       const sent = message.append({
         author: "user",
@@ -678,6 +796,26 @@ describe("chatRouter threads", () => {
       await expect(next()).resolves.toMatchObject({
         type: "threads",
         threads: [{ id: created.id, unread: false }],
+      });
+
+      const mainReply = message.append({
+        author: "assistant",
+        level: "normal",
+        text: "Main reply",
+      });
+      await expect(next()).resolves.toEqual({
+        type: "message",
+        message: mainReply,
+      });
+      await expect(next()).resolves.toMatchObject({
+        type: "threads",
+        mainUnread: true,
+      });
+
+      thread.markRead("main", mainReply.id);
+      await expect(next()).resolves.toMatchObject({
+        type: "threads",
+        mainUnread: false,
       });
     } finally {
       controller.abort();

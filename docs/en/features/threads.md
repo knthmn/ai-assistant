@@ -18,7 +18,7 @@ Main is the chat page. A thread opens in a panel next to main on wide screens, a
 
 Main shows a card for each thread at the place of the thread's first message, with its title, message count, last activity and an unread dot. A thread without messages has no card. Archived threads keep their card.
 
-A thread has an unread dot when it has an assistant message that you have not seen. A thread counts as seen when its newest message was on screen. On small screens, the back button of a thread has a dot for assistant messages that arrived in main while the thread was open. It is lost on reload.
+Main and each thread have an unread state: they are unread when they have an assistant message that you have not seen. A thread or main counts as seen when its newest message was on screen. The unread state is stored on the server, so it is the same after a reload and on other devices. Unread threads have a dot in the thread list and on the Threads button. On small screens, the back button of a thread has a dot when main is unread. On other pages, the Chat item of the menu has a dot when main or an open thread is unread.
 
 ## How it works
 

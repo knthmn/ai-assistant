@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { MessageDto } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
-import { marksMainUnread, newestId, timelineItems } from "./chatView";
+import { newestId, timelineItems } from "./chatView";
 
 function message(id: string): MessageDto {
   return {
@@ -15,6 +15,7 @@ function message(id: string): MessageDto {
     clientKey: null,
     files: [],
     createdAt: new Date(0),
+    readAt: null,
   };
 }
 
@@ -78,36 +79,5 @@ describe("newestId", () => {
   it("returns the greatest id", () => {
     expect(newestId([null, "2", undefined, "3", "1"])).toBe("3");
     expect(newestId([])).toBeUndefined();
-  });
-});
-
-describe("marksMainUnread", () => {
-  const reply = { author: "assistant" as const, threadId: null };
-  const narrowPanel = { panelOpen: true, wide: false };
-
-  it("marks main unread for a main reply while a panel hides main", () => {
-    expect(marksMainUnread(reply, narrowPanel)).toBe(true);
-  });
-
-  it("does not mark main unread when main is visible", () => {
-    expect(marksMainUnread(reply, { panelOpen: false, wide: false })).toBe(
-      false,
-    );
-    expect(marksMainUnread(reply, { panelOpen: true, wide: true })).toBe(false);
-  });
-
-  it("ignores thread messages and the user's own messages", () => {
-    expect(
-      marksMainUnread(
-        {
-          author: "assistant",
-          threadId: "01900001-0000-7000-8000-000000000051",
-        },
-        narrowPanel,
-      ),
-    ).toBe(false);
-    expect(
-      marksMainUnread({ author: "user", threadId: null }, narrowPanel),
-    ).toBe(false);
   });
 });

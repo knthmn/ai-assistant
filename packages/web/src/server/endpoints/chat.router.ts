@@ -6,6 +6,7 @@ import {
   CHAT_STREAM_LIFETIME_MS,
   ChatEventDto,
   ChatStreamInput,
+  ChatSummaryDto,
   MessageCreateInput,
   MessageDto,
   MessagePageDto,
@@ -23,11 +24,12 @@ import {
   ThreadSummaryDto,
   ThreadUpdateInput,
 } from "@/definitions/thread.defn";
-import type { ChatSignal } from "@/server/cradle";
+import type { ChatSignal, Cradle } from "@/server/cradle";
 import { authedProcedure } from "@/server/endpoints/procedure";
 import { unwrapOrThrowORPC } from "@/server/resultUtils";
 
 const STREAM_BATCH_SIZE = 100;
+const RECENTLY_READ_LIMIT = 50;
 const CHAT_PRESENCE_GRACE_MS = 10_000;
 const FILE_TOO_LARGE = {
   status: 413,
@@ -38,6 +40,28 @@ const MESSAGE_NOT_FOUND = {
   status: 404,
   message: "The message does not exist",
 };
+
+function subscribeSignals(
+  chatEvents: Cradle["chatEvents"],
+  signal: AbortSignal | undefined,
+) {
+  const local = new EventPublisher<{ signal: ChatSignal | "heartbeat" }>();
+  const live = local.subscribe("signal", { signal });
+  const unsubscribe = chatEvents.subscribe("chat", (event) => {
+    local.publish("signal", event);
+  });
+  const heartbeat = setInterval(() => {
+    local.publish("signal", "heartbeat");
+  }, CHAT_STREAM_HEARTBEAT_MS);
+  return {
+    live,
+    async close() {
+      clearInterval(heartbeat);
+      unsubscribe();
+      await live.return(undefined);
+    },
+  };
+}
 
 export const chatRouter = {
   list: authedProcedure
@@ -163,14 +187,7 @@ export const chatRouter = {
       const leave = chatPresence.enter();
       const openedAt = Date.now();
       let expired = false;
-      const local = new EventPublisher<{ signal: ChatSignal | "heartbeat" }>();
-      const live = local.subscribe("signal", { signal });
-      const unsubscribe = chatEvents.subscribe("chat", (event) => {
-        local.publish("signal", event);
-      });
-      const heartbeat = setInterval(() => {
-        local.publish("signal", "heartbeat");
-      }, CHAT_STREAM_HEARTBEAT_MS);
+      const signals = subscribeSignals(chatEvents, signal);
       let lastId = input.after;
       function* newMessages() {
         for (;;) {
@@ -183,17 +200,23 @@ export const chatRouter = {
         }
       }
       function threads() {
-        return { type: "threads", threads: thread.list({}) } as const;
+        return {
+          type: "threads",
+          threads: thread.list({}),
+          mainUnread: thread.mainUnread(),
+        } as const;
       }
       function status() {
-        return { type: "status", working: assistant.isWorking() } as const;
+        return { type: "status", ...assistant.status() } as const;
       }
 
       try {
         yield threads();
         yield status();
         yield* newMessages();
-        for await (const event of live) {
+        const read = message.recentlyRead(RECENTLY_READ_LIMIT);
+        if (read.length > 0) yield { type: "read", messages: read } as const;
+        for await (const event of signals.live) {
           if (event === "heartbeat") {
             if (!auth.hasSession(context.session.token)) return;
             if (Date.now() - openedAt >= CHAT_STREAM_LIFETIME_MS) {
@@ -223,9 +246,40 @@ export const chatRouter = {
         } else {
           leave();
         }
-        clearInterval(heartbeat);
-        unsubscribe();
-        await live.return(undefined);
+        await signals.close();
+      }
+    }),
+  summary: authedProcedure
+    .output(eventIterator(ChatSummaryDto))
+    .handler(async function* ({ context, signal }) {
+      const { chatEvents, auth, thread } = context.cradle;
+      const openedAt = Date.now();
+      const signals = subscribeSignals(chatEvents, signal);
+      function summary(): ChatSummaryDto {
+        return { unread: thread.anyUnread() };
+      }
+      let last = summary();
+      try {
+        yield last;
+        for await (const event of signals.live) {
+          if (event === "heartbeat") {
+            if (!auth.hasSession(context.session.token)) return;
+            if (Date.now() - openedAt >= CHAT_STREAM_LIFETIME_MS) return;
+          } else if (
+            event.type !== "messageAdded" &&
+            event.type !== "threads" &&
+            event.type !== "moved"
+          ) {
+            continue;
+          }
+          const next = summary();
+          if (event === "heartbeat" || next.unread !== last.unread) {
+            last = next;
+            yield next;
+          }
+        }
+      } finally {
+        await signals.close();
       }
     }),
 };

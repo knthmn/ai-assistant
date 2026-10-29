@@ -209,7 +209,7 @@ describe("MessageService", () => {
       });
 
       expect(message.clientKey).toBeNull();
-      expect(events).toEqual([{ type: "messageAdded" }]);
+      expect(events).toEqual([{ type: "messageAdded" }, { type: "threads" }]);
     } finally {
       unsubscribe();
     }
@@ -324,6 +324,58 @@ describe("MessageService", () => {
     await expect
       .poll(() => existsSync(upload.filePath(duplicateFile)))
       .toBe(false);
+  });
+
+  it("marks only unread user messages as read and reports them", () => {
+    const { chatEvents } = getContainer().cradle;
+    const user = service().append({
+      author: "user",
+      level: "normal",
+      text: "a",
+    });
+    const already = service().append({
+      author: "user",
+      level: "normal",
+      text: "b",
+    });
+    const assistant = service().append({
+      author: "assistant",
+      level: "normal",
+      text: "c",
+    });
+    const earlier = new Date(1000);
+    service().markRead([already.id], earlier);
+    const events: unknown[] = [];
+    const unsubscribe = chatEvents.subscribe("chat", (event) => {
+      events.push(event);
+    });
+
+    try {
+      const readAt = new Date(2000);
+      service().markRead([user.id, already.id, assistant.id], readAt);
+      service().markRead([user.id], new Date(3000));
+
+      const byId = new Map(
+        service()
+          .list({ limit: 10 })
+          .messages.map((message) => [message.id, message.readAt]),
+      );
+      expect(byId.get(user.id)).toEqual(readAt);
+      expect(byId.get(already.id)).toEqual(earlier);
+      expect(byId.get(assistant.id)).toBeNull();
+      expect(events).toEqual([
+        { type: "read", messages: [{ id: user.id, readAt }] },
+      ]);
+      expect(service().recentlyRead(1)).toEqual([
+        { id: already.id, readAt: earlier },
+      ]);
+      expect(service().recentlyRead(5)).toEqual([
+        { id: already.id, readAt: earlier },
+        { id: user.id, readAt },
+      ]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("finds a message by its source", () => {

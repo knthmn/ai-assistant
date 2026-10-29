@@ -5,9 +5,12 @@ import type { ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
 
+import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
+import { AgentStatusPill } from "./AgentStatusPill";
 import { CHAT_HEADER_CLASS } from "./chatFrame";
-import { useMainUnread } from "./chatSession";
+import { useStreamState } from "./streamContext";
 import { UnreadDot } from "./ThreadTitle";
+import { useMediaQuery } from "./useMediaQuery";
 
 export function PanelHeading({
   title,
@@ -31,17 +34,21 @@ export function PanelHeading({
 export function PanelHeader({
   closeLabel,
   children,
+  actions,
 }: {
   closeLabel: string;
   children: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useLingui();
-  const mainUnread = useMainUnread();
+  const { mainUnread } = useStreamState();
+  const wide = useMediaQuery(WIDE_SCREEN_QUERY);
+  const backUnread = mainUnread && !wide;
   return (
     <header className={CHAT_HEADER_CLASS}>
       <Link
         to="/"
-        aria-label={mainUnread ? t`Back to chat, unread messages` : closeLabel}
+        aria-label={backUnread ? t`Back to chat, unread messages` : closeLabel}
         className={buttonVariants({
           variant: "ghost",
           size: "icon-touch",
@@ -50,13 +57,15 @@ export function PanelHeader({
       >
         <ArrowLeftIcon aria-hidden className="size-5 md:hidden" />
         <XIcon aria-hidden className="hidden size-5 md:block" />
-        {mainUnread && (
+        {backUnread && (
           <span aria-hidden className="absolute end-2 top-2 md:hidden">
             <UnreadDot />
           </span>
         )}
       </Link>
-      {children}
+      <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
+      <AgentStatusPill compact live={!wide} className="shrink-0" />
+      {actions}
     </header>
   );
 }

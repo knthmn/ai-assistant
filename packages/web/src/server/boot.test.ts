@@ -13,6 +13,7 @@ describe("shutDown", () => {
       configureModel: vi.fn(),
       state: vi.fn(),
       watch: vi.fn(),
+      placedChatMessageIds: vi.fn(),
       close: vi.fn(() => {
         order.push("agent");
         return Promise.reject(new Error("storage locked"));

@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, message levels and read receipts. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, message levels, read receipts and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -12,7 +12,7 @@ The chat is one continuous conversation with the assistant. There is no new conv
 
 Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. Each thread has its own draft. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
 
-The chat shows Read on the newest user message that the assistant has seen, and Sent on newer ones. A working indicator shows while the assistant works on your messages.
+A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 
 ## How it works
 

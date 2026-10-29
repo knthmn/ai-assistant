@@ -209,4 +209,45 @@ describe("createAgentHarness", () => {
       replyReminded: false,
     });
   });
+
+  it("lists a chat message as placed only once the agent takes it in", async () => {
+    const faux = fauxProvider();
+    const harness = setup(() => Promise.resolve(new MemoryStorage()), faux);
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    faux.setResponses([
+      async () => {
+        started.resolve(undefined);
+        await gate.promise;
+        return fauxAssistantMessage("first");
+      },
+      fauxAssistantMessage("second"),
+    ]);
+    await harness.start([extension]);
+    expect(harness.placedChatMessageIds()).toEqual([]);
+
+    const first = harness.submit({
+      type: "input",
+      content: "one",
+      requestId: "m1",
+      entry: { kind: "chat.user", data: { messageId: "m1" } },
+    });
+    await started.promise;
+    const second = harness.submit({
+      type: "input",
+      content: "two",
+      requestId: "m2",
+      whenBusy: "steer",
+      entry: { kind: "chat.user", data: { messageId: "m2" } },
+    });
+    await expect.poll(() => harness.state().working).toBe(true);
+    expect(harness.placedChatMessageIds()).toEqual(["m1"]);
+
+    gate.resolve(undefined);
+    await Promise.all([first, second]);
+
+    expect(harness.placedChatMessageIds()).toEqual(["m1", "m2"]);
+    await harness.close();
+    expect(harness.placedChatMessageIds()).toEqual([]);
+  });
 });
