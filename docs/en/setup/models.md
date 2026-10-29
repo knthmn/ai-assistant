@@ -1,6 +1,6 @@
 ---
 title: Model providers
-description: How to connect model providers, choose the primary and fallback models, and what the privacy options do.
+description: How to connect model providers and OpenAI-compatible endpoints, choose the primary and fallback models, and what the privacy options do.
 order: 4
 ---
 
@@ -38,6 +38,20 @@ The person who runs the server installs [Claude Code](https://code.claude.com/do
 - `claude` runs in an empty folder, `local/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
 - A turn that Claude Code bills to usage credits instead of the plan fails with an error.
 
+## OpenAI-compatible endpoints
+
+An endpoint connects a server that has the OpenAI chat completions API, for example Ollama, vLLM, LM Studio, llama.cpp, LiteLLM or a company gateway. In Add provider, choose OpenAI-compatible endpoint:
+
+- **Name**: shown in the provider and model lists. Each endpoint needs its own name.
+- **Base URL**: the address that `/chat/completions` and `/models` are relative to, usually ending in `/v1`, for example `http://192.168.1.10:11434/v1` for Ollama. Use `http` or `https`, without a query or a user name. Private and local addresses work.
+- **API key**: optional. Without a key, the assistant sends the placeholder key `unused`, which local servers ignore. The saved key goes only to the origin (scheme, host and port) of the saved base URL: when you save another origin without entering the key again, the key is removed, and Test and Load models do not send it there.
+- **Models**: at least one, at most {{models.endpointModelsMax}} per endpoint. Load models reads the IDs from the endpoint's `/models` list (at most {{models.endpointListMaxSize}}, {{models.endpointListTimeout}} to answer); choose an ID to add it. For each model, enter the context window ({{models.endpointContextMin}} to {{models.endpointContextMax}} tokens, default {{models.endpointDefaultContext}}), the maximum output (default {{models.endpointDefaultMaxTokens}}), whether it accepts images, and whether it supports thinking (then the thinking level is sent as the reasoning effort).
+
+The server can have at most {{models.endpointsMax}} endpoints. Test sends a short request to the first model in the list with the values in the dialog. The models of an endpoint can be the primary or the fallback model. Endpoints have no privacy options.
+
+- In Docker, `localhost` is the container itself. Use the address of the host, for example `host.docker.internal` where the Docker setup provides it.
+- Enter the context window that the server really uses. Ollama uses a small context by default; set `num_ctx` (or `OLLAMA_CONTEXT_LENGTH`) and enter the same value. A larger value than the real one makes long conversations fail, because the assistant compacts the conversation too late.
+
 ## Security
 
 ### What it protects against
@@ -53,4 +67,7 @@ The person who runs the server installs [Claude Code](https://code.claude.com/do
 - A second provider. The fallback model gets the same conversation, with the rules of its provider.
 - Copies of `persist/`. `auth.json` holds the credentials in plain JSON (mode `0600`) and is backed up with `persist/`.
 - A sign-in method that the provider changes or ends, such as the legacy Codex login.
+- An endpoint over `http`. The key and every prompt travel in plain text; use `https` or a trusted network.
+- The operator of an endpoint. It sees every prompt, as any provider does.
+- Requests from the server to the address of an endpoint. A signed-in user can point an endpoint at any address the server reaches, including local services.
 - Claude Code itself. It runs on the server with the access token and its own config folder, and an update of Claude Code can change what it sends.

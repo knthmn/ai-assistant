@@ -2,12 +2,17 @@ import { eventIterator } from "@orpc/server";
 
 import {
   AnswerLoginInput,
+  EndpointDraft,
+  type EndpointErrorType,
+  EndpointModelListDto,
+  EndpointModelListInput,
   ModelLoginEvent,
   ModelLoginInput,
   ModelSettingsDto,
   ModelStatusDto,
   ProviderDraft,
   ProviderTestDto,
+  EndpointRemoveInput,
   RemoveProviderInput,
   SetModelsInput,
 } from "@/definitions/models.defn";
@@ -38,6 +43,28 @@ const INVALID_OPTIONS = {
 const API_KEY_NOT_SUPPORTED = {
   status: 400,
   message: "The provider does not accept an API key",
+};
+
+const ENDPOINT_NOT_FOUND = {
+  status: 404,
+  message: "The endpoint does not exist",
+};
+const DUPLICATE_NAME = {
+  status: 409,
+  message: "Another endpoint has this name",
+};
+const TOO_MANY_ENDPOINTS = {
+  status: 400,
+  message: "There are too many endpoints",
+};
+const ENDPOINT_ERRORS: Record<
+  EndpointErrorType,
+  { status: number; message: string }
+> = {
+  MODEL_SETTINGS_UNAVAILABLE,
+  ENDPOINT_NOT_FOUND,
+  DUPLICATE_NAME,
+  TOO_MANY_ENDPOINTS,
 };
 
 export const modelsRouter = {
@@ -102,6 +129,46 @@ export const modelsRouter = {
     .handler(async ({ context, input, errors }) =>
       unwrapOrThrowORPC(
         await context.cradle.modelSettings.removeProvider(input.provider),
+        errors,
+      ),
+    ),
+  saveEndpoint: authedProcedure
+    .errors(ENDPOINT_ERRORS)
+    .input(EndpointDraft)
+    .output(ModelSettingsDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.modelSettings.saveEndpoint(input),
+        errors,
+      ),
+    ),
+  removeEndpoint: authedProcedure
+    .errors(ENDPOINT_ERRORS)
+    .input(EndpointRemoveInput)
+    .output(ModelSettingsDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.modelSettings.removeEndpoint(input.id),
+        errors,
+      ),
+    ),
+  testEndpoint: authedProcedure
+    .errors(ENDPOINT_ERRORS)
+    .input(EndpointDraft)
+    .output(ProviderTestDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.modelSettings.testEndpoint(input),
+        errors,
+      ),
+    ),
+  listEndpointModels: authedProcedure
+    .errors(ENDPOINT_ERRORS)
+    .input(EndpointModelListInput)
+    .output(EndpointModelListDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.modelSettings.listEndpointModels(input),
         errors,
       ),
     ),

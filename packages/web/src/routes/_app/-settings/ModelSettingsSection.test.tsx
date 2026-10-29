@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { chooseOption, ComponentTestingProvider } from "@/components/testUtils";
 import type {
+  EndpointDraft,
   ModelLoginEvent,
   ModelProviderDto,
   ModelSettingsDto,
@@ -26,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   saveProvider: vi.fn(),
   testProvider: vi.fn(),
   removeProvider: vi.fn(),
+  saveEndpoint: vi.fn(),
+  removeEndpoint: vi.fn(),
+  testEndpoint: vi.fn(),
+  listEndpointModels: vi.fn(),
   login: vi.fn(),
   answerLogin: vi.fn(),
 }));
@@ -39,6 +44,7 @@ function provider(
 ): ModelProviderDto {
   return {
     id,
+    endpoint: null,
     name,
     acceptsApiKey: id !== "openai-codex" && id !== "claude-code",
     signIn:
@@ -91,6 +97,39 @@ function settingsOf(
     claudeCode: { found: true, version: "2.1.309" },
     ...change,
   };
+}
+
+const endpointProvider: ModelProviderDto = {
+  id: "custom-abcdefgh",
+  endpoint: {
+    name: "Ollama",
+    baseUrl: "http://10.0.0.5:11434/v1",
+    models: [
+      {
+        id: "qwen3:32b",
+        name: "Qwen3 32B",
+        contextWindow: 32_768,
+        maxTokens: 8192,
+        images: false,
+        reasoning: true,
+      },
+    ],
+  },
+  name: "Ollama",
+  acceptsApiKey: true,
+  signIn: null,
+  status: "noKey",
+  models: [
+    {
+      id: "qwen3:32b",
+      name: "Qwen3 32B",
+      thinkingLevels: ["off", "low", "medium", "high"],
+    },
+  ],
+};
+
+function withEndpoint(settings: ModelSettingsDto): ModelSettingsDto {
+  return { ...settings, providers: [...settings.providers, endpointProvider] };
 }
 
 function channel() {
@@ -208,6 +247,271 @@ describe("ModelSettingsSection", () => {
       screen.getByRole("button", { name: "Edit Anthropic" }),
     ).toBeInTheDocument();
     expect(screen.getByText("API key")).toBeInTheDocument();
+  });
+
+  it("adds an OpenAI-compatible endpoint with models from its list", async () => {
+    mocks.get.mockResolvedValue(settingsOf());
+    mocks.listEndpointModels.mockResolvedValue({
+      ok: true,
+      ids: ["llama3.2", "qwen3:32b"],
+    });
+    mocks.testEndpoint.mockResolvedValue({
+      ok: true,
+      model: "Qwen3 32B",
+      durationMs: 500,
+    });
+    mocks.saveEndpoint.mockResolvedValue(withEndpoint(settingsOf()));
+    renderSection();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add provider" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Add provider" });
+    await chooseProvider("Provider", "OpenAI-compatible endpoint");
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "Ollama" },
+    });
+    const url = within(dialog).getByLabelText("Base URL");
+    fireEvent.change(url, { target: { value: "http://10.0.0.5/v1?x=1" } });
+    expect(url).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add endpoint" }),
+    );
+    expect(url).toHaveAttribute("aria-invalid", "true");
+    expect(url).toHaveFocus();
+    expect(mocks.saveEndpoint).not.toHaveBeenCalled();
+    fireEvent.change(url, { target: { value: "http://10.0.0.5:11434/v1/" } });
+    expect(url).not.toHaveAttribute("aria-invalid");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Load models" }),
+    );
+    await waitFor(() => {
+      expect(mocks.listEndpointModels).toHaveBeenCalledWith({
+        baseUrl: "http://10.0.0.5:11434/v1",
+      });
+    });
+    await within(dialog).findByRole("combobox", {
+      name: "Add a model from the endpoint",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show models" }),
+    );
+    await pickOption("qwen3:32b");
+    expect(within(dialog).getByLabelText("Model ID")).toHaveValue("qwen3:32b");
+    fireEvent.change(within(dialog).getByLabelText("Display name"), {
+      target: { value: "Qwen3 32B" },
+    });
+    const maxOutput = within(dialog).getByLabelText("Maximum output (tokens)");
+    fireEvent.change(maxOutput, { target: { value: "99999" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Test" }));
+    expect(
+      within(dialog).getByText(
+        "Enter a whole number from 1 up to the context window.",
+      ),
+    ).toBeInTheDocument();
+    expect(maxOutput).toHaveFocus();
+    expect(mocks.testEndpoint).not.toHaveBeenCalled();
+    for (const value of ["8.5", "1,234.567"]) {
+      fireEvent.change(maxOutput, { target: { value } });
+      expect(maxOutput).toHaveAttribute("aria-invalid", "true");
+    }
+    fireEvent.change(maxOutput, { target: { value: "8,192" } });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Supports thinking" }),
+    );
+
+    const draft: EndpointDraft = {
+      name: "Ollama",
+      baseUrl: "http://10.0.0.5:11434/v1",
+      models: [
+        {
+          id: "qwen3:32b",
+          name: "Qwen3 32B",
+          contextWindow: 32_768,
+          maxTokens: 8192,
+          images: false,
+          reasoning: true,
+        },
+      ],
+    };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Test" }));
+    expect(
+      await within(dialog).findByText(
+        "The test worked: Qwen3 32B answered in 0.5 s.",
+      ),
+    ).toBeInTheDocument();
+    expect(mocks.testEndpoint).toHaveBeenCalledWith(draft);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add endpoint" }),
+    );
+    await waitFor(() => {
+      expect(mocks.saveEndpoint).toHaveBeenCalledWith(draft);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("No key · 10.0.0.5:11434")).toBeInTheDocument();
+  });
+
+  it("edits and deletes an endpoint", async () => {
+    mocks.get.mockResolvedValue(withEndpoint(settingsOf()));
+    mocks.saveEndpoint.mockResolvedValue(withEndpoint(settingsOf()));
+    mocks.removeEndpoint.mockResolvedValue(settingsOf());
+    renderSection();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Ollama" }));
+    let dialog = await screen.findByRole("dialog", { name: "Ollama" });
+    expect(within(dialog).getByLabelText("Base URL")).toHaveValue(
+      "http://10.0.0.5:11434/v1",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add model" }));
+    const ids = within(dialog).getAllByLabelText("Model ID");
+    expect(ids[1]).toHaveFocus();
+    fireEvent.change(ids[1] as HTMLElement, { target: { value: "qwen3:32b" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(
+      within(dialog).getAllByText("Another model has this ID."),
+    ).toHaveLength(2);
+    fireEvent.click(
+      within(dialog).getAllByRole("button", {
+        name: "Remove qwen3:32b",
+      })[1] as HTMLElement,
+    );
+    expect(within(dialog).getAllByLabelText("Model ID")).toHaveLength(1);
+    expect(within(dialog).getByLabelText("Model ID")).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText("Ollama API key"), {
+      target: { value: "new-key" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(mocks.saveEndpoint).toHaveBeenCalledWith({
+        id: "custom-abcdefgh",
+        ...endpointProvider.endpoint,
+        key: "new-key",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ollama" }));
+    dialog = await screen.findByRole("dialog", { name: "Ollama" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete endpoint" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(mocks.removeEndpoint).toHaveBeenCalledWith({
+        id: "custom-abcdefgh",
+      });
+    });
+  });
+
+  it("removes the saved key of an endpoint and drops it for a new address", async () => {
+    const saved = { ...endpointProvider, status: "apiKey" as const };
+    mocks.get.mockResolvedValue({
+      ...settingsOf(),
+      providers: [...settingsOf().providers, saved],
+    });
+    mocks.saveEndpoint.mockResolvedValue(withEndpoint(settingsOf()));
+    mocks.listEndpointModels.mockResolvedValue({ ok: true, ids: ["a"] });
+    renderSection();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Ollama" }));
+    const dialog = await screen.findByRole("dialog", { name: "Ollama" });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Remove the saved key" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Load models" }),
+    );
+    await waitFor(() => {
+      expect(mocks.listEndpointModels).toHaveBeenCalledWith({
+        baseUrl: "http://10.0.0.5:11434/v1",
+      });
+    });
+    expect(
+      await within(dialog).findByText("The endpoint lists 1 model."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(mocks.saveEndpoint).toHaveBeenCalledWith({
+        id: "custom-abcdefgh",
+        ...endpointProvider.endpoint,
+        clearKey: true,
+      });
+    });
+  });
+
+  it("loads models with the saved key and drops a stale list", async () => {
+    const saved = { ...endpointProvider, status: "apiKey" as const };
+    mocks.get.mockResolvedValue({
+      ...settingsOf(),
+      providers: [...settingsOf().providers, saved],
+    });
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.listEndpointModels.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSection();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Ollama" }));
+    const dialog = await screen.findByRole("dialog", { name: "Ollama" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Load models" }),
+    );
+    await waitFor(() => {
+      expect(mocks.listEndpointModels).toHaveBeenCalledWith({
+        baseUrl: "http://10.0.0.5:11434/v1",
+        id: "custom-abcdefgh",
+      });
+    });
+    fireEvent.change(within(dialog).getByLabelText("Base URL"), {
+      target: { value: "http://10.0.0.5:11434/openai/v1" },
+    });
+    answer({ ok: true, ids: ["old"] });
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "Load models" }),
+      ).not.toHaveAttribute("aria-disabled", "true");
+    });
+    expect(within(dialog).queryByText(/The endpoint lists/)).toBeNull();
+  });
+
+  it("does not offer the saved key for another address", async () => {
+    const saved = { ...endpointProvider, status: "apiKey" as const };
+    mocks.get.mockResolvedValue({
+      ...settingsOf(),
+      providers: [...settingsOf().providers, saved],
+    });
+    mocks.listEndpointModels.mockResolvedValue({ ok: true, ids: [] });
+    renderSection();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Ollama" }));
+    const dialog = await screen.findByRole("dialog", { name: "Ollama" });
+    fireEvent.change(within(dialog).getByLabelText("Base URL"), {
+      target: { value: "http://10.0.0.6/v1" },
+    });
+
+    expect(
+      within(dialog).queryByRole("checkbox", { name: "Remove the saved key" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByText(/The address changed, so the saved key/),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Load models" }),
+    );
+    await waitFor(() => {
+      expect(mocks.listEndpointModels).toHaveBeenCalledWith({
+        baseUrl: "http://10.0.0.6/v1",
+      });
+    });
   });
 
   it("edits and deletes a provider from its bar", async () => {

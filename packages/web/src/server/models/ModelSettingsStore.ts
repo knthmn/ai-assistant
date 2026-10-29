@@ -4,7 +4,12 @@ import { basename, dirname, join } from "node:path";
 
 import * as z from "zod";
 
-import { AgentSelection, ProviderOptions } from "@/definitions/models.defn";
+import {
+  AgentSelection,
+  Endpoint,
+  ENDPOINTS_MAX,
+  ProviderOptions,
+} from "@/definitions/models.defn";
 
 export const DEFAULT_PROVIDER_OPTIONS: ProviderOptions = {
   openrouter: { region: "global", zdr: true, denyDataCollection: true },
@@ -16,6 +21,17 @@ const StoredModelSettings = z.strictObject({
   primary: AgentSelection.optional(),
   fallback: AgentSelection.optional(),
   hostId: z.uuid().optional(),
+  endpoints: z
+    .array(Endpoint)
+    .max(ENDPOINTS_MAX)
+    .refine(
+      (endpoints) =>
+        new Set(endpoints.map((endpoint) => endpoint.id)).size ===
+          endpoints.length &&
+        new Set(endpoints.map((endpoint) => endpoint.name.toLowerCase()))
+          .size === endpoints.length,
+    )
+    .default([]),
   providers: z.strictObject({
     openrouter: ProviderOptions.shape.openrouter
       .strict()

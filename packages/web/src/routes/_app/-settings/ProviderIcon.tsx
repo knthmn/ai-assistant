@@ -16,8 +16,12 @@ import type { IconType } from "@lobehub/icons/es/types/index.js";
 import XAI from "@lobehub/icons/es/XAI/components/Mono.js";
 import ZAI from "@lobehub/icons/es/ZAI/components/Mono.js";
 import { cn } from "cn";
+import { ServerIcon } from "lucide-react";
 
-import type { ModelProviderId } from "@/definitions/models.defn";
+import {
+  isCatalogProviderId,
+  type ModelProviderId,
+} from "@/definitions/models.defn";
 
 const icons: Record<ModelProviderId, IconType> = {
   "claude-code": ClaudeCode,
@@ -42,10 +46,10 @@ export function ProviderIcon({
   provider,
   className,
 }: {
-  provider: ModelProviderId;
+  provider: string;
   className?: string;
 }) {
-  const Icon = icons[provider];
+  const Icon = isCatalogProviderId(provider) ? icons[provider] : ServerIcon;
   return (
     <Icon aria-hidden="true" className={cn("size-5 shrink-0", className)} />
   );

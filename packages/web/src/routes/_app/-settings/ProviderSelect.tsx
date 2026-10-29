@@ -5,16 +5,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type {
-  ModelProviderDto,
-  ModelProviderId,
-} from "@/definitions/models.defn";
 
 import { ProviderIcon } from "./ProviderIcon";
 
-export type ProviderChoice = Pick<ModelProviderDto, "id" | "name">;
+export type ProviderChoice<T extends string = string> = {
+  id: T;
+  name: string;
+};
 
-export function ProviderSelect({
+export function ProviderSelect<T extends string>({
   id,
   providers,
   value,
@@ -24,14 +23,14 @@ export function ProviderSelect({
   onChange,
 }: {
   id: string;
-  providers: ProviderChoice[];
-  value: ModelProviderId | null;
+  providers: ProviderChoice<T>[];
+  value: T | null;
   placeholder: string;
   noneLabel?: string;
   disabled?: boolean;
-  onChange: (provider: ModelProviderId | null) => void;
+  onChange: (provider: T | null) => void;
 }) {
-  const items: { value: ModelProviderId | null; label: string }[] = [
+  const items: { value: T | null; label: string }[] = [
     ...(noneLabel === undefined ? [] : [{ value: null, label: noneLabel }]),
     ...providers.map((provider) => ({
       value: provider.id,
@@ -50,7 +49,7 @@ export function ProviderSelect({
     >
       <SelectTrigger id={id}>
         <SelectValue placeholder={placeholder}>
-          {(selected: ModelProviderId | null) => {
+          {(selected: T | null) => {
             const provider = providers.find((item) => item.id === selected);
             return provider === undefined ? (
               <span className="truncate text-muted-foreground">

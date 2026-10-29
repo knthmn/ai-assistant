@@ -4,18 +4,29 @@ import {
   type Api,
   getSupportedThinkingLevels,
   type Model,
+  type Models,
 } from "@earendil-works/pi-ai";
 import { err, ok, type Result } from "neverthrow";
 
 import {
   type AgentSelection,
   type ClaudeCodeStatusDto,
+  type CustomEndpointId,
+  type Endpoint,
+  type EndpointDraft,
+  type EndpointErrorType,
+  type EndpointModelListDto,
+  ENDPOINTS_MAX,
+  isCustomEndpointId,
+  isSameEndpointOrigin,
+  type EndpointModelListInput,
   LoginProviderId,
   ModelProviderId,
   type ModelProviderDto,
   type ModelSettingsDto,
   ProviderOptions,
   type ProviderDraft,
+  type ProviderRef,
   type ProviderStatus,
   type ProviderTestDto,
   type SetModelsInput,
@@ -24,7 +35,13 @@ import {
 import type { Cradle } from "@/server/cradle";
 import { PROVIDERS } from "@/server/models/catalog";
 import { claudeCodeStatus } from "@/server/models/claudeCodeStatus";
-import { createAgentModels } from "@/server/models/ModelRuntime";
+import { fetchEndpointModelIds } from "@/server/models/endpointModelList";
+import {
+  endpointModels,
+  KEYLESS_API_KEY,
+  newEndpointId,
+} from "@/server/models/endpoints";
+import { createAgentModels, syncEndpoints } from "@/server/models/ModelRuntime";
 import {
   DEFAULT_PROVIDER_OPTIONS,
   type ModelSettings,
@@ -45,6 +62,9 @@ export type ProviderDraftError =
   | ModelSettingsError
   | { type: "API_KEY_NOT_SUPPORTED" }
   | { type: "INVALID_OPTIONS" };
+export type EndpointError = { type: EndpointErrorType };
+
+const DRAFT_ENDPOINT_ID: CustomEndpointId = "custom-00000000";
 
 type OptionsProvider = keyof ProviderOptions;
 
@@ -62,10 +82,10 @@ export class ModelSettingsService {
   public async get(): Promise<Result<ModelSettingsDto, ModelSettingsError>> {
     const settings = this.#read();
     if (settings.isErr()) return err(settings.error);
-    const statuses = await this.#statuses();
+    const statuses = await this.#statuses(settings.value.endpoints);
     if (statuses.isErr()) return err(statuses.error);
 
-    const { primary, fallback, providers: options } = settings.value;
+    const { primary, fallback, providers: options, endpoints } = settings.value;
     const active = this.deps.modelRuntime.fallback.current(Date.now());
     return ok({
       primary: primary ?? null,
@@ -78,9 +98,17 @@ export class ModelSettingsService {
               until: new Date(active.until).toISOString(),
               error: this.deps.redactor.redact(active.error),
             },
-      providers: ModelProviderId.options.map((id) =>
-        this.#providerDto(id, statuses.value.get(id) ?? "none"),
-      ),
+      providers: [
+        ...ModelProviderId.options.map((id) =>
+          this.#providerDto(id, statuses.value.get(id) ?? "none"),
+        ),
+        ...endpoints.map((endpoint) =>
+          this.#endpointDto(
+            endpoint,
+            statuses.value.get(endpoint.id) ?? "noKey",
+          ),
+        ),
+      ],
       options,
       claudeCode: await this.#claudeCodeStatus(),
     });
@@ -99,8 +127,9 @@ export class ModelSettingsService {
 
   public async isReady(): Promise<boolean> {
     const settings = this.#read();
-    const statuses = await this.#statuses();
-    if (settings.isErr() || statuses.isErr()) return false;
+    if (settings.isErr()) return false;
+    const statuses = await this.#statuses(settings.value.endpoints);
+    if (statuses.isErr()) return false;
     return this.#isUsable(settings.value.primary, statuses.value);
   }
 
@@ -215,6 +244,201 @@ export class ModelSettingsService {
       { read: () => snapshot },
       this.deps.modelRuntime.claude,
     );
+    return ok(await this.#runTest(models, model, draft.key));
+  }
+
+  public async saveEndpoint(
+    draft: EndpointDraft,
+  ): Promise<Result<ModelSettingsDto, EndpointError>> {
+    const settings = this.#read();
+    if (settings.isErr()) return err(settings.error);
+    const { endpoints } = settings.value;
+    const others = endpoints.filter((endpoint) => endpoint.id !== draft.id);
+    if (draft.id !== undefined && others.length === endpoints.length) {
+      return err({ type: "ENDPOINT_NOT_FOUND" });
+    }
+    if (draft.id === undefined && endpoints.length >= ENDPOINTS_MAX) {
+      return err({ type: "TOO_MANY_ENDPOINTS" });
+    }
+    const name = draft.name.toLowerCase();
+    if (others.some((endpoint) => endpoint.name.toLowerCase() === name)) {
+      return err({ type: "DUPLICATE_NAME" });
+    }
+    const id =
+      draft.id ??
+      newEndpointId(
+        new Set([DRAFT_ENDPOINT_ID, ...endpoints.map((item) => item.id)]),
+      );
+    const endpoint: Endpoint = {
+      id,
+      name: draft.name,
+      baseUrl: draft.baseUrl,
+      models: draft.models,
+    };
+
+    const { credentials } = this.deps.modelRuntime;
+    const saved = endpoints.find((item) => item.id === draft.id);
+    const moved =
+      saved !== undefined &&
+      !isSameEndpointOrigin(saved.baseUrl, draft.baseUrl);
+    const key = draft.key;
+    const writeKey = async () => {
+      if (key === undefined) return;
+      await credentials.modify(id, () =>
+        Promise.resolve({ type: "api_key", key }),
+      );
+    };
+    try {
+      if (draft.clearKey === true || moved) await credentials.delete(id);
+      if (!moved) await writeKey();
+    } catch {
+      return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
+    }
+
+    const written = this.#update((current) => ({
+      ...current,
+      endpoints:
+        draft.id === undefined
+          ? [...current.endpoints, endpoint]
+          : current.endpoints.map((item) => (item.id === id ? endpoint : item)),
+    }));
+    if (written.isErr()) {
+      if (draft.id === undefined) {
+        await credentials.delete(id).catch(() => undefined);
+      }
+      return err(written.error);
+    }
+    syncEndpoints(this.deps.modelRuntime.models, written.value.endpoints);
+
+    if (moved) {
+      try {
+        await writeKey();
+      } catch {
+        return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
+      }
+    }
+    this.deps.modelRuntime.fallback.clear();
+    return this.get();
+  }
+
+  public async removeEndpoint(
+    id: CustomEndpointId,
+  ): Promise<Result<ModelSettingsDto, EndpointError>> {
+    const settings = this.#read();
+    if (settings.isErr()) return err(settings.error);
+    if (!settings.value.endpoints.some((endpoint) => endpoint.id === id)) {
+      return err({ type: "ENDPOINT_NOT_FOUND" });
+    }
+    try {
+      await this.deps.modelRuntime.credentials.delete(id);
+    } catch {
+      return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
+    }
+    const written = this.#update((current) => ({
+      ...current,
+      endpoints: current.endpoints.filter((endpoint) => endpoint.id !== id),
+    }));
+    if (written.isErr()) return err(written.error);
+    syncEndpoints(this.deps.modelRuntime.models, written.value.endpoints);
+    this.deps.modelRuntime.fallback.clear();
+    return this.get();
+  }
+
+  public async testEndpoint(
+    draft: EndpointDraft,
+  ): Promise<Result<ProviderTestDto, EndpointError>> {
+    const settings = this.#read();
+    if (settings.isErr()) return err(settings.error);
+    if (
+      draft.id !== undefined &&
+      !settings.value.endpoints.some((endpoint) => endpoint.id === draft.id)
+    ) {
+      return err({ type: "ENDPOINT_NOT_FOUND" });
+    }
+    const endpoint: Endpoint = {
+      id: draft.id ?? DRAFT_ENDPOINT_ID,
+      name: draft.name,
+      baseUrl: draft.baseUrl,
+      models: draft.models,
+    };
+    const snapshot: ModelSettings = {
+      ...settings.value,
+      endpoints: [endpoint],
+    };
+    const models = createAgentModels(
+      this.deps.modelRuntime.credentials,
+      { read: () => snapshot },
+      this.deps.modelRuntime.claude,
+    );
+    const [model] = endpointModels(endpoint);
+    if (model === undefined) {
+      return ok({
+        ok: false,
+        model: null,
+        message: "The provider has no model to test with.",
+      });
+    }
+    let apiKey = draft.key;
+    if (apiKey === undefined && draft.clearKey !== true) {
+      const saved = await this.#savedKey(
+        settings.value.endpoints,
+        draft.id,
+        draft.baseUrl,
+      );
+      if (saved.isErr()) return err(saved.error);
+      apiKey = saved.value;
+    }
+    return ok(
+      await this.#runTest(models, model, apiKey ?? KEYLESS_API_KEY, apiKey),
+    );
+  }
+
+  public async listEndpointModels(
+    input: EndpointModelListInput,
+  ): Promise<Result<EndpointModelListDto, EndpointError>> {
+    let key = input.key;
+    if (key === undefined && input.id !== undefined) {
+      const settings = this.#read();
+      if (settings.isErr()) return err(settings.error);
+      if (!settings.value.endpoints.some((item) => item.id === input.id)) {
+        return err({ type: "ENDPOINT_NOT_FOUND" });
+      }
+      const saved = await this.#savedKey(
+        settings.value.endpoints,
+        input.id,
+        input.baseUrl,
+      );
+      if (saved.isErr()) return err(saved.error);
+      key = saved.value;
+    }
+    const result = await fetchEndpointModelIds(input.baseUrl, key);
+    if (result.ok) return ok(result);
+    return ok({ ok: false, message: this.#testMessage(result.message, key) });
+  }
+
+  async #savedKey(
+    endpoints: readonly Endpoint[],
+    id: CustomEndpointId | undefined,
+    baseUrl: string,
+  ): Promise<Result<string | undefined, ModelSettingsError>> {
+    const saved = endpoints.find((endpoint) => endpoint.id === id);
+    if (saved === undefined || !isSameEndpointOrigin(saved.baseUrl, baseUrl)) {
+      return ok(undefined);
+    }
+    try {
+      const stored = await this.deps.modelRuntime.credentials.read(saved.id);
+      return ok(stored?.type === "api_key" ? stored.key : undefined);
+    } catch {
+      return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
+    }
+  }
+
+  async #runTest(
+    models: Models,
+    model: Model<Api>,
+    apiKey: string | undefined,
+    secret: string | undefined = apiKey,
+  ): Promise<ProviderTestDto> {
     const started = Date.now();
     let message;
     try {
@@ -226,33 +450,33 @@ export class ModelSettingsService {
           ],
         },
         {
-          ...(draft.key === undefined ? {} : { apiKey: draft.key }),
+          ...(apiKey === undefined ? {} : { apiKey }),
           maxRetries: 0,
           signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
         },
       );
     } catch (error) {
-      return ok({
+      return {
         ok: false,
         model: model.name,
-        message: this.#testMessage(error, draft.key),
-      });
+        message: this.#testMessage(error, secret),
+      };
     }
     if (message.stopReason === "error" || message.stopReason === "aborted") {
-      return ok({
+      return {
         ok: false,
         model: model.name,
         message: this.#testMessage(
           message.errorMessage ?? "The request failed.",
-          draft.key,
+          secret,
         ),
-      });
+      };
     }
-    return ok({
+    return {
       ok: true,
       model: model.name,
       durationMs: Date.now() - started,
-    });
+    };
   }
 
   #testMessage(error: unknown, key: string | undefined) {
@@ -317,24 +541,42 @@ export class ModelSettingsService {
     const login = LoginProviderId.safeParse(id);
     return {
       id,
+      endpoint: null,
       name: provider?.name ?? id,
       acceptsApiKey: PROVIDERS[id].apiKey,
       signIn: PROVIDERS[id].oauth && login.success ? login.data : null,
       status,
-      models: this.deps.modelRuntime.models
-        .getModels(id)
-        .map((model) => ({
-          id: model.id,
-          name: model.name,
-          thinkingLevels: thinkingLevels(model),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
+      models: this.#modelDtos(id),
     };
+  }
+
+  #endpointDto(endpoint: Endpoint, status: ProviderStatus): ModelProviderDto {
+    const { id, ...config } = endpoint;
+    return {
+      id,
+      endpoint: config,
+      name: endpoint.name,
+      acceptsApiKey: true,
+      signIn: null,
+      status,
+      models: this.#modelDtos(id),
+    };
+  }
+
+  #modelDtos(id: ProviderRef) {
+    return this.deps.modelRuntime.models
+      .getModels(id)
+      .map((model) => ({
+        id: model.id,
+        name: model.name,
+        thinkingLevels: thinkingLevels(model),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   #isUsable(
     selection: AgentSelection | undefined,
-    statuses: ReadonlyMap<ModelProviderId, ProviderStatus>,
+    statuses: ReadonlyMap<ProviderRef, ProviderStatus>,
   ): boolean {
     if (selection === undefined) return false;
     return (
@@ -346,16 +588,26 @@ export class ModelSettingsService {
     );
   }
 
-  async #statuses(): Promise<
-    Result<ReadonlyMap<ModelProviderId, ProviderStatus>, ModelSettingsError>
+  async #statuses(
+    endpoints: readonly Endpoint[],
+  ): Promise<
+    Result<ReadonlyMap<ProviderRef, ProviderStatus>, ModelSettingsError>
   > {
     try {
       const stored = await this.deps.modelRuntime.credentials.list();
-      const statuses = new Map<ModelProviderId, ProviderStatus>();
+      const statuses = new Map<ProviderRef, ProviderStatus>();
+      for (const endpoint of endpoints) statuses.set(endpoint.id, "noKey");
       for (const { providerId, type } of stored) {
         const id = ModelProviderId.safeParse(providerId);
-        if (!id.success) continue;
-        statuses.set(id.data, status(id.data, type));
+        if (id.success) {
+          statuses.set(id.data, status(id.data, type));
+        } else if (
+          isCustomEndpointId(providerId) &&
+          statuses.has(providerId) &&
+          type === "api_key"
+        ) {
+          statuses.set(providerId, "apiKey");
+        }
       }
       return ok(statuses);
     } catch {

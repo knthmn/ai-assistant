@@ -28,8 +28,8 @@ import type {
   AgentSelection,
   ModelDto,
   ModelProviderDto,
-  ModelProviderId,
   ModelSettingsDto,
+  ProviderRef,
   SetModelsInput,
   ThinkingLevel,
 } from "@/definitions/models.defn";
@@ -154,6 +154,9 @@ function ProviderBar({
   const details = providerDetails(provider, settings).map((detail) =>
     t(detail),
   );
+  if (provider.endpoint !== null) {
+    details.push(new URL(provider.endpoint.baseUrl).host);
+  }
 
   return (
     <div
@@ -189,9 +192,11 @@ function providerDetails(
   const details: MessageDescriptor[] = [
     provider.status === "apiKey"
       ? msg`API key`
-      : provider.status === "chatgpt"
-        ? msg`ChatGPT plan`
-        : msg`Signed in`,
+      : provider.status === "noKey"
+        ? msg`No key`
+        : provider.status === "chatgpt"
+          ? msg`ChatGPT plan`
+          : msg`Signed in`,
   ];
   const { openrouter, anthropic, openai } = settings.options;
   if (provider.id === "openrouter") {
@@ -211,7 +216,7 @@ function providerDetails(
 }
 
 type SlotDraft = {
-  provider: ModelProviderId | null;
+  provider: ProviderRef | null;
   model: ModelDto | null;
   level: ThinkingLevel | null;
 };
@@ -432,7 +437,7 @@ function ModelSlot({
 }: {
   legend: ReactNode;
   providers: ModelProviderDto[];
-  savedProvider: ModelProviderId | null;
+  savedProvider: ProviderRef | null;
   draft: SlotDraft;
   optional: boolean;
   disabled: boolean;

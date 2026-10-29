@@ -7,9 +7,14 @@ import {
 } from "@earendil-works/pi-ai";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 
-import { ModelProviderId } from "@/definitions/models.defn";
+import {
+  type Endpoint,
+  isCustomEndpointId,
+  ModelProviderId,
+} from "@/definitions/models.defn";
 import { createCatalogProvider } from "@/server/models/catalog";
 import type { ClaudeCodeRuntime } from "@/server/models/claudeCode";
+import { createEndpointProvider } from "@/server/models/endpoints";
 import {
   FallbackState,
   type FallbackSwitch,
@@ -56,7 +61,33 @@ export function createAgentModels(
       ),
     );
   }
+  syncEndpoints(models, readableEndpoints(settings));
   return models;
+}
+
+function readableEndpoints(
+  settings: Pick<ModelSettingsStore, "read">,
+): readonly Endpoint[] {
+  try {
+    return settings.read().endpoints;
+  } catch {
+    return [];
+  }
+}
+
+export function syncEndpoints(
+  models: MutableModels,
+  endpoints: readonly Endpoint[],
+) {
+  const wanted = new Set(endpoints.map((endpoint) => endpoint.id));
+  for (const provider of models.getProviders()) {
+    if (isCustomEndpointId(provider.id) && !wanted.has(provider.id)) {
+      models.deleteProvider(provider.id);
+    }
+  }
+  for (const endpoint of endpoints) {
+    models.setProvider(createEndpointProvider(endpoint));
+  }
 }
 
 export type ModelRuntimeDeps = {

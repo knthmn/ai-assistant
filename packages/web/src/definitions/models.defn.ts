@@ -20,6 +20,128 @@ export const ModelProviderId = z.enum([
 ]);
 export type ModelProviderId = z.infer<typeof ModelProviderId>;
 
+export const ENDPOINTS_MAX = 20;
+export const ENDPOINT_MODELS_MAX = 200;
+export const ENDPOINT_NAME_MAX_LENGTH = 60;
+export const ENDPOINT_CONTEXT_WINDOW_MIN = 1024;
+export const ENDPOINT_CONTEXT_WINDOW_MAX = 10_000_000;
+export const ENDPOINT_DEFAULT_CONTEXT_WINDOW = 32_768;
+export const ENDPOINT_DEFAULT_MAX_TOKENS = 8192;
+
+export const CustomEndpointId = z.templateLiteral([
+  "custom-",
+  z.string().regex(/^[a-z0-9]{8}$/),
+]);
+export type CustomEndpointId = z.infer<typeof CustomEndpointId>;
+
+export const ProviderRef = z.union([ModelProviderId, CustomEndpointId]);
+export type ProviderRef = z.infer<typeof ProviderRef>;
+
+export function isCatalogProviderId(id: string): id is ModelProviderId {
+  return ModelProviderId.safeParse(id).success;
+}
+
+export function isCustomEndpointId(id: string): id is CustomEndpointId {
+  return CustomEndpointId.safeParse(id).success;
+}
+
+export const EndpointBaseUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    // bearer:disable javascript_lang_observable_timing
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === "" &&
+      !value.includes("?") &&
+      !value.includes("#")
+    );
+  })
+  .transform((value) => value.replace(/\/+$/, ""));
+
+export function isSameEndpointOrigin(a: string, b: string): boolean {
+  return (
+    URL.canParse(a) &&
+    URL.canParse(b) &&
+    new URL(a).origin === new URL(b).origin
+  );
+}
+
+export const endpointErrorTypes = [
+  "MODEL_SETTINGS_UNAVAILABLE",
+  "ENDPOINT_NOT_FOUND",
+  "DUPLICATE_NAME",
+  "TOO_MANY_ENDPOINTS",
+] as const;
+export type EndpointErrorType = (typeof endpointErrorTypes)[number];
+
+export const ENDPOINT_MODEL_ID_MAX_LENGTH = 200;
+export const ENDPOINT_MODEL_NAME_MAX_LENGTH = 200;
+export const ENDPOINT_KEY_MAX_LENGTH = 10_000;
+
+export const EndpointModel = z
+  .object({
+    id: z.string().trim().min(1).max(ENDPOINT_MODEL_ID_MAX_LENGTH),
+    name: z.string().trim().min(1).max(ENDPOINT_MODEL_NAME_MAX_LENGTH),
+    contextWindow: z
+      .int()
+      .min(ENDPOINT_CONTEXT_WINDOW_MIN)
+      .max(ENDPOINT_CONTEXT_WINDOW_MAX),
+    maxTokens: z.int().min(1).max(ENDPOINT_CONTEXT_WINDOW_MAX),
+    images: z.boolean(),
+    reasoning: z.boolean(),
+  })
+  .refine((model) => model.maxTokens <= model.contextWindow, {
+    path: ["maxTokens"],
+  });
+export type EndpointModel = z.infer<typeof EndpointModel>;
+
+const EndpointModels = z
+  .array(EndpointModel)
+  .min(1)
+  .max(ENDPOINT_MODELS_MAX)
+  .refine(
+    (models) => new Set(models.map((model) => model.id)).size === models.length,
+  );
+
+export const EndpointConfig = z.object({
+  name: z.string().trim().min(1).max(ENDPOINT_NAME_MAX_LENGTH),
+  baseUrl: EndpointBaseUrl,
+  models: EndpointModels,
+});
+export type EndpointConfig = z.infer<typeof EndpointConfig>;
+
+export const Endpoint = EndpointConfig.extend({ id: CustomEndpointId });
+export type Endpoint = z.infer<typeof Endpoint>;
+
+export const EndpointDraft = EndpointConfig.extend({
+  id: CustomEndpointId.optional(),
+  key: z.string().trim().min(1).max(ENDPOINT_KEY_MAX_LENGTH).optional(),
+  clearKey: z.boolean().optional(),
+});
+export type EndpointDraft = z.infer<typeof EndpointDraft>;
+
+export const EndpointRemoveInput = z.object({ id: CustomEndpointId });
+
+export const EndpointModelListInput = z.object({
+  baseUrl: EndpointBaseUrl,
+  key: z.string().trim().min(1).max(ENDPOINT_KEY_MAX_LENGTH).optional(),
+  id: CustomEndpointId.optional(),
+});
+export type EndpointModelListInput = z.infer<typeof EndpointModelListInput>;
+
+export const EndpointModelListDto = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), ids: z.array(z.string()) }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+export type EndpointModelListDto = z.infer<typeof EndpointModelListDto>;
+
 export const LoginProviderId = z.enum([
   "claude-code",
   "openai",
@@ -61,13 +183,19 @@ export const ProviderOptionsInput = z.union([
 export type ProviderOptionsInput = z.infer<typeof ProviderOptionsInput>;
 
 export const AgentSelection = z.object({
-  provider: ModelProviderId,
+  provider: ProviderRef,
   modelId: z.string().min(1).max(200),
   thinkingLevel: ThinkingLevel,
 });
 export type AgentSelection = z.infer<typeof AgentSelection>;
 
-export const ProviderStatus = z.enum(["none", "apiKey", "chatgpt", "oauth"]);
+export const ProviderStatus = z.enum([
+  "none",
+  "apiKey",
+  "noKey",
+  "chatgpt",
+  "oauth",
+]);
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 
 export const ModelDto = z.object({
@@ -78,7 +206,8 @@ export const ModelDto = z.object({
 export type ModelDto = z.infer<typeof ModelDto>;
 
 export const ModelProviderDto = z.object({
-  id: ModelProviderId,
+  id: ProviderRef,
+  endpoint: EndpointConfig.nullable(),
   name: z.string(),
   acceptsApiKey: z.boolean(),
   signIn: LoginProviderId.nullable(),

@@ -5,6 +5,14 @@ import {
 import { INSTRUCTIONS_MAX_LENGTH } from "@/definitions/instructions.defn";
 import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
 import {
+  ENDPOINT_CONTEXT_WINDOW_MAX,
+  ENDPOINT_CONTEXT_WINDOW_MIN,
+  ENDPOINT_DEFAULT_CONTEXT_WINDOW,
+  ENDPOINT_DEFAULT_MAX_TOKENS,
+  ENDPOINT_MODELS_MAX,
+  ENDPOINTS_MAX,
+} from "@/definitions/models.defn";
+import {
   OAUTH_MAX_API_HOSTS,
   OAUTH_MAX_DECLARATION_BYTES,
   OAUTH_MAX_SCOPES,
@@ -37,6 +45,10 @@ import {
 } from "@/server/auth/tokens";
 import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
 import { configSchema, MAX_KEEP_AWAKE_MINUTES_LIMIT } from "@/server/config";
+import {
+  MODEL_LIST_MAX_BYTES,
+  MODEL_LIST_TIMEOUT_MS,
+} from "@/server/models/endpointModelList";
 import { FALLBACK_COOLDOWN_MS } from "@/server/models/fallback";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
@@ -116,6 +128,14 @@ export const docValues: Readonly<Record<string, string>> = {
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
+  "models.endpointsMax": formatCount(ENDPOINTS_MAX),
+  "models.endpointModelsMax": formatCount(ENDPOINT_MODELS_MAX),
+  "models.endpointContextMin": formatCount(ENDPOINT_CONTEXT_WINDOW_MIN),
+  "models.endpointContextMax": formatCount(ENDPOINT_CONTEXT_WINDOW_MAX),
+  "models.endpointDefaultContext": formatCount(ENDPOINT_DEFAULT_CONTEXT_WINDOW),
+  "models.endpointDefaultMaxTokens": formatCount(ENDPOINT_DEFAULT_MAX_TOKENS),
+  "models.endpointListTimeout": formatDuration(MODEL_LIST_TIMEOUT_MS),
+  "models.endpointListMaxSize": formatBytes(MODEL_LIST_MAX_BYTES),
   "oauth.integrationsMax": formatCount(OAUTH_MAX_INTEGRATIONS),
   "oauth.accountsMax": formatCount(OAUTH_MAX_ACCOUNTS),
   "oauth.scopesMax": formatCount(OAUTH_MAX_SCOPES),

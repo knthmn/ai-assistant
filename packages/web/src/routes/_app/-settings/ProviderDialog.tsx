@@ -11,22 +11,25 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldHelp, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type {
-  ModelProviderDto,
-  ModelProviderId,
-  ModelSettingsDto,
-  ProviderDraft,
-  ProviderOptions,
-  ProviderTestDto,
+import {
+  isCatalogProviderId,
+  type ModelProviderDto,
+  type ModelProviderId,
+  type ModelSettingsDto,
+  type ProviderDraft,
+  type ProviderOptions,
+  type ProviderRef,
+  type ProviderTestDto,
 } from "@/definitions/models.defn";
 import { useModelSettingsUpdate } from "@/lib/modelSettings";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { EndpointForm } from "./EndpointForm";
 import { SignInPanel } from "./ModelSignIn";
+import { ApiKeyField, TestResult } from "./ProviderFields";
 import { ProviderIcon } from "./ProviderIcon";
 import {
   hasPrivacyOptions,
@@ -39,8 +42,18 @@ export type ProviderDialogTarget =
   | { mode: "add" }
   | {
       mode: "edit";
-      provider: ModelProviderId;
+      provider: ProviderRef;
     };
+
+type CatalogProviderDto = ModelProviderDto & { id: ModelProviderId };
+
+function isCatalogProvider(
+  provider: ModelProviderDto,
+): provider is CatalogProviderDto {
+  return isCatalogProviderId(provider.id);
+}
+
+const ENDPOINT_CHOICE = "endpoint";
 
 export function ProviderDialog({
   target,
@@ -75,12 +88,20 @@ export function ProviderDialog({
               <ProviderIcon provider={editing.id} />
               {editing.name}
             </DialogTitle>
-            <ProviderForm
-              provider={editing}
-              settings={settings}
-              adding={false}
-              onDone={onClose}
-            />
+            {isCatalogProvider(editing) ? (
+              <ProviderForm
+                provider={editing}
+                settings={settings}
+                adding={false}
+                onDone={onClose}
+              />
+            ) : (
+              <EndpointForm
+                provider={editing}
+                settings={settings}
+                onDone={onClose}
+              />
+            )}
           </>
         )}
       </DialogContent>
@@ -97,11 +118,20 @@ function AddProvider({
 }) {
   const { t } = useLingui();
   const selectId = useId();
-  const [chosen, setChosen] = useState<ModelProviderId | null>(null);
-  const available = settings.providers.filter(
-    (provider) => provider.status === "none" || provider.id === chosen,
-  );
-  const provider = settings.providers.find((item) => item.id === chosen);
+  const [chosen, setChosen] = useState<
+    ModelProviderId | typeof ENDPOINT_CHOICE | null
+  >(null);
+  const available = [
+    ...settings.providers
+      .filter(isCatalogProvider)
+      .filter(
+        (provider) => provider.status === "none" || provider.id === chosen,
+      ),
+    { id: ENDPOINT_CHOICE, name: t`OpenAI-compatible endpoint` } as const,
+  ];
+  const provider = settings.providers
+    .filter(isCatalogProvider)
+    .find((item) => item.id === chosen);
 
   return (
     <>
@@ -120,7 +150,9 @@ function AddProvider({
           onChange={setChosen}
         />
       </Field>
-      {provider === undefined ? (
+      {chosen === ENDPOINT_CHOICE ? (
+        <EndpointForm provider={null} settings={settings} onDone={onDone} />
+      ) : provider === undefined ? (
         <div className="flex justify-end">
           <DialogClose render={<Button type="button" variant="outline" />}>
             <Trans>Cancel</Trans>
@@ -157,7 +189,7 @@ function ProviderForm({
   adding,
   onDone,
 }: {
-  provider: ModelProviderDto;
+  provider: CatalogProviderDto;
   settings: ModelSettingsDto;
   adding: boolean;
   onDone: () => void;
@@ -396,84 +428,5 @@ function MethodChoice({
         ))}
       </RadioGroup>
     </div>
-  );
-}
-
-function ApiKeyField({
-  form,
-  name,
-  value,
-  saved,
-  replacesSignIn,
-  disabled,
-  onChange,
-}: {
-  form: string;
-  name: string;
-  value: string;
-  saved: boolean;
-  replacesSignIn: boolean;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
-  const inputId = useId();
-  const helpId = useId();
-  return (
-    <Field>
-      <FieldLabel htmlFor={inputId}>
-        <Trans>{name} API key</Trans>
-      </FieldLabel>
-      <FieldHelp id={helpId}>
-        {saved ? (
-          <Trans>A key is saved. Leave this blank to keep it.</Trans>
-        ) : replacesSignIn ? (
-          <Trans>Saving a key replaces the ChatGPT sign-in.</Trans>
-        ) : (
-          <Trans>The key is stored on the server only.</Trans>
-        )}
-      </FieldHelp>
-      <Input
-        id={inputId}
-        form={form}
-        type="password"
-        value={value}
-        placeholder={saved ? "••••••••" : undefined}
-        aria-describedby={helpId}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={disabled}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-    </Field>
-  );
-}
-
-function TestResult({ test }: { test: ProviderTestDto | null }) {
-  if (test === null) return <StatusMessage>{null}</StatusMessage>;
-  if (test.ok) {
-    const model = test.model;
-    const seconds = (test.durationMs / 1000).toFixed(1);
-    return (
-      <StatusMessage>
-        <Trans>
-          The test worked: {model} answered in {seconds} s.
-        </Trans>
-      </StatusMessage>
-    );
-  }
-  const model = test.model;
-  const message = test.message;
-  return (
-    <StatusMessage tone="error">
-      {model === null ? (
-        <Trans>The test failed: {message}</Trans>
-      ) : (
-        <Trans>
-          The test with {model} failed: {message}
-        </Trans>
-      )}
-    </StatusMessage>
   );
 }
