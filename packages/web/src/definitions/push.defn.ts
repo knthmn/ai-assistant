@@ -1,10 +1,15 @@
 import * as z from "zod";
 
-export const pushTransports = ["webpush"] as const;
+export const pushTransports = ["webpush", "fcm"] as const;
 export type PushTransport = (typeof pushTransports)[number];
 
 const PUSH_ENDPOINT_MAX_LENGTH = 2048;
 export const PUSH_BODY_MAX_LENGTH = 500;
+
+export const PUSH_CHANNELS = {
+  attention: "attention",
+  normal: "normal",
+} as const;
 
 const Base64Url = z
   .string()
@@ -18,6 +23,15 @@ export const PushSubscribeInput = z.object({
   locale: z.string().min(1).max(35),
 });
 export type PushSubscribeInput = z.infer<typeof PushSubscribeInput>;
+
+export const PushFcmSubscribeInput = z.object({
+  token: z.string().min(1).max(4096),
+  locale: z.string().min(1).max(35),
+});
+export type PushFcmSubscribeInput = z.infer<typeof PushFcmSubscribeInput>;
+
+export const PushCapabilitiesDto = z.object({ fcm: z.boolean() });
+export type PushCapabilitiesDto = z.infer<typeof PushCapabilitiesDto>;
 
 export const PushDeviceDto = z.object({
   id: z.string(),

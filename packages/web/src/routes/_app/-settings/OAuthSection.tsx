@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { FieldHelp } from "@/components/ui/field";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import type { OAuthIntegrationDto } from "@/definitions/oauth.defn";
+import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
@@ -65,6 +66,7 @@ export function OAuthSection({
     kind: SectionStatus | null;
   }>({ key: 0, kind: null });
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const nativeApp = useIsNativeApp();
 
   function announce(kind: SectionStatus) {
     flushSync(() => {
@@ -84,6 +86,14 @@ export function OAuthSection({
         </Trans>
       }
     >
+      {nativeApp ? (
+        <FieldHelp>
+          <Trans>
+            The app cannot connect accounts. Open this page in a browser to
+            connect or reconnect an account.
+          </Trans>
+        </FieldHelp>
+      ) : null}
       <StatusMessage
         ref={statusRef}
         tone={status.kind === "revocation" ? "error" : "muted"}
@@ -286,6 +296,7 @@ function OAuthIntegration({
 
   const active = integration.activeConfiguration;
   const needsSecret = clientNeedsSecret(integration);
+  const nativeApp = useIsNativeApp();
   const readiness =
     active === null
       ? "approval"
@@ -398,21 +409,23 @@ function OAuthIntegration({
             <ItemSubheading id={`${id}-accounts`}>
               <Trans>Linked accounts</Trans>
             </ItemSubheading>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={readiness !== null}
-              focusableWhenDisabled={readiness !== null || pending}
-              aria-describedby={readiness === null ? undefined : readinessId}
-              isPending={pending}
-              onClick={() => void perform("connect")}
-            >
-              {pending ? null : <PlusIcon aria-hidden />}
-              <Trans>Connect account</Trans>
-            </Button>
+            {nativeApp ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={readiness !== null}
+                focusableWhenDisabled={readiness !== null || pending}
+                aria-describedby={readiness === null ? undefined : readinessId}
+                isPending={pending}
+                onClick={() => void perform("connect")}
+              >
+                {pending ? null : <PlusIcon aria-hidden />}
+                <Trans>Connect account</Trans>
+              </Button>
+            )}
           </div>
-          {readiness === null ? null : (
+          {readiness === null || nativeApp ? null : (
             <FieldHelp id={readinessId}>
               {readiness === "approval" ? (
                 <Trans>

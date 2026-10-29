@@ -30,7 +30,10 @@ const mocks = vi.hoisted(() => ({
   renameAccount: vi.fn(),
   disconnectAccount: vi.fn(),
   removeIntegration: vi.fn(),
+  useIsNativeApp: vi.fn(() => false),
 }));
+
+vi.mock("@/lib/nativeApp", () => ({ useIsNativeApp: mocks.useIsNativeApp }));
 
 vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks } }));
 vi.mock("@tanstack/react-router", () => ({
@@ -551,6 +554,28 @@ describe("OAuthSection", () => {
     await openMenu("Ada");
     expect(
       screen.queryByRole("menuitem", { name: "Reconnect account" }),
+    ).toBeNull();
+  });
+
+  it("tells the user to connect accounts in a browser in the app", async () => {
+    mocks.useIsNativeApp.mockReturnValue(true);
+    listOnce([
+      {
+        ...ready,
+        accounts: [{ ...account, status: "reconnect" as const }],
+      },
+    ]);
+    render(<OAuthSection />, { wrapper });
+
+    expect(
+      await screen.findByText(/Open this page in a browser to connect/),
+    ).toBeVisible();
+    const ada = await screen.findByRole("article", { name: "Ada" });
+    expect(
+      within(ada).queryByRole("button", { name: "Reconnect account" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Connect account" }),
     ).toBeNull();
   });
 

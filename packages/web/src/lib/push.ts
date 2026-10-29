@@ -1,8 +1,20 @@
+import {
+  clearNativeNotifications,
+  isNativeApp,
+  nativeNotificationPermission,
+  subscribeNativeDevice,
+  unsubscribeNativeDevice,
+} from "@/lib/nativeApp";
 import { client } from "@/lib/orpc";
 
-export type PushSupport = "supported" | "needsHomeScreen" | "unsupported";
+export type PushSupport =
+  | "supported"
+  | "native"
+  | "needsHomeScreen"
+  | "unsupported";
 
 export function pushSupport(): PushSupport {
+  if (isNativeApp()) return "native";
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -14,6 +26,7 @@ export function pushSupport(): PushSupport {
 }
 
 export function notificationPermission(): NotificationPermission {
+  if (isNativeApp()) return nativeNotificationPermission();
   return Notification.permission;
 }
 
@@ -22,6 +35,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 }
 
 export async function subscribeThisDevice(locale: string) {
+  if (isNativeApp()) return subscribeNativeDevice(locale);
   const permission = await Notification.requestPermission();
   if (permission !== "granted")
     throw new Error("NOTIFICATION_PERMISSION_DENIED");
@@ -58,12 +72,14 @@ export async function subscribeThisDevice(locale: string) {
 }
 
 export async function unsubscribeThisDevice(): Promise<void> {
+  if (isNativeApp()) return unsubscribeNativeDevice();
   const registration = await navigator.serviceWorker.getRegistration();
   const subscription = await registration?.pushManager.getSubscription();
   await subscription?.unsubscribe();
 }
 
 export async function clearShownNotifications(): Promise<void> {
+  if (isNativeApp()) return clearNativeNotifications();
   const registration = await navigator.serviceWorker.getRegistration();
   const notifications = await registration?.getNotifications();
   notifications?.forEach((notification) => {

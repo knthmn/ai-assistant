@@ -23,7 +23,7 @@ To back up the app, back up `persist/` only.
 - `persist/db/app.sqlite` is the app database: chat messages, notes, activity, timers, webhooks, encrypted secrets, and OAuth integrations with encrypted credentials and tokens.
 - `persist/db/agent.sqlite` is the assistant's transcript, including its subagents.
 - `persist/config/auth.json` holds the model credentials, and `persist/config/models.json` the chosen models and provider options.
-- `persist/config/web.json` holds the web search settings and keys, and `persist/config/push.json` the notification keys.
+- `persist/config/web.json` holds the web search settings and keys, and `persist/config/push.json` the notification keys. `persist/config/fcm-service-account.json` is the optional Firebase service account for the [Android app](android-app.md).
 - `persist/config/instructions.md` holds your [instructions](../features/instructions.md) for the assistant.
 - `persist/uploads/` holds the [files from the chat](../features/files.md).
 - `persist/workspace/` holds the files the assistant keeps in `/workspace` on its machine.
@@ -43,6 +43,21 @@ The `sandbox` block sets the assistant's machine:
 | `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use.                                                         |
 | `maxKeepAwakeMinutes`    | {{sandbox.maxKeepAwake}}           | The longest keep-awake time the assistant can set at once. At most {{sandbox.maxKeepAwakeLimit}}. |
 | `allowSoftwareEmulation` | {{sandbox.allowSoftwareEmulation}} | Run the VM without hardware acceleration, about ten times slower.                                 |
+
+The `nativeApps` block lists the native apps that may use the server's passkeys and links. Each entry in `android` has the `packageName` of the app and the `sha256CertFingerprints` of its signing certificates, as upper-case hex pairs separated by colons. The server serves them in `/.well-known/assetlinks.json` and accepts passkey sign-ins from these apps. See [Android app](android-app.md).
+
+```json
+{
+  "nativeApps": {
+    "android": [
+      {
+        "packageName": "app.example.assistant",
+        "sha256CertFingerprints": ["05:30:EA:…:F2"]
+      }
+    ]
+  }
+}
+```
 
 ## Encryption key
 

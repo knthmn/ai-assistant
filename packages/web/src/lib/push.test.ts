@@ -14,6 +14,16 @@ const mocks = vi.hoisted(() => ({
   subscribe: vi.fn(),
 }));
 
+const native = vi.hoisted(() => ({ isNativeApp: vi.fn(() => false) }));
+
+vi.mock("@/lib/nativeApp", () => ({
+  isNativeApp: native.isNativeApp,
+  nativeNotificationPermission: () => "default",
+  subscribeNativeDevice: vi.fn(),
+  unsubscribeNativeDevice: vi.fn(),
+  clearNativeNotifications: vi.fn(),
+}));
+
 vi.mock("@/lib/orpc", () => ({
   client: { push: { vapidKey: mocks.vapidKey, subscribe: mocks.subscribe } },
 }));
@@ -82,6 +92,12 @@ describe("pushSupport", () => {
     setBrowser({ userAgent: IPHONE, standalone: true });
 
     expect(pushSupport()).toBe("supported");
+  });
+
+  it("reports the native app", () => {
+    native.isNativeApp.mockReturnValueOnce(true);
+
+    expect(pushSupport()).toBe("native");
   });
 
   it("supports a desktop browser and rejects one without the Push API", () => {

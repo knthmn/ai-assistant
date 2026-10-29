@@ -24,6 +24,14 @@ const target = {
   keys: { p256dh: "key", auth: "auth" },
 };
 
+const payload = {
+  title: "AI Assistant",
+  body: "Hello",
+  tag: "message-1",
+  url: "/",
+  silent: false,
+};
+
 describe("createWebPushSender", () => {
   const logger = pino({ level: "silent" });
   const send = createWebPushSender({
@@ -41,25 +49,29 @@ describe("createWebPushSender", () => {
     async (urgency) => {
       mocks.sendNotification.mockResolvedValue({ statusCode: 201 });
 
-      await expect(send(target, "payload", { urgency })).resolves.toBe("sent");
+      await expect(send(target, payload, { urgency })).resolves.toBe("sent");
 
-      expect(mocks.sendNotification).toHaveBeenCalledWith(target, "payload", {
-        vapidDetails: {
-          subject: "https://assistant.example",
-          publicKey: "public",
-          privateKey: "private",
+      expect(mocks.sendNotification).toHaveBeenCalledWith(
+        target,
+        JSON.stringify(payload),
+        {
+          vapidDetails: {
+            subject: "https://assistant.example",
+            publicKey: "public",
+            privateKey: "private",
+          },
+          TTL: 24 * 60 * 60,
+          urgency,
+          timeout: 10_000,
         },
-        TTL: 24 * 60 * 60,
-        urgency,
-        timeout: 10_000,
-      });
+      );
     },
   );
 
   it.each([404, 410])("reports status %i as gone", async (status) => {
     mocks.sendNotification.mockRejectedValue(new mocks.WebPushError(status));
 
-    await expect(send(target, "payload", { urgency: "high" })).resolves.toBe(
+    await expect(send(target, payload, { urgency: "high" })).resolves.toBe(
       "gone",
     );
   });
@@ -72,12 +84,19 @@ describe("createWebPushSender", () => {
     mocks.sendNotification.mockRejectedValue(error);
     const warn = vi.spyOn(logger, "warn");
 
-    await expect(send(target, "payload", { urgency: "high" })).resolves.toBe(
+    await expect(send(target, payload, { urgency: "high" })).resolves.toBe(
       "failed",
     );
 
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-token");
     expect(warn.mock.calls[0]?.[0]).toMatchObject({ host: "push.example" });
     warn.mockRestore();
+  });
+
+  it("fails a device without keys and does not send", async () => {
+    await expect(
+      send({ ...target, keys: null }, payload, { urgency: "high" }),
+    ).resolves.toBe("failed");
+    expect(mocks.sendNotification).not.toHaveBeenCalled();
   });
 });

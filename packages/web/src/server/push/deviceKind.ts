@@ -1,4 +1,5 @@
 const BROWSERS: [RegExp, string][] = [
+  [/\bAssistantApp\b/, "App"],
   [/Edg(?:A|iOS)?\//, "Edge"],
   [/OPR\//, "Opera"],
   [/SamsungBrowser\//, "Samsung Internet"],

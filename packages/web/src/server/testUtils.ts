@@ -54,7 +54,7 @@ export function useTestDependencies(
     oauthHttp?: Cradle["oauthHttp"];
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
-    pushSenders?: Cradle["pushSenders"];
+    pushSenders?: Partial<Cradle["pushSenders"]>;
     claudeCommand?: string;
   } = {},
 ) {
@@ -124,11 +124,11 @@ export function useTestDependencies(
       activityEvents: asValue(new EventPublisher()),
       chatPresence: asValue(createChatPresence()),
       vapidKeys: asValue(loadVapidKeys(paths)),
-      pushSenders: asValue(
-        options.pushSenders ?? {
-          webpush: () => Promise.resolve("sent"),
-        },
-      ),
+      pushSenders: asValue({
+        webpush: () => Promise.resolve("sent"),
+        fcm: () => Promise.resolve("sent"),
+        ...options.pushSenders,
+      }),
       appOrigin: asValue("https://test.local"),
       oauthRuntime: asValue(oauthRuntime),
       oauthHttp: asValue(oauthHttp),

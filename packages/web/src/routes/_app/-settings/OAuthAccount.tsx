@@ -22,6 +22,7 @@ import {
   type OAuthLastError,
   OAuthRenameInput,
 } from "@/definitions/oauth.defn";
+import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
@@ -168,6 +169,7 @@ export function OAuthAccount({
         }).format(account.lastErrorAt);
 
   const reconnectRequired = account.status === "reconnect";
+  const nativeApp = useIsNativeApp();
   const reconnectDescription = account.identityVerified
     ? undefined
     : reconnectNoteId;
@@ -207,7 +209,7 @@ export function OAuthAccount({
           >
             <Trans>Rename account</Trans>
           </MenuItem>
-          {reconnectRequired ? null : (
+          {reconnectRequired || nativeApp ? null : (
             <MenuItem
               aria-describedby={reconnectDescription}
               onClick={() => void perform("reconnect")}
@@ -267,7 +269,7 @@ export function OAuthAccount({
           </Trans>
         </WarningNote>
       )}
-      {reconnectRequired && !editing ? (
+      {reconnectRequired && !editing && !nativeApp ? (
         <div>
           <Button
             type="button"

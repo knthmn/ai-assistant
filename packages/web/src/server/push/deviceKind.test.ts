@@ -13,6 +13,10 @@ describe("deviceKind", () => {
       { browser: "Chrome", system: "Android" },
     ],
     [
+      "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP4A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.0.0 Mobile Safari/537.36 AssistantApp",
+      { browser: "App", system: "Android" },
+    ],
+    [
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0",
       { browser: "Edge", system: "Windows" },
     ],

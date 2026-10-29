@@ -29,6 +29,7 @@ import {
   sessionTable,
   setupTokenTable,
 } from "@/server/database/auth.schema";
+import { nativeAppOrigins } from "@/server/web/nativeApps";
 
 const CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
 const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -114,7 +115,10 @@ export class AuthService {
     const verification = await verifyRegistrationResponse({
       response: input.response,
       expectedChallenge: challenge.challenge,
-      expectedOrigin: origin,
+      expectedOrigin: [
+        origin,
+        ...nativeAppOrigins(this.deps.config.nativeApps),
+      ],
       expectedRPID: rpID,
       requireUserVerification: true,
     }).catch(() => null);
@@ -182,7 +186,10 @@ export class AuthService {
     const verification = await verifyAuthenticationResponse({
       response: input.response,
       expectedChallenge: challenge.challenge,
-      expectedOrigin: origin,
+      expectedOrigin: [
+        origin,
+        ...nativeAppOrigins(this.deps.config.nativeApps),
+      ],
       expectedRPID: rpID,
       credential: {
         id: passkey.id,

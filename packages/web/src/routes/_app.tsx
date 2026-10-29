@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   createFileRoute,
   Outlet,
@@ -7,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
 import { registerServiceWorker } from "@/lib/push";
 
 import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
@@ -29,17 +31,39 @@ function AppFrame() {
   const inChat =
     useMatch({ from: "/_app/_chat", shouldThrow: false }) !== undefined;
   const chatSummary = useChatSummary(!inChat);
+  const { t } = useLingui();
+  const attentionChannel = t`Messages that need attention`;
+  const normalChannel = t`Other messages`;
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    if (!isNativeApp()) return;
+    let active = true;
+    let cleanup: (() => void) | undefined;
+    void setupNativeApp({
+      channelNames: { attention: attentionChannel, normal: normalChannel },
+      openUrl: (url) => {
+        openMessage(url, openingMessage, navigate);
+      },
+    }).then(
+      (remove) => {
+        if (active) cleanup = remove;
+        else remove();
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [navigate, attentionChannel, normalChannel]);
+
+  useEffect(() => {
+    if (isNativeApp() || !("serviceWorker" in navigator)) return;
     void registerServiceWorker().catch(() => undefined);
     function handleMessage(event: MessageEvent<unknown>) {
       const url = openMessageUrl(event.data);
       if (url === undefined) return;
-      openingMessage.current =
-        new URL(url, window.location.origin).pathname !==
-        window.location.pathname;
-      void navigate({ href: url });
+      openMessage(url, openingMessage, navigate);
     }
     navigator.serviceWorker.addEventListener("message", handleMessage);
     return () => {
@@ -76,6 +100,16 @@ function AppFrame() {
       </div>
     </div>
   );
+}
+
+function openMessage(
+  url: string,
+  openingMessage: { current: boolean },
+  navigate: ReturnType<typeof useNavigate>,
+) {
+  openingMessage.current =
+    new URL(url, window.location.origin).pathname !== window.location.pathname;
+  void navigate({ href: url });
 }
 
 function sameSection(

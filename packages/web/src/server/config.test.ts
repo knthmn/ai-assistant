@@ -28,6 +28,7 @@ describe("loadConfig", () => {
       maxKeepAwakeMinutes: 1440,
       allowSoftwareEmulation: false,
     },
+    nativeApps: { android: [] },
   };
 
   it("writes the defaults when the file is missing", async () => {
@@ -45,7 +46,30 @@ describe("loadConfig", () => {
 
     expect(loadConfig(paths)).toEqual({
       sandbox: { ...defaults.sandbox, idleStopSeconds: 300 },
+      nativeApps: defaults.nativeApps,
     });
+  });
+
+  it("reads native Android apps and rejects a bad fingerprint", async () => {
+    const app = {
+      packageName: "app.example.assistant",
+      sha256CertFingerprints: [Array(32).fill("AB").join(":")],
+    };
+    await writeFile(
+      paths.configFile,
+      JSON.stringify({ nativeApps: { android: [app] } }),
+    );
+    expect(loadConfig(paths).nativeApps).toEqual({ android: [app] });
+
+    await writeFile(
+      paths.configFile,
+      JSON.stringify({
+        nativeApps: {
+          android: [{ ...app, sha256CertFingerprints: ["ab:cd"] }],
+        },
+      }),
+    );
+    expect(() => loadConfig(paths)).toThrow("sha256CertFingerprints");
   });
 
   it("rejects unknown sandbox keys", async () => {

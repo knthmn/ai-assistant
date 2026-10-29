@@ -6,7 +6,7 @@ order: 4
 
 # Notifications
 
-The app sends a Web Push notification for each new assistant message while the chat is not open on any device. The chat counts as open while a signed-in browser shows the chat page. A hidden tab, another page of the app or a closed app does not count.
+The app sends a notification for each new assistant message while the chat is not open on any device. Browsers get Web Push notifications, and the [Android app](../setup/android-app.md) gets Firebase Cloud Messaging (FCM) notifications. The chat counts as open while a signed-in browser or the app shows the chat page. A hidden tab, another page of the app or a closed app does not count.
 
 ## How to use it
 
@@ -16,7 +16,7 @@ On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or 
 
 ## How it works
 
-Attention messages send a high-priority notification. Normal messages send a normal-priority notification that asks the browser to stay silent. Some browsers and systems still play a sound or vibrate.
+Attention messages send a high-priority notification. Normal messages send a normal-priority notification that asks the browser to stay silent. Some browsers and systems still play a sound or vibrate. In the Android app, the two levels use two notification channels, "Messages that need attention" and "Other messages", which the user can change in the Android settings. While the app is open on another page, Android does not show the notification.
 
 A device belongs to its sign-in. Signing out, or {{auth.sessionLifetime}} without opening the app, turns its notifications off.
 
@@ -28,7 +28,7 @@ The server sends each notification once. If the push service does not accept it,
 
 ### What it protects against
 
-- The push service of the browser vendor reading your messages. Payloads are encrypted for the device.
+- The push service of the browser vendor reading your messages. Web Push payloads are encrypted for the device. FCM payloads are not: Google can read the text of FCM notifications that show the message content.
 - Message text on a lock screen. A device shows only "New message" until you turn on the text.
 - Notifications on a device after you sign out or revoke the sessions. The device belongs to its sign-in.
 

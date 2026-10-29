@@ -8,7 +8,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { pushSchema } from "../src/server/database/pushSchema.ts";
-import { DATA_DIR_FILE, SERVER_PORT, SERVER_URL } from "./serverEnv.ts";
+import {
+  DATA_DIR_FILE,
+  E2E_ANDROID_APP,
+  SERVER_PORT,
+  SERVER_URL,
+} from "./serverEnv.ts";
 
 const mode = process.argv[2];
 if (mode !== "dev" && mode !== "prod") {
@@ -35,6 +40,12 @@ try {
 
   dataDir = await mkdtemp(join(tmpdir(), "ai-assistant-e2e-"));
   await pushSchema(dataDir);
+  const configDir = join(dataDir, "persist", "config");
+  await mkdir(configDir, { recursive: true });
+  await writeFile(
+    join(configDir, "config.json"),
+    JSON.stringify({ nativeApps: { android: [E2E_ANDROID_APP] } }),
+  );
   const dataDirFile = join(packageDir, DATA_DIR_FILE);
   await mkdir(dirname(dataDirFile), { recursive: true });
   await writeFile(dataDirFile, dataDir);

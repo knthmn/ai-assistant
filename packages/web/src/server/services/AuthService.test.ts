@@ -107,7 +107,7 @@ describe("AuthService", () => {
       expect(cradle().auth.getSession(session)).not.toBeNull();
       expect(vi.mocked(verifyRegistrationResponse)).toHaveBeenCalledWith(
         expect.objectContaining({
-          expectedOrigin: "https://test.local",
+          expectedOrigin: ["https://test.local"],
           expectedRPID: "test.local",
           requireUserVerification: true,
         }),
@@ -353,6 +353,30 @@ describe("AuthService", () => {
             counter: 0,
           }) as unknown,
           requireUserVerification: true,
+        }),
+      );
+    });
+
+    it("accepts the origin of a configured Android app", async () => {
+      await addPasskey("cred-1");
+      const { android } = cradle().config.nativeApps;
+      android.push({
+        packageName: "app.example.assistant",
+        sha256CertFingerprints: [Array(32).fill("0F").join(":")],
+      });
+
+      try {
+        await signIn("cred-1");
+      } finally {
+        android.length = 0;
+      }
+
+      expect(vi.mocked(verifyAuthenticationResponse)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedOrigin: [
+            "https://test.local",
+            `android:apk-key-hash:${Buffer.alloc(32, 0x0f).toString("base64url")}`,
+          ],
         }),
       );
     });

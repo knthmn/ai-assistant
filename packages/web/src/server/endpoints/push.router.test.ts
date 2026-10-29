@@ -115,6 +115,22 @@ describe("pushRouter", () => {
     ).rejects.toMatchObject({ code: "PUSH_FAILED", status: 502 });
   });
 
+  it("reports FCM and subscribes an FCM token", async () => {
+    await expect(
+      call(pushRouter.capabilities, undefined, context()),
+    ).resolves.toEqual({ fcm: true });
+    await expect(
+      call(
+        pushRouter.subscribeFcm,
+        { token: "fcm-token", locale: "en" },
+        context(),
+      ),
+    ).resolves.toMatchObject({ current: true });
+    await expect(
+      call(pushRouter.subscribeFcm, { token: "", locale: "en" }, context()),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("rejects signed-out access", async () => {
     const signedOut = context(new Headers());
     await expect(
@@ -129,5 +145,37 @@ describe("pushRouter", () => {
     await expect(
       call(pushRouter.test, undefined, signedOut),
     ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      call(pushRouter.capabilities, undefined, signedOut),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      call(
+        pushRouter.subscribeFcm,
+        { token: "fcm-token", locale: "en" },
+        signedOut,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("pushRouter without Firebase credentials", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies({
+    pushSenders: { fcm: null },
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("rejects FCM subscriptions as unavailable", async () => {
+    const context = {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+    };
+    await expect(
+      call(pushRouter.capabilities, undefined, context),
+    ).resolves.toEqual({ fcm: false });
+    await expect(
+      call(pushRouter.subscribeFcm, { token: "t", locale: "en" }, context),
+    ).rejects.toMatchObject({ code: "PUSH_UNAVAILABLE", status: 503 });
   });
 });

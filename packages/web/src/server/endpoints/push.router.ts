@@ -1,10 +1,12 @@
 import * as z from "zod";
 
 import {
+  PushCapabilitiesDto,
   PushDeviceDeleteInput,
   PushDeviceDto,
   PushDeviceListDto,
   PushDeviceUpdateInput,
+  PushFcmSubscribeInput,
   PushSubscribeInput,
 } from "@/definitions/push.defn";
 import { hashToken } from "@/server/auth/tokens";
@@ -16,6 +18,10 @@ const PUSH_DEVICE_NOT_FOUND = {
   message: "The push device does not exist",
 };
 const PUSH_FAILED = { status: 502, message: "The test notification failed" };
+const PUSH_UNAVAILABLE = {
+  status: 503,
+  message: "The server has no Firebase credentials",
+};
 
 export const pushRouter = {
   vapidKey: authedProcedure
@@ -23,6 +29,9 @@ export const pushRouter = {
     .handler(({ context }) => ({
       publicKey: context.cradle.push.vapidPublicKey(),
     })),
+  capabilities: authedProcedure
+    .output(PushCapabilitiesDto)
+    .handler(({ context }) => context.cradle.push.capabilities()),
   list: authedProcedure
     .output(PushDeviceListDto)
     .handler(({ context }) =>
@@ -36,6 +45,20 @@ export const pushRouter = {
         hashToken(context.session.token),
         input,
         context.headers.get("user-agent"),
+      ),
+    ),
+  subscribeFcm: authedProcedure
+    .errors({ PUSH_UNAVAILABLE })
+    .input(PushFcmSubscribeInput)
+    .output(PushDeviceDto)
+    .handler(({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        context.cradle.push.subscribeFcm(
+          hashToken(context.session.token),
+          input,
+          context.headers.get("user-agent"),
+        ),
+        errors,
       ),
     ),
   update: authedProcedure

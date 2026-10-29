@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
 import { MAIN_THREAD } from "@/definitions/thread.defn";
-import { clearShownNotifications } from "@/lib/push";
+import { clearShownNotifications, pushSupport } from "@/lib/push";
 
 import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
 import { ChatPane } from "./ChatPane";
@@ -73,7 +73,7 @@ export function ChatLayout() {
   }, [pathname, panelOpen, openingMessage]);
 
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
+    if (pushSupport() === "unsupported") return;
     function clear() {
       if (document.visibilityState === "visible") {
         void clearShownNotifications().catch(() => undefined);

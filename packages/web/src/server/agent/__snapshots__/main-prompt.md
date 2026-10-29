@@ -75,6 +75,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Configuration and data (/app/docs/setup/configuration.md): Where the app keeps its data, what to back up, config.json, the encryption key and the time zone.
 - Sign-in with passkeys (/app/docs/setup/authentication.md): How to add and revoke passkeys, how long a sign-in lasts and how to recover after losing a device.
 - Model providers (/app/docs/setup/models.md): How to connect model providers, choose the primary and fallback models, and what the privacy options do.
+- Android app (/app/docs/setup/android-app.md): The Android app that shows the server in a native shell, how it signs in, gets notifications and downloads files, and what it cannot do yet.
 </docs>
 
 <threads>

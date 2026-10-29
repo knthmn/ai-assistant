@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     update: vi.fn(),
     delete: vi.fn(),
     test: vi.fn(),
+    capabilities: vi.fn(),
   },
   pushSupport: vi.fn(),
   notificationPermission: vi.fn(),
@@ -111,6 +112,42 @@ describe("NotificationsSection", () => {
     expect(
       screen.queryByRole("button", { name: "Turn on notifications" }),
     ).toBeNull();
+  });
+
+  it("explains that the server cannot send to the app", async () => {
+    mocks.push.list.mockResolvedValue([]);
+    mocks.push.capabilities.mockResolvedValue({ fcm: false });
+    mocks.pushSupport.mockReturnValue("native");
+    render(<NotificationsSection />, { wrapper });
+
+    expect(
+      await screen.findByText(/The server has no Firebase credentials/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Turn on notifications" }),
+    ).toBeNull();
+  });
+
+  it("turns on notifications in the app and explains a denied permission", async () => {
+    mocks.push.list.mockResolvedValue([]);
+    mocks.push.capabilities.mockResolvedValue({ fcm: true });
+    mocks.pushSupport.mockReturnValue("native");
+    mocks.subscribeThisDevice.mockRejectedValue(
+      new Error("NOTIFICATION_PERMISSION_DENIED"),
+    );
+    mocks.notificationPermission.mockReturnValue("denied");
+    render(<NotificationsSection />, { wrapper });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(/Notifications are blocked for this app/),
+    ).toBeVisible();
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Notifications are not allowed for this app.",
+    );
   });
 
   it("explains blocked notifications", async () => {

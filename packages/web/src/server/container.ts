@@ -16,6 +16,7 @@ import { createOAuthHttp } from "@/server/oauth/oauthHttp";
 import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
 import { getSharedChatPresence } from "@/server/push/chatPresence";
+import { createFcmSender, loadFcmServiceAccount } from "@/server/push/fcm";
 import { createWebPushSender } from "@/server/push/PushSender";
 import { loadVapidKeys, vapidSubject } from "@/server/push/vapid";
 import { createSandboxEnv } from "@/server/sandbox/env";
@@ -75,6 +76,7 @@ export function createAppContainer(env: ServerEnv) {
   const secretCipher = createSecretCipher(encryptionKey);
   const oauthHttp = createOAuthHttp({ origin: env.ORIGIN });
   const vapidKeys = loadVapidKeys(paths);
+  const fcmAccount = loadFcmServiceAccount(paths);
   const oauthRuntime = getSharedOAuthRuntime(paths.root, {
     database,
     secretCipher,
@@ -136,6 +138,10 @@ export function createAppContainer(env: ServerEnv) {
         subject: vapidSubject(env.ORIGIN),
         logger,
       }),
+      fcm:
+        fcmAccount === null
+          ? null
+          : createFcmSender({ account: fcmAccount, logger }),
     }),
     appOrigin: asValue(env.ORIGIN),
     oauthHttp: asValue(oauthHttp),

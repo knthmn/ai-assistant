@@ -115,6 +115,11 @@ function ThisDevice({
   const [denied, setDenied] = useState(
     () => support === "supported" && notificationPermission() === "denied",
   );
+  const capabilities = useQuery({
+    queryKey: ["pushCapabilities"],
+    queryFn: () => client.push.capabilities(),
+    enabled: support === "native",
+  });
 
   async function refresh() {
     await queryClient.invalidateQueries({
@@ -134,7 +139,11 @@ function ThisDevice({
         error.message === "NOTIFICATION_PERMISSION_DENIED"
       ) {
         setDenied(notificationPermission() === "denied");
-        toast.error(t`Notifications are not allowed for this site.`);
+        toast.error(
+          support === "native"
+            ? t`Notifications are not allowed for this app.`
+            : t`Notifications are not allowed for this site.`,
+        );
       } else {
         toast.error(failure);
       }
@@ -222,6 +231,17 @@ function ThisDevice({
     );
   }
 
+  if (support === "native" && capabilities.data?.fcm === false) {
+    return (
+      <FieldHelp>
+        <Trans>
+          The server has no Firebase credentials, so the app cannot get
+          notifications.
+        </Trans>
+      </FieldHelp>
+    );
+  }
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <ItemSubheading id={headingId} level={3}>
@@ -229,10 +249,17 @@ function ThisDevice({
       </ItemSubheading>
       {denied ? (
         <FieldError>
-          <Trans>
-            Notifications are blocked for this site. Allow them in the browser
-            settings, then try again.
-          </Trans>
+          {support === "native" ? (
+            <Trans>
+              Notifications are blocked for this app. Allow them in the system
+              settings, then try again.
+            </Trans>
+          ) : (
+            <Trans>
+              Notifications are blocked for this site. Allow them in the browser
+              settings, then try again.
+            </Trans>
+          )}
         </FieldError>
       ) : null}
       <StatusMessage ref={statusRef}>

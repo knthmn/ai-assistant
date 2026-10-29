@@ -18,9 +18,7 @@ export const pushDeviceTable = snakeCase.table(
       .references(() => sessionTable.id, { onDelete: "cascade" }),
     transport: text({ enum: pushTransports }).notNull(),
     endpoint: text().notNull().unique(),
-    keys: text({ mode: "json" })
-      .$type<{ p256dh: string; auth: string }>()
-      .notNull(),
+    keys: text({ mode: "json" }).$type<{ p256dh: string; auth: string }>(),
     browser: text(),
     system: text(),
     locale: text().notNull(),
@@ -34,6 +32,10 @@ export const pushDeviceTable = snakeCase.table(
     check(
       "push_device_transport",
       sql`${table.transport} in (${transportList})`,
+    ),
+    check(
+      "push_device_webpush_keys",
+      sql`${table.transport} <> 'webpush' or ${table.keys} is not null`,
     ),
   ],
 );

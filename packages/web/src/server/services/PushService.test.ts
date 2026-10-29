@@ -29,17 +29,20 @@ describe("PushService", () => {
     vi.fn<
       (
         target: PushTarget,
-        payload: string,
+        payload: PushPayload,
         options: PushSendOptions,
       ) => Promise<PushSendResult>
     >();
+  const fcmSender = vi.fn<typeof sender>();
   const { getContainer, nukeAppState } = useTestDependencies({
-    pushSenders: { webpush: sender },
+    pushSenders: { webpush: sender, fcm: fcmSender },
   });
 
   beforeEach(() => {
     sender.mockReset();
     sender.mockResolvedValue("sent");
+    fcmSender.mockReset();
+    fcmSender.mockResolvedValue("sent");
   });
 
   afterEach(() => {
@@ -66,9 +69,7 @@ describe("PushService", () => {
   }
 
   function sentPayloads(): PushPayload[] {
-    return sender.mock.calls.map(
-      ([, payload]) => JSON.parse(payload) as PushPayload,
-    );
+    return sender.mock.calls.map(([, payload]) => payload);
   }
 
   function appendAssistant(
@@ -408,5 +409,56 @@ describe("PushService", () => {
       type: "PUSH_FAILED",
     });
     expect(push.list(session)).toEqual([]);
+  });
+
+  it("subscribes an FCM token and sends through the FCM sender by level", async () => {
+    const session = newSession();
+    const other = newSession();
+    const { push } = getContainer().cradle;
+    push.subscribeFcm(other, { token: "fcm-token", locale: "en" }, CHROME_MAC);
+    const device = push
+      .subscribeFcm(
+        session,
+        { token: "fcm-token", locale: "en" },
+        `${CHROME_MAC} AssistantApp`,
+      )
+      ._unsafeUnwrap();
+
+    expect(device).toMatchObject({ browser: "App", current: true });
+    expect(push.list(other)).toEqual([
+      expect.objectContaining({ id: device.id, current: false }),
+    ]);
+
+    appendAssistant("Look", undefined, "attention");
+    await expect.poll(() => fcmSender.mock.calls.length).toBe(1);
+    expect(fcmSender.mock.calls[0]?.[0]).toEqual({
+      endpoint: "fcm-token",
+      keys: null,
+    });
+    expect(fcmSender.mock.calls[0]?.[1]).toMatchObject({ silent: false });
+    expect(fcmSender.mock.calls[0]?.[2]).toEqual({ urgency: "high" });
+    expect(sender).not.toHaveBeenCalled();
+  });
+});
+
+describe("PushService without Firebase credentials", () => {
+  const { getContainer, nukeAppState } = useTestDependencies({
+    pushSenders: { fcm: null },
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("reports FCM as unavailable and rejects FCM subscriptions", () => {
+    const { push, database } = getContainer().cradle;
+    const session = hashToken(createSession(database));
+
+    expect(push.capabilities()).toEqual({ fcm: false });
+    expect(
+      push
+        .subscribeFcm(session, { token: "fcm-token", locale: "en" }, null)
+        ._unsafeUnwrapErr(),
+    ).toEqual({ type: "PUSH_UNAVAILABLE" });
   });
 });

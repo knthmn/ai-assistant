@@ -6,7 +6,9 @@ import { v7 } from "uuid";
 import type { MessageDto } from "@/definitions/message.defn";
 import {
   PUSH_BODY_MAX_LENGTH,
+  type PushCapabilitiesDto,
   type PushDeviceDto,
+  type PushFcmSubscribeInput,
   type PushDeviceUpdateInput,
   type PushPayload,
   type PushSubscribeInput,
@@ -15,10 +17,12 @@ import { createI18n, DEFAULT_LOCALE, isLocaleValid } from "@/lib/lingui";
 import type { Cradle } from "@/server/cradle";
 import { pushDeviceTable } from "@/server/database/push.schema";
 import { deviceKind } from "@/server/push/deviceKind";
+import type { PushSendOptions } from "@/server/push/PushSender";
 
 export type PushError =
   | { type: "PUSH_DEVICE_NOT_FOUND" }
-  | { type: "PUSH_FAILED" };
+  | { type: "PUSH_FAILED" }
+  | { type: "PUSH_UNAVAILABLE" };
 
 type PushRow = typeof pushDeviceTable.$inferSelect;
 
@@ -29,16 +33,51 @@ export class PushService {
     return this.deps.vapidKeys.publicKey;
   }
 
+  public capabilities(): PushCapabilitiesDto {
+    return { fcm: this.deps.pushSenders.fcm !== null };
+  }
+
   public subscribe(
     sessionId: string,
     input: PushSubscribeInput,
     userAgent: string | null,
   ): PushDeviceDto {
+    return this.#upsert(sessionId, userAgent, {
+      transport: "webpush",
+      endpoint: input.endpoint,
+      keys: input.keys,
+      locale: input.locale,
+    });
+  }
+
+  public subscribeFcm(
+    sessionId: string,
+    input: PushFcmSubscribeInput,
+    userAgent: string | null,
+  ): Result<PushDeviceDto, Extract<PushError, { type: "PUSH_UNAVAILABLE" }>> {
+    if (this.deps.pushSenders.fcm === null) {
+      return err({ type: "PUSH_UNAVAILABLE" });
+    }
+    return ok(
+      this.#upsert(sessionId, userAgent, {
+        transport: "fcm",
+        endpoint: input.token,
+        keys: null,
+        locale: input.locale,
+      }),
+    );
+  }
+
+  #upsert(
+    sessionId: string,
+    userAgent: string | null,
+    device: Pick<PushRow, "transport" | "endpoint" | "keys" | "locale">,
+  ): PushDeviceDto {
     const id = v7();
     const kind = deviceKind(userAgent);
     this.deps.database.transaction((tx) => {
       tx.delete(pushDeviceTable)
-        .where(eq(pushDeviceTable.endpoint, input.endpoint))
+        .where(eq(pushDeviceTable.endpoint, device.endpoint))
         .run();
       tx.delete(pushDeviceTable)
         .where(eq(pushDeviceTable.sessionId, sessionId))
@@ -47,12 +86,12 @@ export class PushService {
         .values({
           id,
           sessionId,
-          transport: "webpush",
-          endpoint: input.endpoint,
-          keys: input.keys,
+          transport: device.transport,
+          endpoint: device.endpoint,
+          keys: device.keys,
           browser: kind.browser,
           system: kind.system,
-          locale: isLocaleValid(input.locale) ? input.locale : DEFAULT_LOCALE,
+          locale: isLocaleValid(device.locale) ? device.locale : DEFAULT_LOCALE,
         })
         .run();
     });
@@ -123,7 +162,9 @@ export class PushService {
     );
   }
 
-  public async sendTest(sessionId: string): Promise<Result<void, PushError>> {
+  public async sendTest(
+    sessionId: string,
+  ): Promise<Result<void, Exclude<PushError, { type: "PUSH_UNAVAILABLE" }>>> {
     this.#dropExpired();
     const row = this.deps.database
       .select()
@@ -139,11 +180,7 @@ export class PushService {
       url: "/settings/general",
       silent: false,
     };
-    const result = await this.deps.pushSenders[row.transport](
-      { endpoint: row.endpoint, keys: row.keys },
-      JSON.stringify(payload),
-      { urgency: "high" },
-    );
+    const result = await this.#deliver(row, payload, { urgency: "high" });
     if (result === "gone") this.#deleteRow(row.id);
     return result === "sent" ? ok(undefined) : err({ type: "PUSH_FAILED" });
   }
@@ -159,11 +196,9 @@ export class PushService {
       url: `/?message=${encodeURIComponent(message.id)}`,
       silent: message.level === "normal",
     };
-    const result = await this.deps.pushSenders[row.transport](
-      { endpoint: row.endpoint, keys: row.keys },
-      JSON.stringify(payload),
-      { urgency: message.level === "attention" ? "high" : "normal" },
-    );
+    const result = await this.#deliver(row, payload, {
+      urgency: message.level === "attention" ? "high" : "normal",
+    });
     if (result === "gone") {
       this.#deleteRow(row.id);
     } else if (result === "sent") {
@@ -173,6 +208,12 @@ export class PushService {
         .where(eq(pushDeviceTable.id, row.id))
         .run();
     }
+  }
+
+  #deliver(row: PushRow, payload: PushPayload, options: PushSendOptions) {
+    const sender = this.deps.pushSenders[row.transport];
+    if (sender === null) return Promise.resolve("failed" as const);
+    return sender({ endpoint: row.endpoint, keys: row.keys }, payload, options);
   }
 
   #dropExpired(): void {

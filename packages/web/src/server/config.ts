@@ -23,9 +23,29 @@ const sandboxConfigSchema = z
 
 export type SandboxConfig = z.infer<typeof sandboxConfigSchema>;
 
+const androidAppSchema = z
+  .object({
+    packageName: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/),
+    sha256CertFingerprints: z
+      .array(z.string().regex(/^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/))
+      .min(1),
+  })
+  .strict();
+
+const nativeAppsConfigSchema = z
+  .object({
+    android: z.array(androidAppSchema).default([]),
+  })
+  .strict();
+
+export type NativeAppsConfig = z.infer<typeof nativeAppsConfigSchema>;
+
 export const configSchema = z
   .object({
     sandbox: sandboxConfigSchema.prefault({}),
+    nativeApps: nativeAppsConfigSchema.prefault({}),
   })
   .strict();
 
