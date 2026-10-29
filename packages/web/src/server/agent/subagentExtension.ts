@@ -10,6 +10,7 @@ import {
   defineTask,
   defineTool,
   type DocumentReader,
+  section,
   type EntryId,
   InboxDoc,
   LiveDoc,
@@ -25,6 +26,7 @@ import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
 } from "@/server/agent/assistantExtension";
+import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
@@ -37,6 +39,8 @@ export const SUBAGENT_REPORT_KIND = "subagent.report";
 const SUBAGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const INSTRUCTION_MAX_LENGTH = 20_000;
 const FAILURE_DETAIL_MAX_LENGTH = 1000;
+const FIRST_TASK_MAX_LENGTH = 120;
+export const SUBAGENTS_SECTION_MAX = 30;
 const EXCLUDED_EXTENSIONS = [
   ACTIVITY_EXTENSION_NAME,
   ASSISTANT_EXTENSION_NAME,
@@ -52,6 +56,9 @@ type SubagentRecord = {
   name: string;
   conversationId: ConversationId;
   tier?: ModelTier;
+  oneOff?: boolean;
+  firstTask?: string;
+  lastSentAt?: number;
   reportedAnswers: EntryId[];
 };
 
@@ -295,7 +302,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
 
   const tool = defineTool({
     name: "subagent",
-    description: `Manage background subagents that work in parallel with you. Actions: start (name, tier, message: the task), send (name, message: new instructions; also resumes a finished or cancelled subagent), cancel (name: stops its current work and running commands), status (name, or all subagents without one). Starting returns at once. A report arrives as an input with a <${SUBAGENT_REPORT_TAG}> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.`,
+    description: `Manage background subagents that work in parallel with you. Actions: start (name, tier, message: the task, optional oneOff), send (name, message: new instructions, optional tier; also resumes a finished or cancelled subagent, and changes the current work of a working one), cancel (name: stops its current work and running commands), status (name, or all subagents without one, newest use first). Starting returns at once. A report arrives as an input with a <${SUBAGENT_REPORT_TAG}> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
@@ -315,18 +322,27 @@ export function createSubagentExtension(deps: SubagentDeps) {
           ModelTier.options.map((tier) => Type.Literal(tier)),
           {
             description:
-              "Model tier for start; it stays for the life of the subagent. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: hard reasoning, or a second opinion on a decision. A tier that the user did not set up uses the medium model. See /app/docs/features/subagents.md.",
+              "Model tier. Required for start; send can change it. Change it only when the work needs another tier: a new model loses the subagent's prompt cache. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion. A tier that the user did not set up uses the medium model. See /app/docs/features/subagents.md.",
           },
         ),
+      ),
+      oneOff: Type.Optional(
+        Type.Boolean({
+          description:
+            "For start: true for a single job that no later work builds on, such as reviewing a document or a second opinion. One-off subagents are not in the subagents section; status lists them, and send still works.",
+        }),
       ),
       message: Type.Optional(
         Type.String({ minLength: 1, maxLength: INSTRUCTION_MAX_LENGTH }),
       ),
     }),
     execute: async (args, api, context) => {
-      const { action, name, tier, message } = args;
-      if (tier !== undefined && action !== "start") {
-        return failure("Only start takes a tier.");
+      const { action, name, tier, oneOff, message } = args;
+      if (tier !== undefined && action !== "start" && action !== "send") {
+        return failure("Only start and send take a tier.");
+      }
+      if (oneOff !== undefined && action !== "start") {
+        return failure("Only start takes oneOff.");
       }
       const registry = (await api.snapshot(
         SubagentsDoc,
@@ -345,9 +361,9 @@ export function createSubagentExtension(deps: SubagentDeps) {
           );
         }
         const lines = await Promise.all(
-          agents.map(
+          byNewestUse(agents).map(
             async (agent) =>
-              `${agent.name} (${recordTier(agent)}): ${await subagentState(api, agent.conversationId, context)}`,
+              `${describeRecord(agent)}: ${await subagentState(api, agent.conversationId, context)}${describeUse(agent)}`,
           ),
         );
         return text(lines.join("\n"));
@@ -397,9 +413,15 @@ export function createSubagentExtension(deps: SubagentDeps) {
             name,
             conversationId: child.id,
             tier,
+            ...(oneOff === true ? { oneOff: true } : {}),
+            firstTask: firstLine(message),
+            lastSentAt: Date.now(),
             reportedAnswers: [],
           };
           state.agents.push(agent);
+        } else if (agent !== undefined) {
+          if (tier !== undefined) agent.tier = tier;
+          agent.lastSentAt = Date.now();
         }
         if (agent === undefined) return "missing" as const;
         await tx.createTask(
@@ -431,9 +453,70 @@ export function createSubagentExtension(deps: SubagentDeps) {
 
   return defineExtension({
     name: SUBAGENT_EXTENSION_NAME,
+    sections: [
+      section("subagents", async (input, context) => {
+        const registry = await input.read.snapshot(
+          SubagentsDoc,
+          input.conversationId,
+          context,
+        );
+        return describeSubagents(registry?.agents ?? []);
+      }),
+    ],
     tools: [tool],
     tasks: [SubagentAnchor, reporter],
   });
+}
+
+export function describeSubagents(agents: readonly SubagentRecord[]): string {
+  const topics = agents.filter((agent) => agent.oneOff !== true);
+  const listed = topics.slice(-SUBAGENTS_SECTION_MAX);
+  if (listed.length === 0) return "You have no subagents.";
+  return [
+    "Your subagents, oldest first. Give follow-up work on a subagent's topic to it with send. status shows what each one does and whether it works.",
+    ...(listed.length < topics.length
+      ? [
+          `${String(topics.length - listed.length)} older subagents are not listed; status lists all.`,
+        ]
+      : []),
+    ...listed.map((agent) => `- ${agent.name} (${recordTier(agent)})`),
+  ].join("\n");
+}
+
+function describeRecord(agent: SubagentRecord): string {
+  return agent.oneOff === true
+    ? `${agent.name} (${recordTier(agent)}, one-off)`
+    : `${agent.name} (${recordTier(agent)})`;
+}
+
+function describeUse(agent: SubagentRecord): string {
+  const parts = [
+    ...(agent.lastSentAt === undefined
+      ? []
+      : [`Last task ${formatLocalTime(new Date(agent.lastSentAt))}.`]),
+    ...(agent.firstTask === undefined
+      ? []
+      : [`First task: ${agent.firstTask}`]),
+  ];
+  return parts.length === 0 ? "" : `. ${parts.join(" ")}`;
+}
+
+function byNewestUse(agents: readonly SubagentRecord[]): SubagentRecord[] {
+  return agents
+    .map((agent, index) => ({ agent, index }))
+    .sort(
+      (a, b) =>
+        (b.agent.lastSentAt ?? Number.NEGATIVE_INFINITY) -
+          (a.agent.lastSentAt ?? Number.NEGATIVE_INFINITY) || b.index - a.index,
+    )
+    .map(({ agent }) => agent);
+}
+
+function firstLine(message: string): string {
+  const line = message.trim().split("\n")[0]?.trim() ?? "";
+  return line.length > FIRST_TASK_MAX_LENGTH
+    ? `${line.slice(0, FIRST_TASK_MAX_LENGTH)}…`
+    : line;
 }
 
 async function subagentState(

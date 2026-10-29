@@ -1,12 +1,12 @@
 ---
 title: Subagents
-description: How the assistant hands long work to subagents so that it stays free to answer the user. Covers the subagent tool, reports and limits.
+description: How the assistant hands most of its work to subagents, one per topic, so that it stays free to answer the user. Covers the subagent tool, reports and limits.
 order: 9
 ---
 
 # Subagents
 
-The assistant can hand long work to subagents and keep answering in the chat. While the assistant runs a tool, it cannot read or answer new messages. Subagents keep it responsive.
+The assistant hands most of its work to subagents and keeps answering in the chat. While the assistant runs a tool, it cannot read or answer new messages. Subagents keep it responsive, and they keep the assistant's own context small, which keeps its answers focused.
 
 ## How to use it
 
@@ -18,22 +18,27 @@ The chat does not show subagents. Ask the assistant what its subagents do.
 
 The assistant manages subagents with the `subagent` tool:
 
-- `start` with a name, a model tier and a task. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
-- `send` with a name and new instructions. It also resumes a finished or cancelled subagent, which remembers its earlier work.
+- `start` with a name, a model tier and a task, and optionally `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
+- `send` with a name and new instructions, and optionally a new tier. It also resumes a finished or cancelled subagent, which remembers its earlier work. Sent to a subagent that still works, the instructions change its current work.
 - `cancel` with a name. It stops the current work and the running commands of the subagent.
-- `status` with a name, or without one for all subagents.
+- `status` with a name, or without one for all subagents, the most recently used first. Each line shows the tier, whether the subagent is one-off, whether it works, the time of its last task and the first line of its first task.
 
-The assistant gives a subagent multi-step work that takes minutes, and tool calls that can run long, such as installs, builds, large downloads or scraping. It does quick work itself.
+The assistant works as a dispatcher. It does these things itself: replies, threads, timers, notes, activity, webhooks, keep-awake, declaring secrets and OAuth integrations, and short lookups of a few quick tool calls, such as reading a file or one web search. It gives all other work to a subagent at once.
 
-A subagent starts with only its task. It does not see the chat, so the task must contain everything it needs. It uses the same machine, the same files and most of the same tools, such as secrets, OAuth, the browser, the web tools, memory and skills. It cannot write to the chat, start subagents, set timers, manage webhooks, write activity or keep the machine awake.
+- **One subagent per topic.** The assistant's prompt lists its newest {{subagents.sectionMax}} subagents by name and tier, oldest first; `status` lists all. Follow-up work on a topic goes to the subagent that already worked on it, with its earlier context.
+- **One-off subagents** are for a single job that no later work builds on, such as a review of a document or a second opinion. The prompt does not list them; `status` does, and the assistant can still ask them about their report.
+- **Questions** go both ways through the assistant. When a report asks a question or names a missing value or approval, the assistant asks you and sends your answer on. When you ask about delegated work and the report does not answer it, the assistant asks the subagent.
+- **Approval** for work outside the machine, such as sending an email, comes from you first. The assistant puts what you approved in the task, because a subagent acts outside the machine only when its task says so.
+
+A subagent starts with only its task. It does not see the chat, so the task must contain everything it needs. It uses the same machine, the same files and most of the same tools, such as secrets, OAuth, the browser, the web tools, memory and skills. It writes or updates a skill for a procedure that works, and it saves notes only for stable facts it finds in its own work. It names both in its report. It cannot write to the chat, start subagents, set timers, manage webhooks, write activity or keep the machine awake.
 
 ## Model tiers
 
-Each subagent runs on one of the [model tiers](../setup/models.md): `small`, `medium` or `large`. The assistant chooses the tier when it starts the subagent, and the tier does not change after that. The assistant itself always uses `medium`.
+Each subagent runs on one of the [model tiers](../setup/models.md): `small`, `medium` or `large`. The assistant chooses the tier when it starts the subagent. It can change the tier with `send` when the work needs another one, but it does so only when needed, because a new model loses the subagent's prompt cache. The assistant itself always uses `medium`.
 
 - `small` is for bulk or mechanical work, such as triage, extraction and reformatting.
 - `medium` is for normal work.
-- `large` is for hard reasoning, or a second opinion on a decision.
+- `large` is for debugging, finding the cause of a problem, decisions with consequences, or a second opinion.
 
 A tier that is not set up uses the `medium` model. When you change the model of a tier, running subagents use the new model from their next request.
 
@@ -54,6 +59,6 @@ Subagents are stored in `persist/db/agent.sqlite` and continue after a restart. 
 
 ### What it does not protect against
 
-- Conflicts on the machine. Subagents share the files, the browser and the secrets of the assistant, with no locks. The assistant does not give two subagents work on the same files at the same time.
+- Conflicts on the machine. Subagents share the files, the browser and the secrets of the assistant, with no locks. The assistant does not give two subagents work on the same files, accounts or programs at the same time.
 - Cost and load. There is no limit on the number of subagents.
 - A subagent that reads injected content. It can use all of its tools within the same rules as the assistant.

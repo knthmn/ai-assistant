@@ -10,7 +10,7 @@ The assistant keeps notes about you that last beyond its context: preferences, p
 
 ## How to use it
 
-Tell the assistant what to remember, for example "Remember that my partner is called Sam." It also saves stable facts on its own.
+Tell the assistant what to remember, for example "Remember that my partner is called Sam." It also saves stable facts on its own. Its [subagents](subagents.md) save notes only for stable facts from their own work, such as an account or a setting, and name them in their report.
 
 Open Behavior > Notes to see the notes. You can edit or delete a note there. To correct a fact, you can also tell the assistant. A deleted note cannot be restored.
 
@@ -39,6 +39,6 @@ Standing rules from you belong in [Instructions](instructions.md). Procedures be
 
 ### What it does not protect against
 
-- Wrong or harmful notes. A prompt-injected assistant can save a note and trust it later. Check Behavior > Notes from time to time.
+- Wrong or harmful notes. A prompt-injected assistant or subagent can save a note and trust it later. Check Behavior > Notes from time to time.
 - Secrets in notes. The assistant does not save secrets, but the app stores notes as written and shows them unredacted in Behavior > Notes. Only tool output that the model gets is redacted.
 - Searches of the assistant's tool calls. Only the chat messages are searchable.

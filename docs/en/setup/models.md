@@ -13,7 +13,7 @@ Set up the models in Settings > General. Under Model providers, Add provider ope
 Under Models, set the models of three tiers: small, medium and large. Each tier has a primary model and an optional fallback model; click a model to choose its provider, model and thinking level. Two tiers can use the same model with different thinking levels.
 
 - **Medium** is required. The assistant always uses it, and the chat shows a notice until its primary model is usable.
-- **Small** and **large** are for subagents. The assistant chooses the tier of each subagent when it starts it (see [Subagents](../features/subagents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
+- **Small** and **large** are for subagents. The assistant chooses the tier of each subagent when it starts it, and can change it later (see [Subagents](../features/subagents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
 - The fallback of a tier must be a different model from its primary. A tier without a fallback has none; it does not use the medium fallback.
 
 A change applies from the next model request, also in conversations that are running.

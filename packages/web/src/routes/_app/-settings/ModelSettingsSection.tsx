@@ -273,7 +273,7 @@ const tierLabels: Record<ModelTier, MessageDescriptor> = {
 const tierHelp: Record<ModelTier, MessageDescriptor> = {
   small: msg`Subagents for bulk or mechanical work.`,
   medium: msg`The assistant, and subagents for normal work.`,
-  large: msg`Subagents for hard reasoning or a second opinion.`,
+  large: msg`Subagents for debugging, decisions with consequences or a second opinion.`,
 };
 
 const slotTitles: Record<ModelTier, Record<TierSlotRole, MessageDescriptor>> = {

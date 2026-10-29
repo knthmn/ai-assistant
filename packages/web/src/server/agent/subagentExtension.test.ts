@@ -19,6 +19,7 @@ import {
 import {
   configure,
   type Conversation,
+  type ConversationId,
   createRegistry,
   defineExtension,
   defineTool,
@@ -40,6 +41,7 @@ import { createInstructionsExtension } from "@/server/agent/instructionsExtensio
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import {
   createSubagentExtension,
+  describeSubagents,
   SUBAGENT_REPORT_KIND,
   SubagentsDoc,
 } from "@/server/agent/subagentExtension";
@@ -180,6 +182,9 @@ describe("subagent extension", () => {
                 const state = await tx.doc(SubagentsDoc, api.conversationId);
                 for (const agent of state.agents) {
                   delete agent.tier;
+                  delete agent.oneOff;
+                  delete agent.firstTask;
+                  delete agent.lastSentAt;
                   await configure(tx, agent.conversationId, {
                     model: { provider: model.provider, modelId: "faux-other" },
                     thinkingLevel: "high",
@@ -426,8 +431,10 @@ describe("subagent extension", () => {
       "faux-other",
       model.id,
     ]);
-    expect(await toolResults(root)).toContain(
-      "old (medium): idle (send resumes it)",
+    expect(await toolResults(root)).toContainEqual(
+      expect.stringMatching(
+        /^old \(medium\): idle \(send resumes it\)\. Last task [^.]+\.$/,
+      ),
     );
   });
 
@@ -452,8 +459,117 @@ describe("subagent extension", () => {
       model.id,
       "faux-other",
     ]);
-    expect(await toolResults(root)).toContain(
-      "worker (large): idle (send resumes it)\nlight (small): idle (send resumes it)",
+    expect(await toolResults(root)).toContainEqual(
+      expect.stringMatching(
+        /^worker \(large\): idle \(send resumes it\)\. Last task [^\n]+\. First task: First\nlight \(small\): idle \(send resumes it\)\. Last task [^\n]+\. First task: Hi$/,
+      ),
+    );
+  });
+
+  it("changes the tier of a subagent with send", async () => {
+    scriptMain({
+      go: { action: "start", tier: "medium", name: "worker", message: "One" },
+      harder: {
+        action: "send",
+        tier: "large",
+        name: "worker",
+        message: "Two",
+      },
+      list: { action: "status", name: "worker" },
+    });
+    const mainPrompts: string[] = [];
+    const baseMain = main;
+    main = (request) => {
+      mainPrompts.push(JSON.stringify(request.messages));
+      return baseMain(request);
+    };
+    const root = await open(new MemoryStorage());
+    await say(root, "go");
+    await expect.poll(() => reports(root)).toHaveLength(1);
+    await say(root, "harder");
+    await expect.poll(() => reports(root)).toHaveLength(2);
+    await say(root, "list");
+
+    expect(childRequests.map((request) => request.model)).toEqual([
+      model.id,
+      "faux-other",
+    ]);
+    expect(await toolResults(root)).toContainEqual(
+      expect.stringMatching(/^worker \(large\): idle/),
+    );
+    expect(mainPrompts.at(-1)).toContain("- worker (large)");
+  });
+
+  it("lists topic subagents in the main prompt, not one-off subagents, and not in a subagent's prompt", async () => {
+    scriptMain({
+      topic: { action: "start", tier: "large", name: "topic", message: "A" },
+      once: {
+        action: "start",
+        tier: "small",
+        name: "once",
+        message: "Review the draft\nIt is in /workspace/draft.md",
+        oneOff: true,
+      },
+      list: { action: "status" },
+    });
+    const mainPrompts: string[] = [];
+    const baseMain = main;
+    main = (request) => {
+      mainPrompts.push(JSON.stringify(request.messages));
+      return baseMain(request);
+    };
+    const root = await open(new MemoryStorage());
+
+    await say(root, "first");
+    await say(root, "topic");
+    await say(root, "once");
+    await expect.poll(() => reports(root)).toHaveLength(2);
+    await say(root, "list");
+
+    expect(mainPrompts[0]).toContain("You have no subagents.");
+    const last = mainPrompts.at(-1) ?? "";
+    expect(last).toContain("- topic (large)");
+    expect(last).not.toContain("- once");
+    expect(
+      childRequests.some((request) =>
+        JSON.stringify(request.messages).includes("<subagents>"),
+      ),
+    ).toBe(false);
+    expect(await toolResults(root)).toContainEqual(
+      expect.stringMatching(
+        /^once \(small, one-off\): idle \(send resumes it\)\. Last task [^\n]+\. First task: Review the draft\ntopic \(large\): /,
+      ),
+    );
+  });
+
+  it("lists subagents without a last task after the others, newest start first", async () => {
+    scriptMain({
+      a: { action: "start", tier: "medium", name: "a", message: "task a" },
+      b: { action: "start", tier: "medium", name: "b", message: "task b" },
+      legacy: {},
+      c: { action: "start", tier: "medium", name: "c", message: "task c" },
+      list: { action: "status" },
+    });
+    const baseMain = main;
+    main = (request) =>
+      request.text === "legacy" &&
+      request.messages.findLast((message) => message.role !== "system")
+        ?.role !== "toolResult"
+        ? call("make_legacy", {})
+        : baseMain(request);
+    const root = await open(new MemoryStorage());
+    await say(root, "a");
+    await say(root, "b");
+    await expect.poll(() => reports(root)).toHaveLength(2);
+    await say(root, "legacy");
+    await say(root, "c");
+    await expect.poll(() => reports(root)).toHaveLength(3);
+    await say(root, "list");
+
+    expect(await toolResults(root)).toContainEqual(
+      expect.stringMatching(
+        /^c \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: task c\nb \(medium\): idle \(send resumes it\)\na \(medium\): idle \(send resumes it\)$/,
+      ),
     );
   });
 
@@ -558,10 +674,16 @@ describe("subagent extension", () => {
 
     const results = await toolResults(root);
     expect(results).toContain("No subagents.");
-    expect(results).toContain(
-      "slow (medium): working\nfast (medium): idle (send resumes it)",
+    expect(results).toContainEqual(
+      expect.stringMatching(
+        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast\nslow \(medium\): working\. Last task [^\n]+\. First task: slow$/,
+      ),
     );
-    expect(results).toContain("fast (medium): idle (send resumes it)");
+    expect(results).toContainEqual(
+      expect.stringMatching(
+        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast$/,
+      ),
+    );
     expect(results).toContain("No subagent named nobody.");
   });
 
@@ -584,9 +706,10 @@ describe("subagent extension", () => {
       "no name": { action: "start", message: "x" },
       "no message": { action: "send", name: "one" },
       "no tier": { action: "start", name: "three", message: "x" },
-      "tier on send": {
+      "tier on cancel": { action: "cancel", tier: "large", name: "one" },
+      "one-off on send": {
         action: "send",
-        tier: "large",
+        oneOff: true,
         name: "one",
         message: "x",
       },
@@ -601,7 +724,8 @@ describe("subagent extension", () => {
       "no name",
       "no message",
       "no tier",
-      "tier on send",
+      "tier on cancel",
+      "one-off on send",
     ]) {
       await say(root, text);
     }
@@ -614,7 +738,8 @@ describe("subagent extension", () => {
       "start needs a name.",
       "send needs a message.",
       "start needs a tier.",
-      "Only start takes a tier.",
+      "Only start and send take a tier.",
+      "Only start takes oneOff.",
     ]);
   });
 
@@ -916,5 +1041,38 @@ describe("subagent extension", () => {
     await root.waitForIdle(context);
     const page = await root.entries({}, 500, undefined, context);
     expect(page.items.map((entry) => entry.kind)).not.toContain("chat.notice");
+  });
+});
+
+describe("describeSubagents", () => {
+  const record = (name: string, extra: object = {}) => ({
+    name,
+    conversationId: 1 as ConversationId,
+    reportedAnswers: [],
+    ...extra,
+  });
+
+  it("lists topic subagents oldest first, the newest 30, without one-off subagents", () => {
+    expect(describeSubagents([])).toBe("You have no subagents.");
+    expect(describeSubagents([record("once", { oneOff: true })])).toBe(
+      "You have no subagents.",
+    );
+    const many = Array.from({ length: 32 }, (_, index) =>
+      record(`agent-${String(index)}`, { tier: "small" }),
+    );
+    const lines = describeSubagents([
+      ...many,
+      record("once", { oneOff: true }),
+      record("old"),
+    ]).split("\n");
+
+    expect(lines[0]).toMatch(/^Your subagents, oldest first\./);
+    expect(lines[1]).toBe(
+      "3 older subagents are not listed; status lists all.",
+    );
+    expect(lines.slice(2)).toHaveLength(30);
+    expect(lines[2]).toBe("- agent-3 (small)");
+    expect(lines.at(-1)).toBe("- old (medium)");
+    expect(lines).not.toContain("- once (medium)");
   });
 });

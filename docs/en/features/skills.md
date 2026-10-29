@@ -6,7 +6,7 @@ order: 8
 
 # Skills
 
-A skill is a saved procedure for a task, for example how to add a card to Anki or how to get the monthly bank statement. The assistant writes skills after it builds an integration or finds a way that works, and it reads a skill before it does a task that the skill covers. Skills use the [Agent Skills](https://agentskills.io) format.
+A skill is a saved procedure for a task, for example how to add a card to Anki or how to get the monthly bank statement. The assistant and its subagents write skills after they build an integration or find a way that works, and they read a skill before they do a task that the skill covers. A subagent names the skills it wrote in its report. Skills use the [Agent Skills](https://agentskills.io) format.
 
 ## How to use it
 
