@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ModelTier } from "@/definitions/models.defn";
 import {
+  CONTEXT_BUDGET_TOKENS,
   FALLBACK_COOLDOWN_MS,
   FallbackState,
   type FallbackSwitch,
@@ -28,17 +29,30 @@ const fallback = {
   thinkingLevel: "off",
 } as const;
 
-function setup(tiers: TierSelection = { medium: { primary, fallback } }) {
+function setup(
+  tiers: TierSelection = { medium: { primary, fallback } },
+  windows: { main?: number; spare?: number } = {},
+) {
   const main = fauxProvider({
     provider: "main",
     models: [
-      { id: "main-model", reasoning: true, contextWindow: 123_000 },
+      {
+        id: "main-model",
+        reasoning: true,
+        contextWindow: windows.main ?? 123_000,
+      },
       { id: "other" },
     ],
   });
   const spare = fauxProvider({
     provider: "spare",
-    models: [{ id: "spare-model", reasoning: true }],
+    models: [
+      {
+        id: "spare-model",
+        reasoning: true,
+        contextWindow: windows.spare ?? 128_000,
+      },
+    ],
   });
   const raw = createModels();
   raw.setProvider(main.provider);
@@ -102,6 +116,33 @@ describe("withTiers", () => {
     });
     expect(models.getModel(TIER_PROVIDER, "huge")).toBeUndefined();
     expect(setup({}).models.getModel(TIER_PROVIDER, "medium")).toBeUndefined();
+  });
+
+  it("caps the context window of a tier at the budget and at its fallback", () => {
+    const large = { main: 1_000_000, spare: 1_000_000 };
+    const window = (
+      tiers: TierSelection,
+      windows: { main?: number; spare?: number },
+    ) => setup(tiers, windows).models.getModel(TIER_PROVIDER, "medium");
+
+    expect(window({ medium: { primary, fallback } }, large)).toMatchObject({
+      contextWindow: CONTEXT_BUDGET_TOKENS,
+    });
+    expect(window({ medium: { primary } }, { main: 100_000 })).toMatchObject({
+      contextWindow: 100_000,
+    });
+    expect(
+      window({ medium: { primary, fallback } }, { ...large, spare: 90_000 }),
+    ).toMatchObject({ contextWindow: 90_000 });
+    expect(window({ medium: { primary } }, { main: 0 })).toMatchObject({
+      contextWindow: CONTEXT_BUDGET_TOKENS,
+    });
+    expect(
+      setup({ medium: { primary } }, large).models.getModel(
+        "main",
+        "main-model",
+      ),
+    ).toMatchObject({ contextWindow: 1_000_000 });
   });
 
   it("answers with the primary model and the thinking level of the tier", async () => {

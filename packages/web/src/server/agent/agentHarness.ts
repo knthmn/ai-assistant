@@ -61,6 +61,8 @@ type Opened = {
 
 type AgentModel = { provider: string; modelId: string };
 
+export const COMPACTION_BACKGROUND_TOKENS = 49_152;
+
 export function createAgentHarness(options: {
   openStorage: () => Promise<Storage>;
   models: Models;
@@ -111,6 +113,9 @@ export function createAgentHarness(options: {
       {
         models: options.models,
         registry,
+        settings: {
+          compaction: { backgroundTokens: COMPACTION_BACKGROUND_TOKENS },
+        },
         env: () => options.env,
         onReport: (error) => {
           options.logger.error(

@@ -18,6 +18,8 @@ Under Models, set the models of three tiers: small, medium and large. Each tier 
 
 A change applies from the next model request, also in conversations that are running.
 
+The assistant and its subagents keep their context below {{models.contextBudget}} tokens, or below the context window of the tier's primary or fallback model when that is smaller. A model with a larger window does not get a longer context. When a conversation comes near that size, the app summarizes its older part in the background and keeps the recent messages word for word. The chat still shows the full history.
+
 When a request to the primary model of a tier fails before it returns any content, the assistant sends the same request to the fallback model of that tier and keeps using the fallback for {{models.fallbackCooldown}}, then tries the primary again. Each tier switches on its own. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows which tier uses its fallback, and the server logs each switch.
 
 | Provider                                                                                        | Sign-in                          | Privacy options                                                           |

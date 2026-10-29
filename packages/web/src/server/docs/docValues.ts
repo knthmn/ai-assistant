@@ -49,7 +49,10 @@ import {
   MODEL_LIST_MAX_BYTES,
   MODEL_LIST_TIMEOUT_MS,
 } from "@/server/models/endpointModelList";
-import { FALLBACK_COOLDOWN_MS } from "@/server/models/tiers";
+import {
+  CONTEXT_BUDGET_TOKENS,
+  FALLBACK_COOLDOWN_MS,
+} from "@/server/models/tiers";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
 import {
@@ -127,6 +130,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
+  "models.contextBudget": formatCount(CONTEXT_BUDGET_TOKENS),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
   "models.endpointsMax": formatCount(ENDPOINTS_MAX),
   "models.endpointModelsMax": formatCount(ENDPOINT_MODELS_MAX),

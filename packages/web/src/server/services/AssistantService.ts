@@ -22,6 +22,7 @@ import {
   formatUserInput,
   type ReplyError,
 } from "@/server/agent/assistantExtension";
+import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
 import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
 import { stageEnvFiles } from "@/server/agent/envFiles";
@@ -90,6 +91,7 @@ export class AssistantService {
         idleStopSeconds: this.deps.config.sandbox.idleStopSeconds,
         timeZone: userTimeZone,
       }),
+      createCompactionLogExtension({ logger: this.deps.logger }),
       createInstructionsExtension({ instructions: this.deps.instructions }),
       createDocsExtension({ pages: docsIndex() }),
       createAssistantExtension({

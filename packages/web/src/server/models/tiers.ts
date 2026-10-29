@@ -19,6 +19,7 @@ import { ModelTier } from "@/definitions/models.defn";
 
 export const TIER_PROVIDER = "tier";
 export const FALLBACK_COOLDOWN_MS = 10 * 60 * 1000;
+export const CONTEXT_BUDGET_TOKENS = 160_000;
 
 type ModelSlot = {
   provider: string;
@@ -42,6 +43,11 @@ export type FallbackSwitch = {
 
 export function tierModel(tier: ModelTier) {
   return { provider: TIER_PROVIDER, modelId: tier };
+}
+
+function knownWindow(model: Model<Api> | undefined): number {
+  const window = model?.contextWindow ?? 0;
+  return window > 0 ? window : Number.POSITIVE_INFINITY;
 }
 
 function resolveTier(
@@ -201,7 +207,21 @@ export function withTiers(
     if (!tier.success) return undefined;
     const resolved = primaryModel(tier.data);
     if (resolved === undefined) return undefined;
-    return { ...resolved.model, provider: TIER_PROVIDER, id: tier.data };
+    const fallback = resolved.slot.fallback;
+    const fallbackModel =
+      fallback === undefined
+        ? undefined
+        : models.getModel(fallback.provider, fallback.modelId);
+    return {
+      ...resolved.model,
+      provider: TIER_PROVIDER,
+      id: tier.data,
+      contextWindow: Math.min(
+        knownWindow(resolved.model),
+        knownWindow(fallbackModel),
+        CONTEXT_BUDGET_TOKENS,
+      ),
+    };
   }
 
   function realModel(model: Model<Api>): Model<Api> {

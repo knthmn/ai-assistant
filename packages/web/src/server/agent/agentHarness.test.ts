@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
+import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
 import {
   FallbackState,
   type TierSelection,
@@ -282,5 +283,148 @@ describe("createAgentHarness", () => {
     expect(harness.placedChatMessageIds()).toEqual(["m1", "m2"]);
     await harness.close();
     expect(harness.placedChatMessageIds()).toEqual([]);
+  });
+
+  describe("context budget", () => {
+    const SUMMARIZER = "context summarization assistant";
+    const tokens = (count: number) => "x".repeat(count * 3.5);
+
+    function budgetSetup() {
+      const faux = fauxProvider({
+        provider: "large",
+        models: [{ id: "large-model", contextWindow: 1_000_000 }],
+      });
+      const summarizerGate = { wait: Promise.resolve() };
+      let summaries = 0;
+      const reply: FauxResponseFactory = async (context) => {
+        if (JSON.stringify(context).includes(SUMMARIZER)) {
+          summaries++;
+          if (summaries === 1) await summarizerGate.wait;
+          return fauxAssistantMessage("Summary of the work.");
+        }
+        return fauxAssistantMessage("ok");
+      };
+      faux.setResponses(Array.from({ length: 30 }, () => reply));
+      const raw = createModels();
+      raw.setProvider(faux.provider);
+      const info = vi.fn();
+      const warn = vi.fn();
+      const harness = createAgentHarness({
+        openStorage: () => Promise.resolve(new MemoryStorage()),
+        models: withTiers(raw, {
+          tiers: () => ({
+            medium: {
+              primary: {
+                provider: "large",
+                modelId: "large-model",
+                thinkingLevel: "off",
+              },
+            },
+          }),
+          state: new FallbackState(),
+          onSwitch: () => undefined,
+        }),
+        activeModel: () => tierModel("medium"),
+        logger: pino({ level: "silent" }),
+        redactor: { redact: (text: string) => text },
+      });
+      let requests = 0;
+      const send = (size: number) =>
+        harness.submit({
+          type: "input",
+          content: tokens(size),
+          requestId: String(requests++),
+        });
+      const logged = (logger: typeof info, message: string) =>
+        logger.mock.calls
+          .filter(([, text]) => text === message)
+          .map(([fields]) => fields as Record<string, unknown>);
+      return {
+        harness,
+        send,
+        info,
+        warn,
+        summarizerGate,
+        summaries: () => summaries,
+        logged,
+        start: () =>
+          harness.start([
+            createCompactionLogExtension({ logger: { info, warn } }),
+          ]),
+      };
+    }
+
+    it("does not compact below the background threshold", async () => {
+      const { harness, send, info, logged, start } = budgetSetup();
+      await start();
+
+      for (let index = 0; index < 3; index++) await send(22_000);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(logged(info, "Compacting the agent context")).toEqual([]);
+      await harness.close();
+    });
+
+    it("compacts in the background at the budget, not at the model window, and logs the size after", async () => {
+      const { harness, send, info, logged, summaries, start } = budgetSetup();
+      await start();
+
+      for (let index = 0; index < 4; index++) await send(22_000);
+      await vi.waitFor(() => {
+        expect(summaries()).toBe(1);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await send(10);
+
+      const [compacting] = logged(info, "Compacting the agent context");
+      expect(compacting).toMatchObject({
+        reason: "threshold",
+        blocking: false,
+      });
+      const [after] = logged(info, "Agent context after compaction");
+      expect(after?.["beforeTokens"]).toBeGreaterThan(75_000);
+      expect(after?.["afterTokens"]).toBeLessThan(50_000);
+      await harness.close();
+    });
+
+    it("logs a blocking compaction and the size after it", async () => {
+      const { harness, send, info, logged, start } = budgetSetup();
+      await start();
+
+      for (let index = 0; index < 3; index++) await send(22_000);
+      await send(75_000);
+
+      expect(logged(info, "Compacting the agent context")).toEqual([
+        expect.objectContaining({ reason: "threshold", blocking: true }),
+      ]);
+      const after = logged(info, "Agent context after compaction");
+      expect(after).toHaveLength(1);
+      expect(after[0]?.["beforeTokens"]).toBeUndefined();
+      expect(after[0]?.["afterTokens"]).toBeTypeOf("number");
+      await harness.close();
+    });
+
+    it("warns when a blocking compaction starts while a background compaction runs", async () => {
+      const { harness, send, info, warn, logged, summarizerGate, start } =
+        budgetSetup();
+      const gate = Promise.withResolvers<undefined>();
+      summarizerGate.wait = gate.promise;
+      await start();
+
+      for (let index = 0; index < 4; index++) await send(22_000);
+      await vi.waitFor(() => {
+        expect(logged(info, "Compacting the agent context")).toHaveLength(1);
+      });
+      await send(60_000);
+
+      expect(
+        logged(
+          warn,
+          "A blocking compaction started while a background compaction was running",
+        ),
+      ).toEqual([expect.objectContaining({ blocking: true })]);
+      gate.resolve(undefined);
+      await harness.close();
+    });
   });
 });
