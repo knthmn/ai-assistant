@@ -18,7 +18,6 @@ export function ProviderSelect<T extends string>({
   providers,
   value,
   placeholder,
-  noneLabel,
   disabled = false,
   onChange,
 }: {
@@ -26,17 +25,13 @@ export function ProviderSelect<T extends string>({
   providers: ProviderChoice<T>[];
   value: T | null;
   placeholder: string;
-  noneLabel?: string;
   disabled?: boolean;
-  onChange: (provider: T | null) => void;
+  onChange: (provider: T) => void;
 }) {
-  const items: { value: T | null; label: string }[] = [
-    ...(noneLabel === undefined ? [] : [{ value: null, label: noneLabel }]),
-    ...providers.map((provider) => ({
-      value: provider.id,
-      label: provider.name,
-    })),
-  ];
+  const items = providers.map((provider) => ({
+    value: provider.id,
+    label: provider.name,
+  }));
 
   return (
     <Select
@@ -44,7 +39,7 @@ export function ProviderSelect<T extends string>({
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
-        onChange(next);
+        if (next !== null) onChange(next);
       }}
     >
       <SelectTrigger id={id}>
@@ -53,9 +48,7 @@ export function ProviderSelect<T extends string>({
             const provider = providers.find((item) => item.id === selected);
             return provider === undefined ? (
               <span className="truncate text-muted-foreground">
-                {selected === null && noneLabel !== undefined
-                  ? noneLabel
-                  : placeholder}
+                {placeholder}
               </span>
             ) : (
               <>
@@ -68,10 +61,8 @@ export function ProviderSelect<T extends string>({
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         {items.map((item) => (
-          <SelectItem key={item.value ?? "none"} value={item.value}>
-            {item.value === null ? null : (
-              <ProviderIcon provider={item.value} className="size-4" />
-            )}
+          <SelectItem key={item.value} value={item.value}>
+            <ProviderIcon provider={item.value} className="size-4" />
             {item.label}
           </SelectItem>
         ))}

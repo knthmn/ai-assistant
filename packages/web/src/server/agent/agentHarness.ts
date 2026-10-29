@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Models, ModelThinkingLevel } from "@earendil-works/pi-ai";
+import type { Models } from "@earendil-works/pi-ai";
 import {
   createRegistry,
   type Conversation,
@@ -45,7 +45,6 @@ export type AgentHarness = {
   start(extensions: readonly Extension[]): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
-  configureModel(selection: AgentModel): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
   placedChatMessageIds(): string[];
@@ -60,16 +59,12 @@ type Opened = {
   dispose: () => void;
 };
 
-export type AgentModel = {
-  provider: string;
-  modelId: string;
-  thinkingLevel?: ModelThinkingLevel;
-};
+type AgentModel = { provider: string; modelId: string };
 
 export function createAgentHarness(options: {
   openStorage: () => Promise<Storage>;
   models: Models;
-  activeModel: () => AgentModel | undefined;
+  activeModel: () => AgentModel;
   logger: Logger;
   env?: ExecutionEnv;
   redactor: Pick<Redactor, "redact">;
@@ -130,8 +125,7 @@ export function createAgentHarness(options: {
     );
     harness.resume();
     const root = await harness.root(context);
-    const selection = options.activeModel();
-    if (selection !== undefined) await applyModel(root, selection);
+    await applyModel(root, options.activeModel());
     const observer = await observe(harness, root);
     return { harness, root, ...observer };
   }
@@ -140,18 +134,14 @@ export function createAgentHarness(options: {
     const agent = await root.agent(context);
     if (
       agent.model?.provider === selection.provider &&
-      agent.model.modelId === selection.modelId &&
-      (selection.thinkingLevel === undefined ||
-        agent.thinkingLevel === selection.thinkingLevel)
+      agent.model.modelId === selection.modelId
     ) {
       return;
     }
     await root.configure(
       {
         model: { provider: selection.provider, modelId: selection.modelId },
-        ...(selection.thinkingLevel === undefined
-          ? {}
-          : { thinkingLevel: selection.thinkingLevel }),
+        thinkingLevel: null,
       },
       context,
     );
@@ -244,11 +234,6 @@ export function createAgentHarness(options: {
           );
         });
     },
-    async configureModel(selection) {
-      const current = opened;
-      if (current === undefined) return;
-      await applyModel((await current).root, selection);
-    },
     state() {
       return active?.state() ?? IDLE_AGENT_STATE;
     },
@@ -282,7 +267,7 @@ export function getSharedAgentHarness(
   deps: { logger: Logger },
   paths: Pick<Paths, "agentDatabaseFile">,
   models: Models,
-  activeModel: () => AgentModel | undefined,
+  activeModel: () => AgentModel,
   env: ExecutionEnv,
   redactor: Pick<Redactor, "redact">,
 ): AgentHarness {

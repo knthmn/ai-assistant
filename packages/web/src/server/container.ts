@@ -12,6 +12,7 @@ import { getSharedDatabase } from "@/server/database/database";
 import { ensureSearchIndexes } from "@/server/database/searchIndex";
 import { installBundledDocsOnce } from "@/server/docs/installDocs";
 import { getSharedModelRuntime } from "@/server/models/ModelRuntime";
+import { tierModel } from "@/server/models/tiers";
 import { createOAuthHttp } from "@/server/oauth/oauthHttp";
 import { getSharedOAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
@@ -89,12 +90,13 @@ export function createAppContainer(env: ServerEnv) {
       // bearer:disable javascript_lang_logger_leak
       logger.warn(
         {
+          tier: event.tier,
           primary: event.primary,
           fallback: event.fallback,
           error: redactor.redact(event.error),
           until: new Date(event.until).toISOString(),
         },
-        "The primary model failed; the agent uses the fallback model",
+        "The primary model of a tier failed; the tier uses its fallback model",
       );
     },
   });
@@ -117,7 +119,7 @@ export function createAppContainer(env: ServerEnv) {
         { logger },
         paths,
         modelRuntime.agentModels,
-        () => modelRuntime.settings.read().primary,
+        () => tierModel("medium"),
         createSandboxEnv(sandbox),
         redactor,
       ),

@@ -3,6 +3,7 @@ import {
   createModels,
   fauxAssistantMessage,
   fauxProvider,
+  type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
 import {
   defineExtension,
@@ -12,16 +13,18 @@ import {
 import { pino } from "pino";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  type AgentModel,
-  createAgentHarness,
-} from "@/server/agent/agentHarness";
+import { createAgentHarness } from "@/server/agent/agentHarness";
 import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
+import {
+  FallbackState,
+  type TierSelection,
+  tierModel,
+  withTiers,
+} from "@/server/models/tiers";
 
 function setup(
   openStorage: () => Promise<MemoryStorage>,
   faux = fauxProvider(),
-  activeModel?: () => AgentModel | undefined,
 ) {
   const models = createModels();
   models.setProvider(faux.provider);
@@ -29,8 +32,7 @@ function setup(
   return createAgentHarness({
     openStorage,
     models,
-    activeModel:
-      activeModel ?? (() => ({ provider: model.provider, modelId: model.id })),
+    activeModel: () => ({ provider: model.provider, modelId: model.id }),
     logger: pino({ level: "silent" }),
     redactor: { redact: (text: string) => text },
   });
@@ -127,37 +129,68 @@ describe("createAgentHarness", () => {
     await harness.close();
   });
 
-  it("uses the active model when it opens and after a change", async () => {
-    const faux = fauxProvider({
-      models: [{ id: "first", reasoning: true }, { id: "second" }],
+  it("runs on a tier model and follows changes of the tier", async () => {
+    const first = fauxProvider({
+      provider: "first",
+      models: [{ id: "first-model", reasoning: true }],
+    });
+    const second = fauxProvider({
+      provider: "second",
+      models: [{ id: "second-model", reasoning: true }],
     });
     const used: string[] = [];
-    faux.setResponses(
-      Array.from({ length: 2 }, () => (_context, options, _state, model) => {
-        used.push(`${model.id}:${options?.reasoning ?? "off"}`);
-        return fauxAssistantMessage("ok");
-      }),
-    );
-    const storage = new MemoryStorage();
-    let active: AgentModel | undefined = {
-      provider: faux.getModel().provider,
-      modelId: "first",
-      thinkingLevel: "high",
+    const answer = (text: string): FauxResponseFactory => {
+      return (context, options, _state, model) => {
+        const history = context.messages
+          .filter((message) => message.role === "assistant")
+          .map((message) => message.provider);
+        used.push(
+          `${model.provider}:${options?.reasoning ?? "off"}:${history.join(",")}`,
+        );
+        return fauxAssistantMessage(text);
+      };
     };
-    const harness = setup(
-      () => Promise.resolve(storage),
-      faux,
-      () => active,
-    );
+    first.setResponses([answer("one")]);
+    second.setResponses([answer("two")]);
+    const raw = createModels();
+    raw.setProvider(first.provider);
+    raw.setProvider(second.provider);
+    let tiers: TierSelection = {
+      medium: {
+        primary: {
+          provider: "first",
+          modelId: "first-model",
+          thinkingLevel: "high",
+        },
+      },
+    };
+    const harness = createAgentHarness({
+      openStorage: () => Promise.resolve(new MemoryStorage()),
+      models: withTiers(raw, {
+        tiers: () => tiers,
+        state: new FallbackState(),
+        onSwitch: () => undefined,
+      }),
+      activeModel: () => tierModel("medium"),
+      logger: pino({ level: "silent" }),
+      redactor: { redact: (text: string) => text },
+    });
     await harness.start([extension]);
     await harness.submit({ type: "input", content: "one", requestId: "1" });
 
-    active = { provider: active.provider, modelId: "second" };
-    await harness.configureModel(active);
+    tiers = {
+      medium: {
+        primary: {
+          provider: "second",
+          modelId: "second-model",
+          thinkingLevel: "off",
+        },
+      },
+    };
     await harness.submit({ type: "input", content: "two", requestId: "2" });
     await harness.close();
 
-    expect(used).toEqual(["first:high", "second:high"]);
+    expect(used).toEqual(["first:high:", "second:off:first"]);
   });
 
   it("reports whether it works and the newest chat message it placed", async () => {

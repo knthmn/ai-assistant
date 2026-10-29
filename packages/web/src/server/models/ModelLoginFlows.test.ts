@@ -24,6 +24,7 @@ type Login = (
 
 function setup(login: Login) {
   let settings: ModelSettings = {
+    tiers: {},
     endpoints: [],
     providers: {
       openrouter: { region: "global", zdr: true, denyDataCollection: true },

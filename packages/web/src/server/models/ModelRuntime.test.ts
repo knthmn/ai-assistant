@@ -16,6 +16,7 @@ import { createAgentModels } from "@/server/models/ModelRuntime";
 import type { ModelSettings } from "@/server/models/ModelSettingsStore";
 
 const defaults: ModelSettings = {
+  tiers: {},
   endpoints: [],
   providers: {
     openrouter: { region: "global", zdr: true, denyDataCollection: true },

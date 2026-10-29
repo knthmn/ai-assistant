@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 
+import { ModelTier } from "@/definitions/models.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { failedReplyNotice } from "@/server/agent/agentHarness";
 import {
@@ -29,6 +30,7 @@ import { type Redactor, redactJson } from "@/server/agent/redaction";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
+import { tierModel } from "@/server/models/tiers";
 
 const SUBAGENT_EXTENSION_NAME = "subagents";
 export const SUBAGENT_REPORT_KIND = "subagent.report";
@@ -49,10 +51,11 @@ export const SUBAGENT_REPORT_TAG = "subagent_report";
 type SubagentRecord = {
   name: string;
   conversationId: ConversationId;
+  tier?: ModelTier;
   reportedAnswers: EntryId[];
 };
 
-const SubagentsDoc = defineDoc<{ agents: SubagentRecord[] }>({
+export const SubagentsDoc = defineDoc<{ agents: SubagentRecord[] }>({
   kind: "agent.subagents",
   version: 1,
   scope: "conversation",
@@ -96,25 +99,28 @@ type SubagentDeps = {
   logger: Pick<Logger, "warn">;
 };
 
-async function followMainModel(
+function recordTier(agent: SubagentRecord | undefined): ModelTier {
+  return agent?.tier ?? "medium";
+}
+
+async function useTierModel(
   tx: Tx,
   mainId: ConversationId,
   childId: ConversationId,
+  name: string,
 ) {
-  const main = await tx.doc(AgentDoc, mainId);
-  if (main.model === undefined) return;
+  const registry = await tx.doc(SubagentsDoc, mainId);
+  const model = tierModel(
+    recordTier(registry.agents.find((agent) => agent.name === name)),
+  );
   const child = await tx.doc(AgentDoc, childId);
   if (
-    child.model?.provider === main.model.provider &&
-    child.model.modelId === main.model.modelId &&
-    child.thinkingLevel === main.thinkingLevel
+    child.model?.provider === model.provider &&
+    child.model.modelId === model.modelId
   ) {
     return;
   }
-  await configure(tx, childId, {
-    model: main.model,
-    thinkingLevel: main.thinkingLevel ?? null,
-  });
+  await configure(tx, childId, { model, thinkingLevel: null });
 }
 
 function createReporter(deps: SubagentDeps) {
@@ -146,7 +152,12 @@ function createReporter(deps: SubagentDeps) {
             return;
           }
           await runtime.commit(async (tx) => {
-            await followMainModel(tx, runtime.conversationId, conversationId);
+            await useTierModel(
+              tx,
+              runtime.conversationId,
+              conversationId,
+              name,
+            );
           }, context);
           const submission = await child.submit(
             {
@@ -284,7 +295,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
 
   const tool = defineTool({
     name: "subagent",
-    description: `Manage background subagents that work in parallel with you. Actions: start (name, message: the task), send (name, message: new instructions; also resumes a finished or cancelled subagent), cancel (name: stops its current work and running commands), status (name, or all subagents without one). Starting returns at once. A report arrives as an input with a <${SUBAGENT_REPORT_TAG}> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.`,
+    description: `Manage background subagents that work in parallel with you. Actions: start (name, tier, message: the task), send (name, message: new instructions; also resumes a finished or cancelled subagent), cancel (name: stops its current work and running commands), status (name, or all subagents without one). Starting returns at once. A report arrives as an input with a <${SUBAGENT_REPORT_TAG}> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
@@ -299,12 +310,24 @@ export function createSubagentExtension(deps: SubagentDeps) {
             "Short lowercase name with dashes, unique among your subagents, such as email-triage.",
         }),
       ),
+      tier: Type.Optional(
+        Type.Union(
+          ModelTier.options.map((tier) => Type.Literal(tier)),
+          {
+            description:
+              "Model tier for start; it stays for the life of the subagent. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: hard reasoning, or a second opinion on a decision. A tier that the user did not set up uses the medium model. See /app/docs/features/subagents.md.",
+          },
+        ),
+      ),
       message: Type.Optional(
         Type.String({ minLength: 1, maxLength: INSTRUCTION_MAX_LENGTH }),
       ),
     }),
     execute: async (args, api, context) => {
-      const { action, name, message } = args;
+      const { action, name, tier, message } = args;
+      if (tier !== undefined && action !== "start") {
+        return failure("Only start takes a tier.");
+      }
       const registry = (await api.snapshot(
         SubagentsDoc,
         api.conversationId,
@@ -324,7 +347,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
         const lines = await Promise.all(
           agents.map(
             async (agent) =>
-              `${agent.name}: ${await subagentState(api, agent.conversationId, context)}`,
+              `${agent.name} (${recordTier(agent)}): ${await subagentState(api, agent.conversationId, context)}`,
           ),
         );
         return text(lines.join("\n"));
@@ -353,6 +376,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
         const state = await tx.doc(SubagentsDoc, api.conversationId);
         let agent = state.agents.find((entry) => entry.name === name);
         if (action === "start") {
+          if (tier === undefined) return "noTier" as const;
           if (agent !== undefined) return "taken" as const;
           const anchor = await tx.createTask(SubagentAnchor, null, {
             ownership: { kind: "conversation" },
@@ -372,6 +396,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
           agent = {
             name,
             conversationId: child.id,
+            tier,
             reportedAnswers: [],
           };
           state.agents.push(agent);
@@ -386,6 +411,8 @@ export function createSubagentExtension(deps: SubagentDeps) {
       }, context);
 
       switch (outcome) {
+        case "noTier":
+          return failure("start needs a tier.");
         case "taken":
           return failure(
             `A subagent named ${name} already exists. Use send, or choose another name.`,

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import test from "@playwright/test";
 
 import { postChatMessage } from "./helpers/chat";
+import { resetModels } from "./helpers/models";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
@@ -119,20 +120,7 @@ test.describe("OpenAI-compatible endpoints", () => {
         data: { json: { id: provider.id }, meta: [] },
       });
     }
-    await page.request.post("/api/rpc/models/setModels", {
-      headers: { "x-csrf-token": "orpc" },
-      data: {
-        json: {
-          primary: {
-            provider: "openai",
-            modelId: "gpt-4.1",
-            thinkingLevel: "off",
-          },
-          fallback: null,
-        },
-        meta: [],
-      },
-    });
+    await resetModels(page);
   });
 
   test("adds an endpoint, uses its model and gets a reply", async ({
@@ -161,13 +149,16 @@ test.describe("OpenAI-compatible endpoints", () => {
       page.getByRole("button", { name: `Edit ${name}` }),
     ).toBeVisible();
 
-    const primary = page.getByRole("group", { name: "Primary" });
+    await page.getByRole("button", { name: /^Medium Primary / }).click();
+    const primary = page.getByRole("dialog", {
+      name: "Primary model of the medium tier",
+    });
     await primary.getByRole("combobox", { name: "Provider" }).click();
     await page.getByRole("option", { name, exact: true }).click();
     await primary.getByRole("button", { name: "Show models" }).click();
     await page.getByRole("option", { name: "stub-model" }).click();
-    await page.getByRole("button", { name: "Save models" }).click();
-    await expect(page.getByText("Models saved.")).toBeVisible();
+    await primary.getByRole("button", { name: "Save" }).click();
+    await expect(primary).toBeHidden();
 
     const greeting = `Hello stub ${randomUUID()}`;
     await postChatMessage(page, greeting);

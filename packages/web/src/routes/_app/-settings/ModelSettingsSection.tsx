@@ -12,6 +12,12 @@ import { PageSection } from "@/components/layout/section";
 import { LoadState, StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Field,
   FieldError,
   FieldHelp,
@@ -30,9 +36,11 @@ import type {
   ModelProviderDto,
   ModelSettingsDto,
   ProviderRef,
-  SetModelsInput,
+  TierSlotSetInput,
   ThinkingLevel,
+  TierSlotRole,
 } from "@/definitions/models.defn";
+import { ModelTier } from "@/definitions/models.defn";
 import {
   modelSettingsQueryKey,
   useModelSettingsUpdate,
@@ -196,7 +204,9 @@ function providerDetails(
         ? msg`No key`
         : provider.status === "chatgpt"
           ? msg`ChatGPT plan`
-          : msg`Signed in`,
+          : provider.id === "claude-code"
+            ? msg`Claude plan`
+            : msg`Signed in`,
   ];
   const { openrouter, anthropic, openai } = settings.options;
   if (provider.id === "openrouter") {
@@ -254,165 +264,466 @@ function sameSelection(a: AgentSelection | null, b: AgentSelection | null) {
   );
 }
 
+const tierLabels: Record<ModelTier, MessageDescriptor> = {
+  small: msg`Small`,
+  medium: msg`Medium`,
+  large: msg`Large`,
+};
+
+const tierHelp: Record<ModelTier, MessageDescriptor> = {
+  small: msg`Subagents for bulk or mechanical work.`,
+  medium: msg`The assistant, and subagents for normal work.`,
+  large: msg`Subagents for hard reasoning or a second opinion.`,
+};
+
+const slotTitles: Record<ModelTier, Record<TierSlotRole, MessageDescriptor>> = {
+  small: {
+    primary: msg`Primary model of the small tier`,
+    fallback: msg`Fallback model of the small tier`,
+  },
+  medium: {
+    primary: msg`Primary model of the medium tier`,
+    fallback: msg`Fallback model of the medium tier`,
+  },
+  large: {
+    primary: msg`Primary model of the large tier`,
+    fallback: msg`Fallback model of the large tier`,
+  },
+};
+
+type SlotTarget = { tier: ModelTier; role: TierSlotRole };
+
+function FallbackNotice({
+  tier,
+  error,
+  until,
+}: {
+  tier: ModelTier;
+  error: string;
+  until: string;
+}) {
+  switch (tier) {
+    case "small":
+      return (
+        <Trans>
+          The small primary model failed ({error}). The small tier uses its
+          fallback model until {until}.
+        </Trans>
+      );
+    case "medium":
+      return (
+        <Trans>
+          The medium primary model failed ({error}). The medium tier uses its
+          fallback model until {until}.
+        </Trans>
+      );
+    case "large":
+      return (
+        <Trans>
+          The large primary model failed ({error}). The large tier uses its
+          fallback model until {until}.
+        </Trans>
+      );
+  }
+}
+
 function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
   const { i18n } = useLingui();
-  const update = useModelSettingsUpdate();
   const warningId = useId();
-  const [primary, setPrimary] = useState(() =>
-    draftOf(settings.primary, settings.providers),
-  );
-  const [fallback, setFallback] = useState(() =>
-    draftOf(settings.fallback, settings.providers),
-  );
-  const [feedback, setFeedback] = useState<"saved" | "error" | null>(null);
-  const feedbackRef = useRef<HTMLParagraphElement>(null);
-  const mutation = useMutation({
-    mutationFn: (input: SetModelsInput) => client.models.setModels(input),
-  });
-
-  const primarySelection = selectionOf(primary);
-  const fallbackSelection = selectionOf(fallback);
-  const fallbackComplete =
-    fallback.provider === null || fallbackSelection !== null;
-  const sameModel =
-    primarySelection !== null &&
-    fallbackSelection !== null &&
-    primarySelection.provider === fallbackSelection.provider &&
-    primarySelection.modelId === fallbackSelection.modelId;
-  const changed =
-    !sameSelection(primarySelection, settings.primary) ||
-    !sameSelection(fallbackSelection, settings.fallback);
-  const canSave =
-    primarySelection !== null && fallbackComplete && !sameModel && changed;
-
-  async function save() {
-    if (!canSave || mutation.isPending) return;
-    setFeedback(null);
-    try {
-      update(
-        await mutation.mutateAsync({
-          primary: primarySelection,
-          fallback: fallbackSelection,
-        }),
-      );
-      setFeedback("saved");
-    } catch {
-      flushSync(() => {
-        setFeedback("error");
-      });
-      feedbackRef.current?.focus();
-    }
-  }
+  const [target, setTarget] = useState<SlotTarget | null>(null);
+  const [saved, setSaved] = useState(false);
 
   const configured = settings.providers.filter(isConfigured);
-  const warning = settings.ready ? null : settings.primary === null ? (
+  const medium = settings.tiers.medium;
+  const warning = settings.ready ? null : medium === null ? (
     <Trans>
-      Choose a primary model. The assistant does not answer until one is set.
+      Choose a primary model for the medium tier. The assistant does not answer
+      until one is set.
+    </Trans>
+  ) : slotProblem(medium.primary, settings.providers) === "model" ? (
+    <Trans>
+      The medium primary model is not available. Choose another model.
     </Trans>
   ) : (
     <Trans>
-      The provider of the primary model is not set up. Add it under Model
+      The provider of the medium primary model is not set up. Add it under Model
       providers.
     </Trans>
   );
-  const active = settings.fallbackActive;
-  const until =
-    active === null
-      ? null
-      : new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
-          new Date(active.until),
-        );
-  const error = active?.error ?? "";
+  const time = new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" });
 
   return (
     <PageSection
       title={<Trans>Models</Trans>}
       description={
         <Trans>
-          The assistant and its subagents use the primary model. When it fails,
-          they answer with the fallback model and stay on it for 10 minutes
-          before they try the primary again. A conversation that is too long for
-          the model does not switch.
+          The assistant uses the medium tier and chooses a tier for each
+          subagent. A small or large tier without a model uses the medium
+          models. When the primary model of a tier fails, the tier uses its
+          fallback model for 10 minutes before it tries the primary again. A
+          conversation that is too long for the model does not switch.
         </Trans>
       }
     >
-      {active === null ? null : (
-        <WarningNote>
-          <Trans>
-            The primary model failed ({error}). The assistant uses the fallback
-            model until {until}.
-          </Trans>
+      {settings.fallbackActive.map((active) => (
+        <WarningNote key={active.tier}>
+          <FallbackNotice
+            tier={active.tier}
+            error={active.error}
+            until={time.format(new Date(active.until))}
+          />
         </WarningNote>
-      )}
+      ))}
       {configured.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <Trans>Add a provider to choose its models.</Trans>
         </p>
       ) : (
-        <form
-          className="flex max-w-xl flex-col gap-6"
-          aria-describedby={warning === null ? undefined : warningId}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
+        <>
           {warning === null ? null : (
             <WarningNote id={warningId}>{warning}</WarningNote>
           )}
-          <ModelSlot
-            legend={<Trans>Primary</Trans>}
-            providers={settings.providers}
-            savedProvider={settings.primary?.provider ?? null}
-            draft={primary}
-            optional={false}
-            disabled={mutation.isPending}
-            onChange={(next) => {
-              setPrimary(next);
-              setFeedback(null);
-            }}
-          />
-          <ModelSlot
-            legend={<Trans>Fallback</Trans>}
-            providers={settings.providers}
-            savedProvider={settings.fallback?.provider ?? null}
-            draft={fallback}
-            optional
-            disabled={mutation.isPending}
-            onChange={(next) => {
-              setFallback(next);
-              setFeedback(null);
-            }}
-          />
-          {sameModel ? (
-            <FieldError>
-              <Trans>
-                Choose a fallback model that differs from the primary.
-              </Trans>
-            </FieldError>
-          ) : null}
-          <div className="flex flex-col items-start gap-3">
-            <Button
-              type="submit"
-              isPending={mutation.isPending}
-              disabled={!canSave}
-            >
-              <Trans>Save models</Trans>
-            </Button>
-            <StatusMessage
-              ref={feedbackRef}
-              tone={feedback === "error" ? "error" : "muted"}
-            >
-              {feedback === "saved" ? (
-                <Trans>Models saved.</Trans>
-              ) : feedback === "error" ? (
-                <Trans>Could not save the models. Try again.</Trans>
-              ) : null}
-            </StatusMessage>
-          </div>
-        </form>
+          <ul className="flex flex-col gap-2">
+            {ModelTier.options.map((tier) => (
+              <li key={tier}>
+                <TierCard
+                  tier={tier}
+                  settings={settings}
+                  warningId={
+                    tier === "medium" && warning !== null
+                      ? warningId
+                      : undefined
+                  }
+                  onEdit={(role) => {
+                    setSaved(false);
+                    setTarget({ tier, role });
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+          <StatusMessage>
+            {saved ? <Trans>Model saved.</Trans> : null}
+          </StatusMessage>
+        </>
       )}
+      <TierSlotDialog
+        target={target}
+        settings={settings}
+        onClose={(done) => {
+          setTarget(null);
+          if (done) setSaved(true);
+        }}
+      />
     </PageSection>
+  );
+}
+
+function slotProblem(
+  selection: AgentSelection | null,
+  providers: ModelProviderDto[],
+): "provider" | "model" | null {
+  if (selection === null) return null;
+  const provider = providers.find((item) => item.id === selection.provider);
+  if (provider === undefined || !isConfigured(provider)) return "provider";
+  return provider.models.some((item) => item.id === selection.modelId)
+    ? null
+    : "model";
+}
+
+function TierCard({
+  tier,
+  settings,
+  warningId,
+  onEdit,
+}: {
+  tier: ModelTier;
+  settings: ModelSettingsDto;
+  warningId: string | undefined;
+  onEdit: (role: TierSlotRole) => void;
+}) {
+  const { t } = useLingui();
+  const titleId = useId();
+  const slot = settings.tiers[tier];
+  const inherited = tier === "medium" ? null : t`Same as medium`;
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      className={cn(itemCardClass, "gap-3 px-4 py-3")}
+    >
+      <div className="flex flex-col">
+        <h3 id={titleId} className="font-medium">
+          {t(tierLabels[tier])}
+        </h3>
+        <p className="text-sm text-muted-foreground">{t(tierHelp[tier])}</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TierSlotButton
+          label={<Trans>Primary</Trans>}
+          titleId={titleId}
+          selection={slot?.primary ?? null}
+          empty={inherited ?? t`Choose a model`}
+          providers={settings.providers}
+          warningId={warningId}
+          disabled={false}
+          onClick={() => {
+            onEdit("primary");
+          }}
+        />
+        <TierSlotButton
+          label={<Trans>Fallback</Trans>}
+          titleId={titleId}
+          selection={slot?.fallback ?? null}
+          empty={slot === null ? (inherited ?? t`No fallback`) : t`No fallback`}
+          providers={settings.providers}
+          warningId={undefined}
+          disabled={slot === null}
+          onClick={() => {
+            onEdit("fallback");
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
+function TierSlotButton({
+  label,
+  titleId,
+  selection,
+  empty,
+  providers,
+  warningId,
+  disabled,
+  onClick,
+}: {
+  label: ReactNode;
+  titleId: string;
+  selection: AgentSelection | null;
+  empty: string;
+  providers: ModelProviderDto[];
+  warningId: string | undefined;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useLingui();
+  const labelId = useId();
+  const buttonId = useId();
+  const noteId = useId();
+  const provider =
+    selection === null
+      ? undefined
+      : providers.find((item) => item.id === selection.provider);
+  const model =
+    selection === null
+      ? null
+      : (provider?.models.find((item) => item.id === selection.modelId)?.name ??
+        selection.modelId);
+  const kind =
+    warningId === undefined ? slotProblem(selection, providers) : null;
+  const problem =
+    kind === "provider"
+      ? t`The provider is not set up. Add it under Model providers.`
+      : kind === "model"
+        ? t`The model is not available. Choose another model.`
+        : null;
+  const describedBy = [warningId, problem === null ? undefined : noteId]
+    .filter((id) => id !== undefined)
+    .join(" ");
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span id={labelId} className="text-sm font-medium">
+        {label}
+      </span>
+      <Button
+        id={buttonId}
+        type="button"
+        variant="outline"
+        className="w-full justify-start"
+        aria-labelledby={`${titleId} ${labelId} ${buttonId}`}
+        aria-describedby={describedBy === "" ? undefined : describedBy}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {selection === null ? (
+          <span className="truncate text-muted-foreground">{empty}</span>
+        ) : (
+          <>
+            <ProviderIcon provider={selection.provider} />
+            <span className="truncate">
+              {model} · {t(thinkingLabels[selection.thinkingLevel])}
+            </span>
+          </>
+        )}
+      </Button>
+      {problem === null ? null : <FieldError id={noteId}>{problem}</FieldError>}
+    </div>
+  );
+}
+
+function TierSlotDialog({
+  target,
+  settings,
+  onClose,
+}: {
+  target: SlotTarget | null;
+  settings: ModelSettingsDto;
+  onClose: (saved: boolean) => void;
+}) {
+  const mutation = useMutation({
+    mutationFn: (input: TierSlotSetInput) => client.models.setTierSlot(input),
+  });
+
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open && !mutation.isPending) onClose(false);
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto sm:max-w-136"
+      >
+        {target === null ? null : (
+          <TierSlotForm
+            key={`${target.tier}:${target.role}`}
+            target={target}
+            settings={settings}
+            pending={mutation.isPending}
+            save={(input) => mutation.mutateAsync(input)}
+            onDone={onClose}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TierSlotForm({
+  target,
+  settings,
+  pending,
+  save,
+  onDone,
+}: {
+  target: SlotTarget;
+  settings: ModelSettingsDto;
+  pending: boolean;
+  save: (input: TierSlotSetInput) => Promise<ModelSettingsDto>;
+  onDone: (saved: boolean) => void;
+}) {
+  const { t } = useLingui();
+  const update = useModelSettingsUpdate();
+  const failureRef = useRef<HTMLParagraphElement>(null);
+  const clearNoteId = useId();
+  const { tier, role } = target;
+  const slot = settings.tiers[tier];
+  const saved = (role === "primary" ? slot?.primary : slot?.fallback) ?? null;
+  const other = (role === "primary" ? slot?.fallback : slot?.primary) ?? null;
+  const [draft, setDraft] = useState(() => draftOf(saved, settings.providers));
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const selection = selectionOf(draft);
+  const sameModel =
+    selection !== null &&
+    other !== null &&
+    selection.provider === other.provider &&
+    selection.modelId === other.modelId;
+  const canClear = saved !== null && !(tier === "medium" && role === "primary");
+  const clearsFallback = role === "primary" && other !== null;
+
+  function fail(message: string) {
+    flushSync(() => {
+      setFailure(message);
+    });
+    failureRef.current?.focus();
+  }
+
+  async function submit(next: AgentSelection | null) {
+    if (pending) return;
+    setFailure(null);
+    try {
+      update(await save({ tier, role, selection: next }));
+      onDone(true);
+    } catch {
+      fail(t`Could not save the model. Try again.`);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selection === null) {
+          fail(t`Choose a provider, a model and a thinking level.`);
+        } else if (sameModel) {
+          fail(
+            role === "primary"
+              ? t`Choose a primary model that differs from the fallback.`
+              : t`Choose a fallback model that differs from the primary.`,
+          );
+        } else if (sameSelection(selection, saved)) {
+          onDone(false);
+        } else {
+          void submit(selection);
+        }
+      }}
+    >
+      <DialogTitle>{t(slotTitles[tier][role])}</DialogTitle>
+      <ModelSlot
+        providers={settings.providers}
+        savedProvider={saved?.provider ?? null}
+        draft={draft}
+        disabled={pending}
+        onChange={(next) => {
+          setDraft(next);
+          setFailure(null);
+        }}
+      />
+      <StatusMessage ref={failureRef} tone="error">
+        {failure}
+      </StatusMessage>
+      {canClear && clearsFallback ? (
+        <p id={clearNoteId} className="text-sm text-muted-foreground">
+          <Trans>
+            Using the medium models also removes the fallback model of this
+            tier.
+          </Trans>
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {canClear ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            aria-describedby={clearsFallback ? clearNoteId : undefined}
+            onClick={() => void submit(null)}
+          >
+            {role === "primary" ? (
+              <Trans>Use the medium models</Trans>
+            ) : (
+              <Trans>Remove fallback</Trans>
+            )}
+          </Button>
+        ) : null}
+        <div className="ms-auto flex flex-wrap gap-2">
+          <DialogClose
+            disabled={pending}
+            render={<Button type="button" variant="outline" />}
+          >
+            <Trans>Cancel</Trans>
+          </DialogClose>
+          <Button type="submit" isPending={pending}>
+            <Trans>Save</Trans>
+          </Button>
+        </div>
+      </div>
+    </form>
   );
 }
 
@@ -427,19 +738,15 @@ function defaultLevel(
 }
 
 function ModelSlot({
-  legend,
   providers,
   savedProvider,
   draft,
-  optional,
   disabled,
   onChange,
 }: {
-  legend: ReactNode;
   providers: ModelProviderDto[];
   savedProvider: ProviderRef | null;
   draft: SlotDraft;
-  optional: boolean;
   disabled: boolean;
   onChange: (draft: SlotDraft) => void;
 }) {
@@ -466,8 +773,7 @@ function ModelSlot({
   const provider = providers.find((item) => item.id === draft.provider);
 
   return (
-    <fieldset className="flex flex-col gap-4">
-      <legend className="mb-3 text-base font-semibold">{legend}</legend>
+    <div className="flex flex-col gap-4">
       <Field>
         <FieldLabel htmlFor={ids.provider}>
           <Trans>Provider</Trans>
@@ -477,7 +783,6 @@ function ModelSlot({
           providers={choices}
           value={draft.provider}
           placeholder={t`Choose a provider`}
-          {...(optional ? { noneLabel: t`No fallback` } : {})}
           disabled={disabled}
           onChange={(next) => {
             onChange({ provider: next, model: null, level: null });
@@ -534,7 +839,7 @@ function ModelSlot({
           </Field>
         </>
       )}
-    </fieldset>
+    </div>
   );
 }
 

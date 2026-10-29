@@ -3,6 +3,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createModels, type Provider } from "@earendil-works/pi-ai";
 import type { InputSubmissionDraft } from "@earendil-works/pi-durable";
 import { EventPublisher } from "@orpc/server";
 import type { AwilixContainer } from "awilix";
@@ -23,6 +24,7 @@ import type { Cradle } from "@/server/cradle";
 import { type Drizzle, getDatabase } from "@/server/database/database";
 import { schema } from "@/server/database/schema";
 import { createModelRuntime } from "@/server/models/ModelRuntime";
+import { FallbackState, tierModel, withTiers } from "@/server/models/tiers";
 import { OAuthRuntime } from "@/server/oauth/OAuthRuntime";
 import { ensureDataDirectories, getPaths } from "@/server/paths";
 import { createChatPresence } from "@/server/push/chatPresence";
@@ -188,6 +190,24 @@ export function useTestDependencies(
   return { getContainer, nukeAppState, agentSubmissions, signedInHeaders };
 }
 
+export function tierModelsOf(provider: Provider, modelId: string) {
+  const raw = createModels();
+  raw.setProvider(provider);
+  const primary = {
+    provider: provider.id,
+    modelId,
+    thinkingLevel: "off",
+  } as const;
+  return {
+    models: withTiers(raw, {
+      tiers: () => ({ medium: { primary } }),
+      state: new FallbackState(),
+      onSwitch: () => undefined,
+    }),
+    activeModel: () => tierModel("medium"),
+  };
+}
+
 export function agentStateStub(initial: Partial<AgentState> = {}) {
   let current: AgentState = { ...IDLE_AGENT_STATE, ...initial };
   let placed: string[] = [];
@@ -224,7 +244,6 @@ function createRecordingAgent(
       submissions.push(draft);
       return Promise.resolve();
     },
-    configureModel: () => Promise.resolve(),
     ...agentStateStub(),
     close: () => Promise.resolve(),
   };

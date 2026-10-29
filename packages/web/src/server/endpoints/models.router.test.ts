@@ -16,26 +16,13 @@ import {
   ENDPOINTS_MAX,
   isCustomEndpointId,
   type ModelSettingsDto,
+  ModelTier,
+  type TierSlotRole,
 } from "@/definitions/models.defn";
-import type { AgentHarness, AgentModel } from "@/server/agent/agentHarness";
 import { modelsRouter } from "@/server/endpoints/models.router";
 import { syncEndpoints } from "@/server/models/ModelRuntime";
 import { DEFAULT_PROVIDER_OPTIONS } from "@/server/models/ModelSettingsStore";
-import { agentStateStub, useTestDependencies } from "@/server/testUtils";
-
-const configured: AgentModel[] = [];
-
-const agent = (): AgentHarness => ({
-  start: () => Promise.resolve(),
-  submit: () => Promise.resolve({ status: "done" }),
-  enqueue: () => Promise.resolve(),
-  configureModel: (selection) => {
-    configured.push(selection);
-    return Promise.resolve();
-  },
-  ...agentStateStub(),
-  close: () => Promise.resolve(),
-});
+import { useTestDependencies } from "@/server/testUtils";
 
 const haiku: AgentSelection = {
   provider: "anthropic",
@@ -49,7 +36,7 @@ const gpt: AgentSelection = {
 };
 
 describe("modelsRouter", () => {
-  const { getContainer, signedInHeaders } = useTestDependencies({ agent });
+  const { getContainer, signedInHeaders } = useTestDependencies();
 
   afterEach(async () => {
     vi.unstubAllGlobals();
@@ -58,13 +45,13 @@ describe("modelsRouter", () => {
       await modelRuntime.credentials.delete(providerId);
     }
     modelRuntime.settings.update(() => ({
+      tiers: {},
       endpoints: [],
       providers: DEFAULT_PROVIDER_OPTIONS,
     }));
     syncEndpoints(modelRuntime.models, []);
     rmSync(paths.modelSettingsFile, { force: true });
     modelRuntime.fallback.clear();
-    configured.length = 0;
   });
 
   function context() {
@@ -77,14 +64,21 @@ describe("modelsRouter", () => {
     return settings.providers.find((provider) => provider.id === id)?.status;
   }
 
+  function setSlot(
+    tier: ModelTier,
+    role: TierSlotRole,
+    selection: AgentSelection | null,
+  ) {
+    return call(modelsRouter.setTierSlot, { tier, role, selection }, context());
+  }
+
   it("starts with no models and the privacy defaults", async () => {
     const settings = await call(modelsRouter.get, undefined, context());
 
     expect(settings).toMatchObject({
-      primary: null,
-      fallback: null,
+      tiers: { small: null, medium: null, large: null },
       ready: false,
-      fallbackActive: null,
+      fallbackActive: [],
       options: DEFAULT_PROVIDER_OPTIONS,
     });
     expect(settings.providers.every(({ status }) => status === "none")).toBe(
@@ -203,82 +197,108 @@ describe("modelsRouter", () => {
     );
   });
 
-  it("sets the primary and fallback models and configures the agent", async () => {
+  it("lists the tiers on their fallback and clears the state of a changed tier", async () => {
+    const { modelRuntime } = getContainer().cradle;
+    await setSlot("medium", "primary", haiku);
+    await setSlot("large", "primary", haiku);
+    const until = Date.now() + 60_000;
+    const start = (tier: ModelTier) => {
+      modelRuntime.fallback.start({
+        tier,
+        primary: haiku,
+        fallback: gpt,
+        error: `${tier} down`,
+        until,
+      });
+    };
+    const active = async () =>
+      (await call(modelsRouter.get, undefined, context())).fallbackActive.map(
+        (item) => item.tier,
+      );
+    for (const tier of ModelTier.options) start(tier);
+
+    expect(
+      (await call(modelsRouter.get, undefined, context())).fallbackActive,
+    ).toContainEqual({
+      tier: "large",
+      until: new Date(until).toISOString(),
+      error: "large down",
+    });
+    await setSlot("large", "primary", gpt);
+    expect(await active()).toEqual(["small", "medium"]);
+
+    start("large");
+    await setSlot("medium", "primary", gpt);
+    expect(await active()).toEqual(["large"]);
+  });
+
+  it("sets the primary and fallback models of each tier", async () => {
     await call(
       modelsRouter.saveProvider,
       { provider: "anthropic", key: "key" },
       context(),
     );
 
-    const settings = await call(
-      modelsRouter.setModels,
-      { primary: haiku, fallback: gpt },
-      context(),
-    );
+    await setSlot("medium", "primary", haiku);
+    await setSlot("medium", "fallback", gpt);
+    const settings = await setSlot("large", "primary", gpt);
 
     expect(settings).toMatchObject({
-      primary: haiku,
-      fallback: gpt,
+      tiers: {
+        small: null,
+        medium: { primary: haiku, fallback: gpt },
+        large: { primary: gpt, fallback: null },
+      },
       ready: true,
     });
-    expect(configured).toEqual([haiku]);
     const { modelSettingsFile } = getContainer().cradle.paths;
     expect(JSON.parse(readFileSync(modelSettingsFile, "utf8"))).toMatchObject({
-      primary: haiku,
-      fallback: gpt,
+      tiers: {
+        medium: { primary: haiku, fallback: gpt },
+        large: { primary: gpt },
+      },
     });
 
-    const cleared = await call(
-      modelsRouter.setModels,
-      { primary: haiku, fallback: null },
-      context(),
-    );
-    expect(cleared.fallback).toBeNull();
+    const cleared = await setSlot("medium", "fallback", null);
+    expect(cleared.tiers.medium).toEqual({ primary: haiku, fallback: null });
+    await setSlot("large", "fallback", haiku);
+    const removed = await setSlot("large", "primary", null);
+    expect(removed.tiers.large).toBeNull();
   });
 
   it("is not ready when the primary provider has no credential", async () => {
-    await call(
-      modelsRouter.setModels,
-      { primary: gpt, fallback: null },
-      context(),
-    );
+    await setSlot("medium", "primary", gpt);
 
     await expect(
       call(modelsRouter.status, undefined, context()),
     ).resolves.toEqual({ ready: false });
   });
 
-  it("rejects unknown models, unsupported levels and a duplicate fallback", async () => {
+  it("rejects unknown models, unsupported levels, a duplicate fallback and missing primaries", async () => {
     await expect(
-      call(
-        modelsRouter.setModels,
-        { primary: { ...haiku, modelId: "missing" }, fallback: null },
-        context(),
-      ),
+      setSlot("medium", "primary", { ...haiku, modelId: "missing" }),
     ).rejects.toMatchObject({ code: "MODEL_NOT_FOUND" });
     await expect(
-      call(
-        modelsRouter.setModels,
-        { primary: haiku, fallback: { ...gpt, thinkingLevel: "high" } },
-        context(),
-      ),
+      setSlot("medium", "fallback", { ...gpt, thinkingLevel: "high" }),
     ).rejects.toMatchObject({ code: "UNSUPPORTED_THINKING_LEVEL" });
+    await expect(setSlot("small", "fallback", gpt)).rejects.toMatchObject({
+      code: "PRIMARY_REQUIRED",
+    });
+    await setSlot("medium", "primary", haiku);
     await expect(
-      call(
-        modelsRouter.setModels,
-        { primary: haiku, fallback: { ...haiku, thinkingLevel: "off" } },
-        context(),
-      ),
+      setSlot("medium", "fallback", { ...haiku, thinkingLevel: "off" }),
     ).rejects.toMatchObject({ code: "SAME_FALLBACK" });
-    expect(configured).toEqual([]);
+    await setSlot("medium", "fallback", gpt);
+    await expect(setSlot("medium", "primary", gpt)).rejects.toMatchObject({
+      code: "SAME_FALLBACK",
+    });
+    await expect(setSlot("medium", "primary", null)).rejects.toMatchObject({
+      code: "MEDIUM_REQUIRED",
+    });
   });
 
   it("tests a draft key against the primary model with the draft options", async () => {
-    await call(
-      modelsRouter.setModels,
-      { primary: haiku, fallback: null },
-      context(),
-    );
+    await setSlot("medium", "primary", haiku);
     const requests: { url: string; body: string; key: string | null }[] = [];
     vi.stubGlobal(
       "fetch",
@@ -431,14 +451,13 @@ describe("modelsRouter", () => {
         thinkingLevel: "medium",
       };
 
-      const settings = await call(
-        modelsRouter.setModels,
-        { primary, fallback: haiku },
-        context(),
-      );
+      await setSlot("medium", "primary", primary);
+      const settings = await setSlot("medium", "fallback", haiku);
 
-      expect(settings).toMatchObject({ primary, ready: true });
-      expect(configured).toEqual([primary]);
+      expect(settings).toMatchObject({
+        tiers: { medium: { primary, fallback: haiku } },
+        ready: true,
+      });
 
       const requests = recordRequests();
       const { modelRuntime } = getContainer().cradle;
@@ -607,11 +626,7 @@ describe("modelsRouter", () => {
         modelId: "qwen3:32b",
         thinkingLevel: "off",
       };
-      await call(
-        modelsRouter.setModels,
-        { primary, fallback: null },
-        context(),
-      );
+      await setSlot("medium", "primary", primary);
 
       const settings = await call(
         modelsRouter.removeEndpoint,
@@ -620,7 +635,10 @@ describe("modelsRouter", () => {
       );
 
       expect(settings.providers.some((item) => item.id === id)).toBe(false);
-      expect(settings).toMatchObject({ primary, ready: false });
+      expect(settings).toMatchObject({
+        tiers: { medium: { primary } },
+        ready: false,
+      });
       const { modelRuntime } = getContainer().cradle;
       expect(modelRuntime.models.getProvider(id)).toBeUndefined();
       await expect(modelRuntime.credentials.read(id)).resolves.toBeUndefined();

@@ -530,7 +530,6 @@ describe("chatRouter with a failing agent", () => {
       start: () => Promise.resolve(),
       submit: () => Promise.reject(new Error("agent down")),
       enqueue: () => Promise.reject(new Error("agent down")),
-      configureModel: () => Promise.resolve(),
       ...agentStateStub(),
       close: () => Promise.resolve(),
     }),

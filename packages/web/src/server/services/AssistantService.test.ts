@@ -6,7 +6,6 @@ import { crc32, deflateSync } from "node:zlib";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-  createModels,
   fauxAssistantMessage,
   fauxProvider,
   type FauxResponseFactory,
@@ -36,7 +35,11 @@ import { createAgentHarness } from "@/server/agent/agentHarness";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
 import type { ChatSignal } from "@/server/cradle";
 import { AssistantService } from "@/server/services/AssistantService";
-import { agentStateStub, useTestDependencies } from "@/server/testUtils";
+import {
+  agentStateStub,
+  tierModelsOf,
+  useTestDependencies,
+} from "@/server/testUtils";
 
 const faux = fauxProvider();
 
@@ -78,13 +81,9 @@ describe("AssistantService", () => {
 
   const { getContainer, nukeAppState } = useTestDependencies({
     agent: ({ logger, redactor }) => {
-      const models = createModels();
-      models.setProvider(faux.provider);
-      const model = faux.getModel();
       return createAgentHarness({
         openStorage: () => Promise.resolve(new MemoryStorage()),
-        models,
-        activeModel: () => ({ provider: model.provider, modelId: model.id }),
+        ...tierModelsOf(faux.provider, faux.getModel().id),
         logger,
         redactor,
         env: new NodeExecutionEnv({ cwd: tmpdir() }),
@@ -698,6 +697,7 @@ describe("AssistantService", () => {
         return fauxAssistantMessage(
           fauxToolCall("subagent", {
             action: "start",
+            tier: "medium",
             name: "research",
             message: "Find it",
           }),
@@ -754,7 +754,6 @@ describe("AssistantService status", () => {
           return reply.promise;
         },
         enqueue: () => Promise.resolve(),
-        configureModel: () => Promise.resolve(),
         ...agentState,
         close: () => Promise.resolve(),
       };
@@ -871,7 +870,6 @@ describe("AssistantService timers", () => {
           : Promise.resolve(),
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
-      configureModel: () => Promise.resolve(),
       ...agentStateStub(),
       close: () => Promise.resolve(),
     }),
@@ -904,7 +902,6 @@ describe("AssistantService start", () => {
       start: () => Promise.resolve(),
       submit: () => Promise.resolve({ status: "done" }),
       enqueue: () => Promise.resolve(),
-      configureModel: () => Promise.resolve(),
       ...agentState,
       close: () => Promise.resolve(),
     }),

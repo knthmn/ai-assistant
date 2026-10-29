@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import {
   type Context as ModelContext,
-  createModels,
   fauxAssistantMessage,
   fauxProvider,
   fauxText,
@@ -16,7 +15,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import { BUNDLED_DOCS } from "@/server/docs/bundledDocs";
-import { useTestDependencies } from "@/server/testUtils";
+import { tierModelsOf, useTestDependencies } from "@/server/testUtils";
 import { userTimeZone } from "@/server/timers/schedule";
 
 const faux = fauxProvider();
@@ -74,13 +73,9 @@ function offersSubagentTool(context: ModelContext): boolean {
 describe("system prompt", () => {
   const { getContainer, nukeAppState } = useTestDependencies({
     agent: ({ logger, redactor }) => {
-      const models = createModels();
-      models.setProvider(faux.provider);
-      const model = faux.getModel();
       return createAgentHarness({
         openStorage: () => Promise.resolve(new MemoryStorage()),
-        models,
-        activeModel: () => ({ provider: model.provider, modelId: model.id }),
+        ...tierModelsOf(faux.provider, faux.getModel().id),
         logger,
         redactor,
         env: new NodeExecutionEnv({ cwd: tmpdir() }),
@@ -124,6 +119,7 @@ describe("system prompt", () => {
           return fauxAssistantMessage(
             fauxToolCall("subagent", {
               action: "start",
+              tier: "small",
               name: "worker",
               message: "Count the files.",
             }),

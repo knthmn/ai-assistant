@@ -15,11 +15,6 @@ import {
 import { createCatalogProvider } from "@/server/models/catalog";
 import type { ClaudeCodeRuntime } from "@/server/models/claudeCode";
 import { createEndpointProvider } from "@/server/models/endpoints";
-import {
-  FallbackState,
-  type FallbackSwitch,
-  withFallback,
-} from "@/server/models/fallback";
 import { FileCredentialStore } from "@/server/models/FileCredentialStore";
 import { ModelLoginFlows } from "@/server/models/ModelLoginFlows";
 import { ModelSettingsStore } from "@/server/models/ModelSettingsStore";
@@ -27,6 +22,11 @@ import {
   requestPolicy,
   withRequestPolicy,
 } from "@/server/models/requestPolicy";
+import {
+  FallbackState,
+  type FallbackSwitch,
+  withTiers,
+} from "@/server/models/tiers";
 import type { Paths } from "@/server/paths";
 
 const storedCredentialsOnly: AuthContext = {
@@ -106,8 +106,8 @@ export function createModelRuntime(
   const fallback = new FallbackState();
   return {
     models,
-    agentModels: withFallback(models, {
-      selection: () => settings.read(),
+    agentModels: withTiers(models, {
+      tiers: () => settings.read().tiers,
       state: fallback,
       onSwitch: deps.onFallback,
     }),

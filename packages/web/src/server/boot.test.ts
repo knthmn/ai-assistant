@@ -10,7 +10,6 @@ describe("shutDown", () => {
       start: vi.fn(),
       submit: vi.fn(),
       enqueue: vi.fn(),
-      configureModel: vi.fn(),
       state: vi.fn(),
       watch: vi.fn(),
       placedChatMessageIds: vi.fn(),

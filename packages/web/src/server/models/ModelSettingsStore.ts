@@ -5,10 +5,10 @@ import { basename, dirname, join } from "node:path";
 import * as z from "zod";
 
 import {
-  AgentSelection,
   Endpoint,
   ENDPOINTS_MAX,
   ProviderOptions,
+  TierSlot,
 } from "@/definitions/models.defn";
 
 export const DEFAULT_PROVIDER_OPTIONS: ProviderOptions = {
@@ -17,9 +17,16 @@ export const DEFAULT_PROVIDER_OPTIONS: ProviderOptions = {
   openai: { region: "global" },
 };
 
-const StoredModelSettings = z.strictObject({
-  primary: AgentSelection.optional(),
-  fallback: AgentSelection.optional(),
+const StoredTierSlot = TierSlot.strict();
+
+const CurrentModelSettings = z.strictObject({
+  tiers: z
+    .strictObject({
+      small: StoredTierSlot.optional(),
+      medium: StoredTierSlot.optional(),
+      large: StoredTierSlot.optional(),
+    })
+    .default({}),
   hostId: z.uuid().optional(),
   endpoints: z
     .array(Endpoint)
@@ -44,7 +51,29 @@ const StoredModelSettings = z.strictObject({
       .default(DEFAULT_PROVIDER_OPTIONS.openai),
   }),
 });
-export type ModelSettings = z.infer<typeof StoredModelSettings>;
+
+function fromLegacy(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || "tiers" in value) {
+    return value;
+  }
+  if (!("primary" in value) && !("fallback" in value)) return value;
+  const { primary, fallback, ...rest } = value as Record<string, unknown>;
+  return {
+    ...rest,
+    tiers:
+      primary === undefined
+        ? {}
+        : {
+            medium: {
+              primary,
+              ...(fallback === undefined ? {} : { fallback }),
+            },
+          },
+  };
+}
+
+const StoredModelSettings = z.preprocess(fromLegacy, CurrentModelSettings);
+export type ModelSettings = z.infer<typeof CurrentModelSettings>;
 
 export class ModelSettingsStore {
   readonly #file: string;

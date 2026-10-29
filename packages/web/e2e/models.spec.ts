@@ -1,5 +1,6 @@
 import test from "@playwright/test";
 
+import { resetModels } from "./helpers/models";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
@@ -16,21 +17,7 @@ test.describe("Model settings", () => {
       );
       expect(response.status()).toBe(200);
     }
-    const reset = await page.request.post("/api/rpc/models/setModels", {
-      headers: { "x-csrf-token": "orpc" },
-      data: {
-        json: {
-          primary: {
-            provider: "openai",
-            modelId: "gpt-4.1",
-            thinkingLevel: "off",
-          },
-          fallback: null,
-        },
-        meta: [],
-      },
-    });
-    expect(reset.status()).toBe(200);
+    await resetModels(page);
   });
 
   test("adds providers, chooses models and deletes a provider", async ({
@@ -65,18 +52,38 @@ test.describe("Model settings", () => {
       ).toBeVisible();
     }
 
-    const primary = page.getByRole("group", { name: "Primary" });
+    const primaryButton = page.getByRole("button", {
+      name: /^Medium Primary /,
+    });
+    await primaryButton.click();
+    const primary = page.getByRole("dialog", {
+      name: "Primary model of the medium tier",
+    });
     await primary.getByRole("combobox", { name: "Provider" }).click();
     await page.getByRole("option", { name: "Groq", exact: true }).click();
     await primary.getByLabel("Model", { exact: true }).fill("70B");
     await page.getByRole("option", { name: model }).first().click();
-    const fallback = page.getByRole("group", { name: "Fallback" });
+    await primary.getByRole("button", { name: "Save" }).click();
+    await expect(primary).toBeHidden();
+    await expect(primaryButton).toHaveAccessibleName(
+      new RegExp(`^Medium Primary ${model} · `),
+    );
+
+    await page
+      .getByRole("button", { name: "Medium Fallback No fallback" })
+      .click();
+    const fallback = page.getByRole("dialog", {
+      name: "Fallback model of the medium tier",
+    });
     await fallback.getByRole("combobox", { name: "Provider" }).click();
     await page.getByRole("option", { name: "Cerebras", exact: true }).click();
     await fallback.getByRole("button", { name: "Show models" }).click();
     await page.getByRole("option", { name: /Qwen3.8 27B/ }).click();
-    await page.getByRole("button", { name: "Save models" }).click();
-    await expect(page.getByText("Models saved.")).toBeVisible();
+    await fallback.getByRole("button", { name: "Save" }).click();
+    await expect(fallback).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: /^Medium Fallback Qwen3.8 27B/ }),
+    ).toBeVisible();
 
     const response = await page.request.post("/api/rpc/models/get", {
       headers: { "x-csrf-token": "orpc" },
@@ -87,8 +94,8 @@ test.describe("Model settings", () => {
 
     await page.reload();
     await waitForHydration(page);
-    await expect(primary.getByLabel("Model", { exact: true })).toHaveValue(
-      model,
+    await expect(primaryButton).toHaveAccessibleName(
+      new RegExp(`^Medium Primary ${model} · `),
     );
 
     await page.goto("/");
@@ -110,7 +117,7 @@ test.describe("Model settings", () => {
     );
     await expect(
       page.getByText(
-        "The provider of the primary model is not set up. Add it under Model providers.",
+        "The provider of the medium primary model is not set up. Add it under Model providers.",
       ),
     ).toBeVisible();
   });

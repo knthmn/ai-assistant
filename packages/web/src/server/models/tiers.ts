@@ -1,0 +1,306 @@
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEvent,
+  AssistantMessageEventStream,
+  Context,
+  DeferredHandle,
+  Model,
+  Models,
+  ModelsDeferredCancelOptions,
+  ModelsDeferredFetchOptions,
+  ModelsSimpleStreamOptions,
+  ModelThinkingLevel,
+} from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
+
+import { ModelTier } from "@/definitions/models.defn";
+
+export const TIER_PROVIDER = "tier";
+export const FALLBACK_COOLDOWN_MS = 10 * 60 * 1000;
+
+type ModelSlot = {
+  provider: string;
+  modelId: string;
+  thinkingLevel: ModelThinkingLevel;
+};
+
+type TierModels = { primary: ModelSlot; fallback?: ModelSlot | undefined };
+
+export type TierSelection = {
+  [tier in ModelTier]?: TierModels | undefined;
+};
+
+export type FallbackSwitch = {
+  tier: ModelTier;
+  primary: ModelSlot;
+  fallback: ModelSlot;
+  error: string;
+  until: number;
+};
+
+export function tierModel(tier: ModelTier) {
+  return { provider: TIER_PROVIDER, modelId: tier };
+}
+
+function resolveTier(
+  tiers: TierSelection,
+  tier: ModelTier,
+): TierModels | undefined {
+  return tiers[tier] ?? tiers.medium;
+}
+
+export class FallbackState {
+  readonly #active = new Map<ModelTier, FallbackSwitch>();
+
+  current(tier: ModelTier, now: number): FallbackSwitch | undefined {
+    const active = this.#active.get(tier);
+    return active !== undefined && active.until > now ? active : undefined;
+  }
+
+  all(now: number): FallbackSwitch[] {
+    return ModelTier.options.flatMap((tier) => this.current(tier, now) ?? []);
+  }
+
+  start(event: FallbackSwitch) {
+    this.#active.set(event.tier, event);
+  }
+
+  clear(tier?: ModelTier) {
+    if (tier === undefined) this.#active.clear();
+    else this.#active.delete(tier);
+  }
+}
+
+export function shouldFallBack(message: AssistantMessage): boolean {
+  return message.stopReason === "error" && !isContextOverflow(message);
+}
+
+function sameSelection(a: ModelSlot, b: ModelSlot) {
+  return (
+    a.provider === b.provider &&
+    a.modelId === b.modelId &&
+    a.thinkingLevel === b.thinkingLevel
+  );
+}
+
+function slotOptions(
+  options: ModelsSimpleStreamOptions | undefined,
+  slot: ModelSlot,
+): ModelsSimpleStreamOptions {
+  const { reasoning: _reasoning, ...rest } = options ?? {};
+  return slot.thinkingLevel === "off"
+    ? rest
+    : { ...rest, reasoning: slot.thinkingLevel };
+}
+
+function failed(model: Model<Api>, error: unknown): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [],
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "error",
+    errorMessage: error instanceof Error ? error.message : String(error),
+    timestamp: Date.now(),
+  };
+}
+
+function failedStream(model: Model<Api>, error: string) {
+  const out = createAssistantMessageEventStream();
+  out.push({ type: "error", reason: "error", error: failed(model, error) });
+  return out;
+}
+
+function relay(
+  model: Model<Api>,
+  primary: AssistantMessageEventStream,
+  switchOver: (
+    error: AssistantMessage,
+  ) => AssistantMessageEventStream | undefined,
+): AssistantMessageEventStream {
+  const out = createAssistantMessageEventStream();
+  const forward = async (
+    source: AsyncIterable<AssistantMessageEvent>,
+    canSwitch: boolean,
+  ) => {
+    const held: AssistantMessageEvent[] = [];
+    let committed = false;
+    for await (const event of source) {
+      if (!committed) {
+        if (event.type === "error" && canSwitch) {
+          const next = switchOver(event.error);
+          if (next !== undefined) {
+            await forward(next, false);
+            return;
+          }
+        }
+        const opening =
+          event.type !== "done" &&
+          event.type !== "error" &&
+          event.partial.content.length === 0;
+        if (opening) {
+          held.push(event);
+          continue;
+        }
+        committed = true;
+        for (const waiting of held.splice(0)) out.push(waiting);
+      }
+      out.push(event);
+    }
+  };
+  forward(primary, true).then(
+    () => {
+      out.end();
+    },
+    (error: unknown) => {
+      const message = failed(model, error);
+      out.push({ type: "error", reason: "error", error: message });
+    },
+  );
+  return out;
+}
+
+function tierOf(model: Model<Api>): ModelTier | undefined {
+  if (model.provider !== TIER_PROVIDER) return undefined;
+  const tier = ModelTier.safeParse(model.id);
+  return tier.success ? tier.data : undefined;
+}
+
+export function withTiers(
+  models: Models,
+  deps: {
+    tiers: () => TierSelection;
+    state: FallbackState;
+    now?: () => number;
+    onSwitch: (event: FallbackSwitch) => void;
+  },
+): Models {
+  const now = deps.now ?? Date.now;
+
+  function primaryModel(tier: ModelTier) {
+    const slot = resolveTier(deps.tiers(), tier);
+    if (slot === undefined) return undefined;
+    const model = models.getModel(slot.primary.provider, slot.primary.modelId);
+    return model === undefined ? undefined : { slot, model };
+  }
+
+  function getModel(provider: string, id: string): Model<Api> | undefined {
+    if (provider !== TIER_PROVIDER) return models.getModel(provider, id);
+    const tier = ModelTier.safeParse(id);
+    if (!tier.success) return undefined;
+    const resolved = primaryModel(tier.data);
+    if (resolved === undefined) return undefined;
+    return { ...resolved.model, provider: TIER_PROVIDER, id: tier.data };
+  }
+
+  function realModel(model: Model<Api>): Model<Api> {
+    const tier = tierOf(model);
+    if (tier === undefined) return model;
+    return primaryModel(tier)?.model ?? model;
+  }
+
+  function streamSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: ModelsSimpleStreamOptions,
+  ): AssistantMessageEventStream {
+    const tier = tierOf(model);
+    if (tier === undefined) return models.streamSimple(model, context, options);
+    const resolved = primaryModel(tier);
+    if (resolved === undefined) {
+      return failedStream(model, `The ${tier} model tier has no model.`);
+    }
+    const { slot, model: primary } = resolved;
+    const startPrimary = () =>
+      models.streamSimple(primary, context, slotOptions(options, slot.primary));
+    const fallback = slot.fallback;
+    const fallbackModel =
+      fallback === undefined
+        ? undefined
+        : models.getModel(fallback.provider, fallback.modelId);
+    if (fallback === undefined || fallbackModel === undefined) {
+      return startPrimary();
+    }
+    const startFallback = () =>
+      models.streamSimple(
+        fallbackModel,
+        context,
+        slotOptions(options, fallback),
+      );
+
+    const active = deps.state.current(tier, now());
+    if (
+      active !== undefined &&
+      sameSelection(active.primary, slot.primary) &&
+      sameSelection(active.fallback, fallback)
+    ) {
+      return startFallback();
+    }
+
+    return relay(primary, startPrimary(), (error) => {
+      if (!shouldFallBack(error) || options?.signal?.aborted === true) {
+        return undefined;
+      }
+      const event: FallbackSwitch = {
+        tier,
+        primary: slot.primary,
+        fallback,
+        error: error.errorMessage ?? "Unknown error",
+        until: now() + FALLBACK_COOLDOWN_MS,
+      };
+      deps.state.start(event);
+      deps.onSwitch(event);
+      return startFallback();
+    });
+  }
+
+  return new Proxy(models, {
+    get(target, property, receiver) {
+      switch (property) {
+        case "getModel":
+          return getModel;
+        case "streamSimple":
+          return streamSimple;
+        case "completeSimple":
+          return (
+            model: Model<Api>,
+            context: Context,
+            options?: ModelsSimpleStreamOptions,
+          ) => streamSimple(model, context, options).result();
+        case "streamDeferred":
+          return (
+            model: Model<Api>,
+            handle: DeferredHandle,
+            options?: ModelsDeferredFetchOptions,
+          ) => target.streamDeferred(realModel(model), handle, options);
+        case "fetchDeferred":
+          return (
+            model: Model<Api>,
+            handle: DeferredHandle,
+            options?: ModelsDeferredFetchOptions,
+          ) => target.fetchDeferred(realModel(model), handle, options);
+        case "cancelDeferred":
+          return (
+            model: Model<Api>,
+            handle: DeferredHandle,
+            options?: ModelsDeferredCancelOptions,
+          ) => target.cancelDeferred(realModel(model), handle, options);
+      }
+      const value: unknown = Reflect.get(target, property, receiver);
+      return typeof value === "function"
+        ? (value as (...args: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  });
+}

@@ -16,14 +16,14 @@ import type {
   ModelProviderDto,
   ModelSettingsDto,
   ProviderDraft,
-  SetModelsInput,
+  TierSlotSetInput,
 } from "@/definitions/models.defn";
 
 import { ModelSettingsSection } from "./ModelSettingsSection";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
-  setModels: vi.fn(),
+  setTierSlot: vi.fn(),
   saveProvider: vi.fn(),
   testProvider: vi.fn(),
   removeProvider: vi.fn(),
@@ -74,10 +74,9 @@ function settingsOf(
   change: Partial<ModelSettingsDto> = {},
 ): ModelSettingsDto {
   return {
-    primary: null,
-    fallback: null,
+    tiers: { small: null, medium: null, large: null },
     ready: false,
-    fallbackActive: null,
+    fallbackActive: [],
     providers: [
       provider("claude-code", "Claude (Claude Code)", statuses["claude-code"]),
       provider("anthropic", "Anthropic", statuses.anthropic),
@@ -577,109 +576,386 @@ describe("ModelSettingsSection", () => {
     expect(await screen.findByText("No providers yet.")).toBeInTheDocument();
   });
 
-  it("saves a primary and a fallback model", async () => {
+  it("shows each tier and saves a model through its dialog", async () => {
+    const statuses = { anthropic: "apiKey", openrouter: "apiKey" } as const;
+    const medium = {
+      primary: {
+        provider: "anthropic",
+        modelId: "anthropic-small",
+        thinkingLevel: "off",
+      },
+      fallback: null,
+    } as const;
     mocks.get.mockResolvedValue(
-      settingsOf({ anthropic: "apiKey", openrouter: "apiKey" }),
+      settingsOf(statuses, {
+        tiers: { small: null, medium, large: null },
+        ready: true,
+      }),
     );
-    mocks.setModels.mockImplementation((input: SetModelsInput) =>
+    mocks.setTierSlot.mockImplementation((input: TierSlotSetInput) =>
       Promise.resolve(
-        settingsOf(
-          { anthropic: "apiKey", openrouter: "apiKey" },
-          { ...input, ready: true },
-        ),
+        settingsOf(statuses, {
+          tiers: {
+            small: null,
+            medium,
+            large:
+              input.selection === null
+                ? null
+                : { primary: input.selection, fallback: null },
+          },
+          ready: true,
+        }),
       ),
     );
     renderSection();
 
-    const [primary, fallback] = await screen.findAllByRole("group", {
-      name: /Primary|Fallback/,
-    });
-    if (primary === undefined || fallback === undefined) throw new Error();
-    fireEvent.click(
-      within(primary).getByRole("combobox", { name: "Provider" }),
-    );
-    await pickOption("Anthropic");
-    fireEvent.click(
-      within(primary).getByRole("button", { name: "Show models" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", { name: /Anthropic Large/ }),
-    );
     expect(
-      within(primary).getByRole("combobox", { name: "Thinking level" }),
-    ).toHaveTextContent("Low");
+      await screen.findByRole("button", {
+        name: "Medium Primary Anthropic Small · Off",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Medium Fallback No fallback" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Small Fallback Same as medium" }),
+    ).toBeDisabled();
 
     fireEvent.click(
-      within(fallback).getByRole("combobox", { name: "Provider" }),
+      screen.getByRole("button", { name: "Large Primary Same as medium" }),
     );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Primary model of the large tier",
+    });
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Provider" }));
     await pickOption("OpenRouter");
     fireEvent.click(
-      within(fallback).getByRole("button", { name: "Show models" }),
+      within(dialog).getByRole("button", { name: "Show models" }),
     );
     fireEvent.click(
-      await screen.findByRole("option", { name: /OpenRouter Small/ }),
+      await screen.findByRole("option", { name: /OpenRouter Large/ }),
     );
     expect(
-      within(fallback).getByRole("combobox", { name: "Thinking level" }),
-    ).toHaveTextContent("Medium");
+      within(dialog).getByRole("combobox", { name: "Thinking level" }),
+    ).toHaveTextContent("Low");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Save models" }));
     await waitFor(() => {
-      expect(mocks.setModels).toHaveBeenCalledWith({
-        primary: {
-          provider: "anthropic",
-          modelId: "anthropic-large",
-          thinkingLevel: "low",
-        },
-        fallback: {
+      expect(mocks.setTierSlot).toHaveBeenCalledWith({
+        tier: "large",
+        role: "primary",
+        selection: {
           provider: "openrouter",
-          modelId: "openrouter-small",
-          thinkingLevel: "medium",
+          modelId: "openrouter-large",
+          thinkingLevel: "low",
         },
       });
     });
-    expect(await screen.findByText("Models saved.")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", {
+        name: "Large Primary OpenRouter Large · Low",
+      }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Model saved.")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Large Primary OpenRouter Large · Low",
+      }),
+    );
+    const again = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(again).getByRole("button", { name: "Use the medium models" }),
+    );
+    await waitFor(() => {
+      expect(mocks.setTierSlot).toHaveBeenLastCalledWith({
+        tier: "large",
+        role: "primary",
+        selection: null,
+      });
+    });
   });
 
-  it("shows when the fallback model is in use", async () => {
+  it("does not save a fallback that matches the primary", async () => {
+    mocks.get.mockResolvedValue(
+      settingsOf(
+        { anthropic: "apiKey" },
+        {
+          tiers: {
+            small: null,
+            medium: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-small",
+                thinkingLevel: "off",
+              },
+              fallback: null,
+            },
+            large: null,
+          },
+          ready: true,
+        },
+      ),
+    );
+    renderSection();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Medium Fallback No fallback",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Fallback model of the medium tier",
+    });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    expect(
+      await within(dialog).findByText(
+        "Choose a provider, a model and a thinking level.",
+      ),
+    ).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole("combobox", { name: "Provider" }));
+    await pickOption("Anthropic");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Show models" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Anthropic Small/ }),
+    );
+
+    fireEvent.click(save);
+
+    expect(
+      await within(dialog).findByText(
+        "Choose a fallback model that differs from the primary.",
+      ),
+    ).toHaveFocus();
+    expect(mocks.setTierSlot).not.toHaveBeenCalled();
+  });
+
+  it("marks a tier model whose provider is not set up, and says what clearing a tier removes", async () => {
+    mocks.get.mockResolvedValue(
+      settingsOf(
+        { anthropic: "apiKey" },
+        {
+          tiers: {
+            small: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-small",
+                thinkingLevel: "off",
+              },
+              fallback: {
+                provider: "openrouter",
+                modelId: "openrouter-small",
+                thinkingLevel: "off",
+              },
+            },
+            medium: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-large",
+                thinkingLevel: "low",
+              },
+              fallback: null,
+            },
+            large: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-gone",
+                thinkingLevel: "off",
+              },
+              fallback: null,
+            },
+          },
+          ready: true,
+        },
+      ),
+    );
+    renderSection();
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Small Fallback OpenRouter Small · Off",
+      }),
+    ).toHaveAccessibleDescription(
+      "The provider is not set up. Add it under Model providers.",
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Large Primary anthropic-gone · Off",
+      }),
+    ).toHaveAccessibleDescription(
+      "The model is not available. Choose another model.",
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Small Primary Anthropic Small · Off",
+      }),
+    ).not.toHaveAccessibleDescription();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Small Primary Anthropic Small · Off",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Primary model of the small tier",
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Use the medium models" }),
+    ).toHaveAccessibleDescription(
+      "Using the medium models also removes the fallback model of this tier.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Medium Primary Anthropic Large · Low",
+      }),
+    );
+    const medium = await screen.findByRole("dialog", {
+      name: "Primary model of the medium tier",
+    });
+    expect(
+      within(medium).queryByRole("button", { name: "Use the medium models" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the dialog open while a save runs, and closes without a request when nothing changed", async () => {
+    const statuses = { anthropic: "apiKey" } as const;
+    const settings = settingsOf(statuses, {
+      tiers: {
+        small: null,
+        medium: {
+          primary: {
+            provider: "anthropic",
+            modelId: "anthropic-small",
+            thinkingLevel: "off",
+          },
+          fallback: null,
+        },
+        large: null,
+      },
+      ready: true,
+    });
+    mocks.get.mockResolvedValue(settings);
+    const pending = Promise.withResolvers<ModelSettingsDto>();
+    mocks.setTierSlot.mockReturnValue(pending.promise);
+    renderSection();
+
+    const cell = await screen.findByRole("button", {
+      name: "Medium Primary Anthropic Small · Off",
+    });
+    fireEvent.click(cell);
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(mocks.setTierSlot).not.toHaveBeenCalled();
+    expect(screen.queryByText("Model saved.")).not.toBeInTheDocument();
+
+    fireEvent.click(cell);
+    dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("combobox", { name: "Thinking level" }),
+    );
+    await pickOption("Low");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(mocks.setTierSlot).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeDisabled();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(
+      within(dialog).getByRole("button", { name: "Save" }),
+    ).toBeInTheDocument();
+
+    pending.resolve(settings);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Model saved.")).toBeInTheDocument();
+  });
+
+  it("shows when the fallback model of a tier is in use", async () => {
     mocks.get.mockResolvedValue(
       settingsOf(
         { anthropic: "apiKey", openrouter: "apiKey" },
         {
-          primary: {
-            provider: "anthropic",
-            modelId: "anthropic-small",
-            thinkingLevel: "off",
+          tiers: {
+            small: null,
+            medium: null,
+            large: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-small",
+                thinkingLevel: "off",
+              },
+              fallback: {
+                provider: "openrouter",
+                modelId: "openrouter-small",
+                thinkingLevel: "off",
+              },
+            },
           },
-          fallback: {
-            provider: "openrouter",
-            modelId: "openrouter-small",
-            thinkingLevel: "off",
-          },
-          ready: true,
-          fallbackActive: {
-            until: "2026-10-23T09:10:00.000Z",
-            error: "429 rate limited",
-          },
+          fallbackActive: [
+            {
+              tier: "large",
+              until: "2026-10-23T09:10:00.000Z",
+              error: "429 rate limited",
+            },
+          ],
         },
       ),
     );
     renderSection();
 
     expect(
-      await screen.findByText(/The primary model failed \(429 rate limited\)/),
+      await screen.findByText(
+        /The large primary model failed \(429 rate limited\)/,
+      ),
     ).toBeInTheDocument();
   });
 
-  it("warns when the primary provider is not set up", async () => {
+  it("warns when the medium tier has no model or its provider is not set up", async () => {
+    mocks.get.mockResolvedValue(settingsOf({ openrouter: "apiKey" }));
+    const view = renderSection();
+
+    expect(
+      await screen.findByText(
+        "Choose a primary model for the medium tier. The assistant does not answer until one is set.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Medium Primary Choose a model" }),
+    ).toHaveAccessibleDescription(/Choose a primary model/);
+    view.unmount();
+
     mocks.get.mockResolvedValue(
       settingsOf(
         { openrouter: "apiKey" },
         {
-          primary: {
-            provider: "anthropic",
-            modelId: "anthropic-small",
-            thinkingLevel: "off",
+          tiers: {
+            small: null,
+            medium: {
+              primary: {
+                provider: "anthropic",
+                modelId: "anthropic-small",
+                thinkingLevel: "off",
+              },
+              fallback: null,
+            },
+            large: null,
           },
         },
       ),
@@ -688,7 +964,7 @@ describe("ModelSettingsSection", () => {
 
     expect(
       await screen.findByText(
-        "The provider of the primary model is not set up. Add it under Model providers.",
+        "The provider of the medium primary model is not set up. Add it under Model providers.",
       ),
     ).toBeInTheDocument();
   });

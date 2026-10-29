@@ -189,6 +189,15 @@ export const AgentSelection = z.object({
 });
 export type AgentSelection = z.infer<typeof AgentSelection>;
 
+export const ModelTier = z.enum(["small", "medium", "large"]);
+export type ModelTier = z.infer<typeof ModelTier>;
+
+export const TierSlot = z.object({
+  primary: AgentSelection,
+  fallback: AgentSelection.optional(),
+});
+export type TierSlot = z.infer<typeof TierSlot>;
+
 export const ProviderStatus = z.enum([
   "none",
   "apiKey",
@@ -217,6 +226,7 @@ export const ModelProviderDto = z.object({
 export type ModelProviderDto = z.infer<typeof ModelProviderDto>;
 
 export const FallbackStatusDto = z.object({
+  tier: ModelTier,
   until: z.iso.datetime(),
   error: z.string(),
 });
@@ -228,11 +238,20 @@ export const ClaudeCodeStatusDto = z.object({
 });
 export type ClaudeCodeStatusDto = z.infer<typeof ClaudeCodeStatusDto>;
 
-export const ModelSettingsDto = z.object({
-  primary: AgentSelection.nullable(),
+export const TierSlotDto = z.object({
+  primary: AgentSelection,
   fallback: AgentSelection.nullable(),
+});
+export type TierSlotDto = z.infer<typeof TierSlotDto>;
+
+export const ModelSettingsDto = z.object({
+  tiers: z.object({
+    small: TierSlotDto.nullable(),
+    medium: TierSlotDto.nullable(),
+    large: TierSlotDto.nullable(),
+  }),
   ready: z.boolean(),
-  fallbackActive: FallbackStatusDto.nullable(),
+  fallbackActive: z.array(FallbackStatusDto),
   providers: z.array(ModelProviderDto),
   options: ProviderOptions,
   claudeCode: ClaudeCodeStatusDto,
@@ -242,11 +261,15 @@ export type ModelSettingsDto = z.infer<typeof ModelSettingsDto>;
 export const ModelStatusDto = z.object({ ready: z.boolean() });
 export type ModelStatusDto = z.infer<typeof ModelStatusDto>;
 
-export const SetModelsInput = z.object({
-  primary: AgentSelection,
-  fallback: AgentSelection.nullable(),
+export const TierSlotRole = z.enum(["primary", "fallback"]);
+export type TierSlotRole = z.infer<typeof TierSlotRole>;
+
+export const TierSlotSetInput = z.object({
+  tier: ModelTier,
+  role: TierSlotRole,
+  selection: AgentSelection.nullable(),
 });
-export type SetModelsInput = z.infer<typeof SetModelsInput>;
+export type TierSlotSetInput = z.infer<typeof TierSlotSetInput>;
 
 export const ProviderDraft = z.object({
   provider: ModelProviderId,

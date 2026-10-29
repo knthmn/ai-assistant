@@ -49,7 +49,7 @@ import {
   MODEL_LIST_MAX_BYTES,
   MODEL_LIST_TIMEOUT_MS,
 } from "@/server/models/endpointModelList";
-import { FALLBACK_COOLDOWN_MS } from "@/server/models/fallback";
+import { FALLBACK_COOLDOWN_MS } from "@/server/models/tiers";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
 import {

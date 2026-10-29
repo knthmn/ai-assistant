@@ -23,14 +23,17 @@ import {
   LoginProviderId,
   ModelProviderId,
   type ModelProviderDto,
+  ModelTier,
   type ModelSettingsDto,
   ProviderOptions,
   type ProviderDraft,
   type ProviderRef,
   type ProviderStatus,
   type ProviderTestDto,
-  type SetModelsInput,
   type ThinkingLevel,
+  type TierSlot,
+  type TierSlotDto,
+  type TierSlotSetInput,
 } from "@/definitions/models.defn";
 import type { Cradle } from "@/server/cradle";
 import { PROVIDERS } from "@/server/models/catalog";
@@ -53,11 +56,13 @@ const TEST_MESSAGE_MAX_LENGTH = 500;
 const CLAUDE_STATUS_TTL_MS = 60_000;
 
 export type ModelSettingsError = { type: "MODEL_SETTINGS_UNAVAILABLE" };
-export type SetModelsError =
+export type TierSlotSetError =
   | ModelSettingsError
   | { type: "MODEL_NOT_FOUND" }
   | { type: "UNSUPPORTED_THINKING_LEVEL" }
-  | { type: "SAME_FALLBACK" };
+  | { type: "SAME_FALLBACK" }
+  | { type: "MEDIUM_REQUIRED" }
+  | { type: "PRIMARY_REQUIRED" };
 export type ProviderDraftError =
   | ModelSettingsError
   | { type: "API_KEY_NOT_SUPPORTED" }
@@ -85,19 +90,21 @@ export class ModelSettingsService {
     const statuses = await this.#statuses(settings.value.endpoints);
     if (statuses.isErr()) return err(statuses.error);
 
-    const { primary, fallback, providers: options, endpoints } = settings.value;
-    const active = this.deps.modelRuntime.fallback.current(Date.now());
+    const { tiers, providers: options, endpoints } = settings.value;
     return ok({
-      primary: primary ?? null,
-      fallback: fallback ?? null,
-      ready: this.#isUsable(primary, statuses.value),
-      fallbackActive:
-        active === undefined
-          ? null
-          : {
-              until: new Date(active.until).toISOString(),
-              error: this.deps.redactor.redact(active.error),
-            },
+      tiers: {
+        small: slotDto(tiers.small),
+        medium: slotDto(tiers.medium),
+        large: slotDto(tiers.large),
+      },
+      ready: this.#isUsable(tiers.medium?.primary, statuses.value),
+      fallbackActive: this.deps.modelRuntime.fallback
+        .all(Date.now())
+        .map((active) => ({
+          tier: active.tier,
+          until: new Date(active.until).toISOString(),
+          error: this.deps.redactor.redact(active.error),
+        })),
       providers: [
         ...ModelProviderId.options.map((id) =>
           this.#providerDto(id, statuses.value.get(id) ?? "none"),
@@ -130,35 +137,38 @@ export class ModelSettingsService {
     if (settings.isErr()) return false;
     const statuses = await this.#statuses(settings.value.endpoints);
     if (statuses.isErr()) return false;
-    return this.#isUsable(settings.value.primary, statuses.value);
+    return this.#isUsable(settings.value.tiers.medium?.primary, statuses.value);
   }
 
-  public async setModels(
-    input: SetModelsInput,
-  ): Promise<Result<ModelSettingsDto, SetModelsError>> {
-    for (const selection of [input.primary, input.fallback]) {
-      if (selection === null) continue;
-      const checked = this.#check(selection);
+  public async setTierSlot(
+    input: TierSlotSetInput,
+  ): Promise<Result<ModelSettingsDto, TierSlotSetError>> {
+    if (input.selection !== null) {
+      const checked = this.#check(input.selection);
       if (checked.isErr()) return err(checked.error);
     }
-    if (
-      input.fallback !== null &&
-      input.fallback.provider === input.primary.provider &&
-      input.fallback.modelId === input.primary.modelId
-    ) {
-      return err({ type: "SAME_FALLBACK" });
-    }
-    const written = this.#update((settings) => {
-      const { fallback: _fallback, ...rest } = settings;
+    const settings = this.#read();
+    if (settings.isErr()) return err(settings.error);
+    const next = nextSlot(settings.value.tiers[input.tier], input);
+    if (next.isErr()) return err(next.error);
+    const written = this.#update((current) => {
+      const { [input.tier]: _previous, ...others } = current.tiers;
       return {
-        ...rest,
-        primary: input.primary,
-        ...(input.fallback === null ? {} : { fallback: input.fallback }),
+        ...current,
+        tiers:
+          next.value === undefined
+            ? others
+            : { ...others, [input.tier]: next.value },
       };
     });
     if (written.isErr()) return err(written.error);
-    this.deps.modelRuntime.fallback.clear();
-    await this.deps.agent.configureModel(input.primary);
+    const { tiers } = written.value;
+    for (const tier of ModelTier.options) {
+      const follows = input.tier === "medium" && tiers[tier] === undefined;
+      if (tier === input.tier || follows) {
+        this.deps.modelRuntime.fallback.clear(tier);
+      }
+    }
     return this.get();
   }
 
@@ -492,7 +502,10 @@ export class ModelSettingsService {
     settings: ModelSettings,
   ): Model<Api> | undefined {
     const { models } = this.deps.modelRuntime;
-    for (const selection of [settings.primary, settings.fallback]) {
+    const selections = Object.values(settings.tiers).flatMap((slot) =>
+      slot === undefined ? [] : [slot.primary, slot.fallback],
+    );
+    for (const selection of selections) {
       if (selection?.provider !== provider) continue;
       const model = models.getModel(selection.provider, selection.modelId);
       if (model !== undefined) return model;
@@ -524,7 +537,7 @@ export class ModelSettingsService {
     return ok({ ...current, [draft.provider]: parsed.data });
   }
 
-  #check(selection: AgentSelection): Result<void, SetModelsError> {
+  #check(selection: AgentSelection): Result<void, TierSlotSetError> {
     const model = this.deps.modelRuntime.models.getModel(
       selection.provider,
       selection.modelId,
@@ -632,6 +645,43 @@ export class ModelSettingsService {
       return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
     }
   }
+}
+
+function slotDto(slot: TierSlot | undefined): TierSlotDto | null {
+  return slot === undefined
+    ? null
+    : { primary: slot.primary, fallback: slot.fallback ?? null };
+}
+
+function sameModel(a: AgentSelection, b: AgentSelection) {
+  return a.provider === b.provider && a.modelId === b.modelId;
+}
+
+function nextSlot(
+  current: TierSlot | undefined,
+  { tier, role, selection }: TierSlotSetInput,
+): Result<TierSlot | undefined, TierSlotSetError> {
+  if (role === "primary") {
+    if (selection === null) {
+      return tier === "medium"
+        ? err({ type: "MEDIUM_REQUIRED" })
+        : ok(undefined);
+    }
+    const fallback = current?.fallback;
+    if (fallback !== undefined && sameModel(fallback, selection)) {
+      return err({ type: "SAME_FALLBACK" });
+    }
+    return ok({
+      primary: selection,
+      ...(fallback === undefined ? {} : { fallback }),
+    });
+  }
+  if (current === undefined) return err({ type: "PRIMARY_REQUIRED" });
+  if (selection === null) return ok({ primary: current.primary });
+  if (sameModel(current.primary, selection)) {
+    return err({ type: "SAME_FALLBACK" });
+  }
+  return ok({ primary: current.primary, fallback: selection });
 }
 
 function status(

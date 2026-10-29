@@ -14,7 +14,7 @@ import {
   ProviderTestDto,
   EndpointRemoveInput,
   RemoveProviderInput,
-  SetModelsInput,
+  TierSlotSetInput,
 } from "@/definitions/models.defn";
 import { authedProcedure } from "@/server/endpoints/procedure";
 import { unwrapOrThrowORPC } from "@/server/resultUtils";
@@ -35,6 +35,14 @@ const LOGIN_NOT_WAITING = {
 const SAME_FALLBACK = {
   status: 400,
   message: "The fallback must differ from the primary model",
+};
+const MEDIUM_REQUIRED = {
+  status: 400,
+  message: "The medium tier needs a primary model",
+};
+const PRIMARY_REQUIRED = {
+  status: 400,
+  message: "The tier needs a primary model before a fallback",
 };
 const INVALID_OPTIONS = {
   status: 400,
@@ -79,18 +87,20 @@ export const modelsRouter = {
     .handler(async ({ context }) => ({
       ready: await context.cradle.modelSettings.isReady(),
     })),
-  setModels: authedProcedure
+  setTierSlot: authedProcedure
     .errors({
       MODEL_SETTINGS_UNAVAILABLE,
       MODEL_NOT_FOUND,
       UNSUPPORTED_THINKING_LEVEL,
       SAME_FALLBACK,
+      MEDIUM_REQUIRED,
+      PRIMARY_REQUIRED,
     })
-    .input(SetModelsInput)
+    .input(TierSlotSetInput)
     .output(ModelSettingsDto)
     .handler(async ({ context, input, errors }) =>
       unwrapOrThrowORPC(
-        await context.cradle.modelSettings.setModels(input),
+        await context.cradle.modelSettings.setTierSlot(input),
         errors,
       ),
     ),

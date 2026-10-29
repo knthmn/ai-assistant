@@ -1,14 +1,24 @@
 ---
 title: Model providers
-description: How to connect model providers and OpenAI-compatible endpoints, choose the primary and fallback models, and what the privacy options do.
+description: How to connect model providers and OpenAI-compatible endpoints, choose the models of the small, medium and large tiers with their fallbacks, and what the privacy options do.
 order: 4
 ---
 
 # Model providers
 
-Set up the models in Settings > General. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to the primary or fallback model of that provider, or to its cheapest model, with the values in the dialog. Under Models, choose the provider, the model and the thinking level of the primary model and, optionally, of a fallback model. The chat shows a notice until the primary model is usable. A change applies from the next model request; a subagent changes at its next instruction.
+Set up the models in Settings > General. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to a tier model of that provider, or to its cheapest model, with the values in the dialog.
 
-When a request to the primary model fails before it returns any content, the assistant sends the same request to the fallback model and keeps using the fallback for {{models.fallbackCooldown}}, then tries the primary again. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows while the fallback is in use, and the server logs each switch.
+## Model tiers
+
+Under Models, set the models of three tiers: small, medium and large. Each tier has a primary model and an optional fallback model; click a model to choose its provider, model and thinking level. Two tiers can use the same model with different thinking levels.
+
+- **Medium** is required. The assistant always uses it, and the chat shows a notice until its primary model is usable.
+- **Small** and **large** are for subagents. The assistant chooses the tier of each subagent when it starts it (see [Subagents](../features/subagents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
+- The fallback of a tier must be a different model from its primary. A tier without a fallback has none; it does not use the medium fallback.
+
+A change applies from the next model request, also in conversations that are running.
+
+When a request to the primary model of a tier fails before it returns any content, the assistant sends the same request to the fallback model of that tier and keeps using the fallback for {{models.fallbackCooldown}}, then tries the primary again. Each tier switches on its own. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows which tier uses its fallback, and the server logs each switch.
 
 | Provider                                                                                        | Sign-in                          | Privacy options                                                           |
 | ----------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------- |
@@ -47,7 +57,7 @@ An endpoint connects a server that has the OpenAI chat completions API, for exam
 - **API key**: optional. Without a key, the assistant sends the placeholder key `unused`, which local servers ignore. The saved key goes only to the origin (scheme, host and port) of the saved base URL: when you save another origin without entering the key again, the key is removed, and Test and Load models do not send it there.
 - **Models**: at least one, at most {{models.endpointModelsMax}} per endpoint. Load models reads the IDs from the endpoint's `/models` list (at most {{models.endpointListMaxSize}}, {{models.endpointListTimeout}} to answer); choose an ID to add it. For each model, enter the context window ({{models.endpointContextMin}} to {{models.endpointContextMax}} tokens, default {{models.endpointDefaultContext}}), the maximum output (default {{models.endpointDefaultMaxTokens}}), whether it accepts images, and whether it supports thinking (then the thinking level is sent as the reasoning effort).
 
-The server can have at most {{models.endpointsMax}} endpoints. Test sends a short request to the first model in the list with the values in the dialog. The models of an endpoint can be the primary or the fallback model. Endpoints have no privacy options.
+The server can have at most {{models.endpointsMax}} endpoints. Test sends a short request to the first model in the list with the values in the dialog. The models of an endpoint can be the primary or the fallback model of any tier. Endpoints have no privacy options.
 
 - In Docker, `localhost` is the container itself. Use the address of the host, for example `host.docker.internal` where the Docker setup provides it.
 - Enter the context window that the server really uses. Ollama uses a small context by default; set `num_ctx` (or `OLLAMA_CONTEXT_LENGTH`) and enter the same value. A larger value than the real one makes long conversations fail, because the assistant compacts the conversation too late.

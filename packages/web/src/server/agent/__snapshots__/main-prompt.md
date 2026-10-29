@@ -74,7 +74,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Install with Docker (/app/docs/setup/install.md): How to build the image, deploy the app with Docker and put a reverse proxy in front of it.
 - Configuration and data (/app/docs/setup/configuration.md): Where the app keeps its data, what to back up, config.json, the encryption key and the time zone.
 - Sign-in with passkeys (/app/docs/setup/authentication.md): How to add and revoke passkeys, how long a sign-in lasts and how to recover after losing a device.
-- Model providers (/app/docs/setup/models.md): How to connect model providers and OpenAI-compatible endpoints, choose the primary and fallback models, and what the privacy options do.
+- Model providers (/app/docs/setup/models.md): How to connect model providers and OpenAI-compatible endpoints, choose the models of the small, medium and large tiers with their fallbacks, and what the privacy options do.
 - Android app (/app/docs/setup/android-app.md): The Android app that shows the server in a native shell, how it signs in, gets notifications and downloads files, and what it cannot do yet.
 </docs>
 
@@ -132,8 +132,9 @@ Search the user's Activity history at all levels, including verbose entries. Ret
 - minLevel: Return only entries at this level or higher. Levels from low to high: verbose, info, warning, failure. Omit to search all levels.
 
 ## subagent
-Manage background subagents that work in parallel with you. Actions: start (name, message: the task), send (name, message: new instructions; also resumes a finished or cancelled subagent), cancel (name: stops its current work and running commands), status (name, or all subagents without one). Starting returns at once. A report arrives as an input with a <subagent_report> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.
+Manage background subagents that work in parallel with you. Actions: start (name, tier, message: the task), send (name, message: new instructions; also resumes a finished or cancelled subagent), cancel (name: stops its current work and running commands), status (name, or all subagents without one). Starting returns at once. A report arrives as an input with a <subagent_report> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.
 - name: Short lowercase name with dashes, unique among your subagents, such as email-triage.
+- tier: Model tier for start; it stays for the life of the subagent. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: hard reasoning, or a second opinion on a decision. A tier that the user did not set up uses the medium model. See /app/docs/features/subagents.md.
 
 ## read
 Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.
