@@ -47,7 +47,8 @@ The person who runs the server installs [Claude Code](https://code.claude.com/do
 - `claude` gets the access token of the sign-in and its own config folder, `local/claude`. `claude auth login` and `~/.claude` are not used.
 - `claude` gets only `PATH`, `HOME`, the temporary folder and locale variables from the server environment, so server secrets do not reach it.
 - Claude Code runs no tools. The assistant's tools are listed to the model, and each tool call returns to the assistant.
-- `claude` runs in an empty folder, `local/claude/workspace`. The server removes the environment description that Claude Code adds (working directory, git state, platform, shell) before the request reaches Anthropic.
+- `claude` runs in an empty folder, `local/claude/workspace`.
+- Claude Code adds an environment description (working directory, git state, platform, shell) and, when it knows the account, a reminder with the account's email address. The server removes both from each request before it reaches Anthropic, also where Claude Code appends them to a tool result. The removed text is not stored in the assistant's transcript.
 - A turn that Claude Code bills to usage credits instead of the plan fails with an error.
 
 ## OpenAI-compatible endpoints
