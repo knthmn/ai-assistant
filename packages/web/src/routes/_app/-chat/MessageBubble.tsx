@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
 import { CircleCheckIcon, type LucideIcon, SpoolIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
@@ -21,6 +21,7 @@ import type { MessageDto } from "@/definitions/message.defn";
 import { filesOutsideText } from "@/lib/markdownImages";
 
 import { FileChip } from "./FileChip";
+import { useOpenMedia } from "./mediaViewerControls";
 import type { PendingMessage } from "./usePendingMessages";
 
 const FOCUS_CLASS =
@@ -49,6 +50,13 @@ export function MessageBubble({
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
+  const openMedia = useOpenMedia();
+  const openFile = useCallback(
+    (file: AttachmentDto) => {
+      openMedia?.(file.id);
+    },
+    [openMedia],
+  );
   const time = showTime && (
     <time
       dateTime={message.createdAt.toISOString()}
@@ -115,7 +123,12 @@ export function MessageBubble({
         <span className="sr-only">
           <Trans>The assistant said:</Trans>
         </span>
-        <Markdown id={message.id} text={message.text} files={message.files} />
+        <Markdown
+          id={message.id}
+          text={message.text}
+          files={message.files}
+          onOpenFile={openMedia === undefined ? undefined : openFile}
+        />
         <StoredAttachments
           files={filesOutsideText(message.text, message.files)}
           align="start"
@@ -395,6 +408,7 @@ function StoredAttachments({
   files: AttachmentDto[];
   align: "start" | "end";
 }) {
+  const openMedia = useOpenMedia();
   if (files.length === 0) return null;
 
   return (
@@ -411,6 +425,13 @@ function StoredAttachments({
               fileId={file.id}
               alt={file.name}
               variant="attachment"
+              onOpen={
+                openMedia === undefined
+                  ? undefined
+                  : () => {
+                      openMedia(file.id);
+                    }
+              }
             />
           ) : (
             <FileChip

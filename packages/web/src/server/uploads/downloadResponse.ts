@@ -45,14 +45,18 @@ export async function downloadResponse({
     return new Response("Not found", { status: 404, headers });
   }
 
-  const inline = isInlineImage(attachment.mediaType);
+  const image = isInlineImage(attachment.mediaType);
+  const download = new URL(request.url).searchParams.get("download") === "1";
   headers.set(
     "Content-Type",
-    inline ? attachment.mediaType : "application/octet-stream",
+    image ? attachment.mediaType : "application/octet-stream",
   );
   headers.set(
     "Content-Disposition",
-    contentDisposition(inline ? "inline" : "attachment", attachment.name),
+    contentDisposition(
+      image && !download ? "inline" : "attachment",
+      attachment.name,
+    ),
   );
   headers.set("Content-Length", String(info.size));
   headers.set("X-Content-Type-Options", "nosniff");

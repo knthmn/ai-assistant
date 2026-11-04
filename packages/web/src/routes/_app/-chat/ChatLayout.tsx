@@ -1,5 +1,10 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Outlet, useMatch, useRouterState } from "@tanstack/react-router";
+import {
+  Outlet,
+  useMatch,
+  useRouterState,
+  useSearch,
+} from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
@@ -10,6 +15,11 @@ import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
+import { MediaViewer } from "./MediaViewer";
+import {
+  MediaViewerContext,
+  useMediaViewerControls,
+} from "./mediaViewerControls";
 import { StreamContext } from "./streamContext";
 import { threadMessages } from "./threadData";
 import { useChatStream } from "./useChatStream";
@@ -36,6 +46,12 @@ export function ChatLayout() {
     ]),
     enabled: main.data !== undefined && !threads.isPending,
   });
+
+  const media = useSearch({
+    from: "/_app/_chat",
+    select: (search) => search.media,
+  });
+  const mediaControls = useMediaViewerControls();
 
   const rootRef = useRef<HTMLDivElement>(null);
   const pathname = useRouterState({
@@ -88,25 +104,32 @@ export function ChatLayout() {
 
   return (
     <StreamContext value={stream}>
-      <div ref={rootRef} data-chat-sheets="" className="flex h-full md:gap-2">
-        <div
-          className={cn(
-            "min-w-0 flex-1",
-            panelOpen ? "hidden md:flex" : "flex",
-          )}
-        >
-          <ChatPane
-            view={MAIN_VIEW}
-            hidden={panelOpen && !wide}
-            focusMessageId={mainMatch?.search.message}
-          />
-        </div>
-        {panelOpen && (
-          <div className="flex min-w-0 flex-1 md:w-[26rem] md:flex-none lg:w-[30rem]">
-            <Outlet />
+      <MediaViewerContext value={mediaControls.open}>
+        <div ref={rootRef} data-chat-sheets="" className="flex h-full md:gap-2">
+          <div
+            className={cn(
+              "min-w-0 flex-1",
+              panelOpen ? "hidden md:flex" : "flex",
+            )}
+          >
+            <ChatPane
+              view={MAIN_VIEW}
+              hidden={panelOpen && !wide}
+              focusMessageId={mainMatch?.search.message}
+            />
           </div>
-        )}
-      </div>
+          {panelOpen && (
+            <div className="flex min-w-0 flex-1 md:w-[26rem] md:flex-none lg:w-[30rem]">
+              <Outlet />
+            </div>
+          )}
+        </div>
+        <MediaViewer
+          mediaId={media}
+          controls={mediaControls}
+          threads={threads.data ?? []}
+        />
+      </MediaViewerContext>
     </StreamContext>
   );
 }

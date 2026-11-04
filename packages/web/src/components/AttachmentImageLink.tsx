@@ -1,6 +1,7 @@
 import { cn } from "cn";
 
 import { attachmentUrl } from "@/definitions/attachment.defn";
+import { openOnPlainClick } from "@/lib/plainClick";
 
 const variants = {
   attachment: { link: "block", image: "max-h-80" },
@@ -12,11 +13,13 @@ export function AttachmentImageLink({
   alt,
   variant,
   linked = true,
+  onOpen,
 }: {
   fileId: string;
   alt: string;
   variant: keyof typeof variants;
   linked?: boolean;
+  onOpen?: (() => void) | undefined;
 }) {
   const image = (
     <img
@@ -35,6 +38,7 @@ export function AttachmentImageLink({
       href={attachmentUrl(fileId)}
       target="_blank"
       rel="noopener"
+      onClick={openOnPlainClick(onOpen)}
       className={cn(
         "rounded-xl focus-ring outline-none",
         variants[variant].link,

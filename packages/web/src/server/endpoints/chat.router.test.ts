@@ -823,3 +823,192 @@ describe("chatRouter threads", () => {
     }
   });
 });
+
+describe("chatRouter.media", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+  const PNG = Uint8Array.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0,
+  ]);
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  function context() {
+    return {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+    };
+  }
+
+  async function post(
+    files: { name: string; type?: string; bytes?: Uint8Array }[],
+    options: { text?: string; thread?: string } = {},
+  ) {
+    const { upload, message } = getContainer().cradle;
+    const staged = (
+      await upload.stage(
+        files.map((file) => ({
+          name: file.name,
+          type: file.type,
+          chunks: (async function* () {
+            await Promise.resolve();
+            yield file.bytes ?? new TextEncoder().encode("x");
+          })(),
+        })),
+      )
+    )._unsafeUnwrap();
+    return message.append({
+      author: "user",
+      level: "normal",
+      text: options.text ?? "",
+      thread: options.thread ?? "main",
+      files: staged,
+    });
+  }
+
+  function ids(page: { items: { id: string }[] }) {
+    return page.items.map((item) => item.id);
+  }
+
+  it("lists the files of a scope in message and position order", async () => {
+    const thread = getContainer().cradle.thread.create({ title: "Trip" });
+    const first = await post(
+      [
+        { name: "a.png", bytes: PNG },
+        { name: "b.txt", type: "text/plain" },
+      ],
+      { text: "First\n\nmessage" },
+    );
+    await post([{ name: "c.png", bytes: PNG }], { thread: thread.id });
+    const third = await post([{ name: "d.pdf", type: "application/pdf" }]);
+
+    const main = await call(chatRouter.media, { scope: "main" }, context());
+    expect(ids(main)).toEqual([
+      ...first.files.map((file) => file.id),
+      ...third.files.map((file) => file.id),
+    ]);
+    expect(main).toMatchObject({ scope: "main", offset: 0, total: 3 });
+    expect(main.items[0]).toMatchObject({
+      name: "a.png",
+      mediaType: "image/png",
+      messageId: first.id,
+      threadId: null,
+      author: "user",
+      excerpt: "First message",
+    });
+
+    const all = await call(chatRouter.media, { scope: "all" }, context());
+    expect(all.total).toBe(4);
+    const inThread = await call(
+      chatRouter.media,
+      { scope: thread.id },
+      context(),
+    );
+    expect(inThread.items.map((item) => item.name)).toEqual(["c.png"]);
+  });
+
+  it("filters by kind", async () => {
+    await post([
+      { name: "a.png", bytes: PNG },
+      { name: "b.txt", type: "text/plain" },
+      { name: "c.pdf", type: "application/pdf" },
+      { name: "d.svg", type: "image/svg+xml" },
+      { name: "e.mp4", type: "video/mp4" },
+    ]);
+
+    async function names(
+      kinds: ("image" | "text" | "pdf" | "other" | "video")[],
+    ) {
+      const page = await call(
+        chatRouter.media,
+        { scope: "main", kinds },
+        context(),
+      );
+      return page.items.map((item) => item.name);
+    }
+
+    await expect(names(["image"])).resolves.toEqual(["a.png"]);
+    await expect(names(["text", "pdf"])).resolves.toEqual(["b.txt", "c.pdf"]);
+    await expect(names(["other"])).resolves.toEqual(["d.svg"]);
+    await expect(names(["video"])).resolves.toEqual(["e.mp4"]);
+  });
+
+  it("pages around a file and then before and after it", async () => {
+    const messages = [];
+    for (let index = 0; index < 7; index += 1) {
+      messages.push(await post([{ name: `${String(index)}.png`, bytes: PNG }]));
+    }
+    const all = messages.map((message) => message.files[0]?.id ?? "");
+
+    const around = await call(
+      chatRouter.media,
+      { around: all[3], limit: 3 },
+      context(),
+    );
+    expect(ids(around)).toEqual(all.slice(2, 5));
+    expect(around).toMatchObject({ scope: "main", offset: 2, total: 7 });
+
+    const before = await call(
+      chatRouter.media,
+      { scope: "main", before: all[2], limit: 3 },
+      context(),
+    );
+    expect(ids(before)).toEqual(all.slice(0, 2));
+    expect(before.offset).toBe(0);
+
+    const after = await call(
+      chatRouter.media,
+      { scope: "main", after: all[4], limit: 3 },
+      context(),
+    );
+    expect(ids(after)).toEqual(all.slice(5, 7));
+    expect(after.offset).toBe(5);
+
+    const atEnd = await call(
+      chatRouter.media,
+      { around: all[6], limit: 3 },
+      context(),
+    );
+    expect(ids(atEnd)).toEqual(all.slice(4, 7));
+  });
+
+  it("follows a moved message to its thread", async () => {
+    const { thread } = getContainer().cradle;
+    const message = await post([{ name: "a.png", bytes: PNG }]);
+    const target = thread.create({ title: "Moved" });
+    thread.move([message.id], target.id);
+    const [file] = message.files;
+
+    const around = await call(
+      chatRouter.media,
+      { around: file?.id },
+      context(),
+    );
+    expect(around).toMatchObject({
+      scope: target.id,
+      items: [{ id: file?.id, threadId: target.id }],
+    });
+    await expect(
+      call(chatRouter.media, { scope: "main" }, context()),
+    ).resolves.toMatchObject({ items: [], total: 0 });
+  });
+
+  it("rejects an unknown file or one outside the filter", async () => {
+    const message = await post([{ name: "b.txt", type: "text/plain" }]);
+
+    await expect(
+      call(
+        chatRouter.media,
+        { around: "0198f2a0-0000-7000-8000-000000000000" },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "ATTACHMENT_NOT_FOUND" });
+    await expect(
+      call(
+        chatRouter.media,
+        { around: message.files[0]?.id, kinds: ["image"] },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "ATTACHMENT_NOT_FOUND" });
+  });
+});

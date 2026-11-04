@@ -5,6 +5,7 @@ import { ActivityService } from "@/server/services/ActivityService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { InstructionsService } from "@/server/services/InstructionsService";
+import { MediaService } from "@/server/services/MediaService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { ModelSettingsService } from "@/server/services/ModelSettingsService";
@@ -24,6 +25,7 @@ import { WebSettingsService } from "@/server/services/WebSettingsService";
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   activity: asClass(ActivityService).singleton(),
   message: asClass(MessageService).singleton(),
+  media: asClass(MediaService).singleton(),
   thread: asClass(ThreadService).singleton(),
   push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),

@@ -1,5 +1,5 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vite-plus/test";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Markdown } from "@/components/Markdown";
 import { ComponentTestingProvider } from "@/components/testUtils";
@@ -127,6 +127,31 @@ describe("Markdown", () => {
     expect(images[0]).toHaveAttribute("alt", "Route");
     expect(container).toHaveTextContent("Notes");
     expect(container).toHaveTextContent("Other");
+  });
+
+  it("opens an attached image with onOpenFile on a plain click", () => {
+    const file = {
+      id: IMAGE_ID,
+      name: "map.png",
+      size: 1,
+      mediaType: "image/png",
+    };
+    const onOpenFile = vi.fn();
+    render(
+      <Markdown
+        id="message"
+        text="![Route](map.png)"
+        files={[file]}
+        onOpenFile={onOpenFile}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+    const link = screen.getByRole("link", { name: "Route" });
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onOpenFile).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpenFile).toHaveBeenCalledWith(file);
   });
 
   it("shows an attached image whose name has a colon", () => {

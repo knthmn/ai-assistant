@@ -29,6 +29,7 @@
   --color-warning-muted: color-mix(in oklch, var(--warning) 15%, transparent);
   --color-warning-foreground: var(--warning-foreground);
   --color-panel: color-mix(in oklch, var(--muted) 60%, transparent);
+  --color-media-bar: color-mix(in oklch, var(--background) 80%, transparent);
   --color-overlay: var(--overlay);
   --color-media-edge: var(--media-edge);
   --color-accent-foreground: var(--accent-foreground);

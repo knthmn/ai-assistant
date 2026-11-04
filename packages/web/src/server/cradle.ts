@@ -22,6 +22,7 @@ import type { ActivityService } from "@/server/services/ActivityService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
+import type { MediaService } from "@/server/services/MediaService";
 import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { ModelSettingsService } from "@/server/services/ModelSettingsService";
@@ -77,6 +78,7 @@ export type Cradle = {
   vapidKeys: VapidKeys;
   push: PushService;
   message: MessageService;
+  media: MediaService;
   thread: ThreadService;
   activity: ActivityService;
   memory: MemoryService;

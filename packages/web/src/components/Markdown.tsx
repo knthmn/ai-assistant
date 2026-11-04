@@ -1,6 +1,6 @@
 import "katex/dist/katex.min.css";
 import { cn } from "cn";
-import { type ComponentProps, createContext, use } from "react";
+import { type ComponentProps, createContext, use, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -30,11 +30,14 @@ const rehypePlugins: Options["rehypePlugins"] = [
 const urlTransform: UrlTransform = (url, key, node) =>
   node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
 
-const FilesContext = createContext<readonly AttachmentDto[]>([]);
+const FilesContext = createContext<{
+  files: readonly AttachmentDto[];
+  onOpenFile: ((file: AttachmentDto) => void) | undefined;
+}>({ files: [], onOpenFile: undefined });
 const InLinkContext = createContext(false);
 
 function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
-  const files = use(FilesContext);
+  const { files, onOpenFile } = use(FilesContext);
   const inLink = use(InLinkContext);
   const file = typeof src === "string" ? findImageFile(files, src) : undefined;
   if (file === undefined || !isInlineImage(file.mediaType)) {
@@ -46,6 +49,13 @@ function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
       alt={alt || file.name}
       variant="inline"
       linked={!inLink}
+      onOpen={
+        onOpenFile === undefined
+          ? undefined
+          : () => {
+              onOpenFile(file);
+            }
+      }
     />
   );
 }
@@ -138,6 +148,7 @@ export function Markdown({
   headingOffset = 1,
   relativeLinks = "link",
   files = NO_FILES,
+  onOpenFile,
   className,
 }: {
   id: string;
@@ -145,8 +156,13 @@ export function Markdown({
   headingOffset?: number;
   relativeLinks?: "link" | "text";
   files?: readonly AttachmentDto[];
+  onOpenFile?: ((file: AttachmentDto) => void) | undefined;
   className?: string;
 }) {
+  const filesContext = useMemo(
+    () => ({ files, onOpenFile }),
+    [files, onOpenFile],
+  );
   return (
     <div
       data-markdown-id={id}
@@ -155,7 +171,7 @@ export function Markdown({
         className,
       )}
     >
-      <FilesContext value={files}>
+      <FilesContext value={filesContext}>
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
           rehypePlugins={rehypePlugins}

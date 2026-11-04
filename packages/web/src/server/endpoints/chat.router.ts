@@ -1,6 +1,7 @@
 import { EventPublisher, eventIterator } from "@orpc/server";
 import * as z from "zod";
 
+import { MediaPageDto, MediaQuery } from "@/definitions/media.defn";
 import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
@@ -39,6 +40,10 @@ const THREAD_NOT_FOUND = { status: 404, message: "The thread does not exist" };
 const MESSAGE_NOT_FOUND = {
   status: 404,
   message: "The message does not exist",
+};
+const ATTACHMENT_NOT_FOUND = {
+  status: 404,
+  message: "The file does not exist",
 };
 
 function subscribeSignals(
@@ -178,6 +183,13 @@ export const chatRouter = {
         ? { found: false, threadId: null }
         : { found: true, threadId: location.threadId };
     }),
+  media: authedProcedure
+    .errors({ ATTACHMENT_NOT_FOUND })
+    .input(MediaQuery)
+    .output(MediaPageDto)
+    .handler(({ context, input, errors }) =>
+      unwrapOrThrowORPC(context.cradle.media.list(input), errors),
+    ),
   stream: authedProcedure
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))

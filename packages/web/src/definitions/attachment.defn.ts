@@ -25,3 +25,61 @@ export type AttachmentDto = z.infer<typeof AttachmentDto>;
 export function attachmentUrl(id: string): string {
   return `/api/files/${id}`;
 }
+
+export function attachmentDownloadUrl(id: string): string {
+  return `${attachmentUrl(id)}?download=1`;
+}
+
+export const attachmentKinds = [
+  "image",
+  "video",
+  "audio",
+  "pdf",
+  "text",
+  "other",
+] as const;
+export const AttachmentKind = z.enum(attachmentKinds);
+export type AttachmentKind = z.infer<typeof AttachmentKind>;
+
+export type KnownAttachmentKind = Exclude<AttachmentKind, "other">;
+
+export const ATTACHMENT_KIND_TYPES: Readonly<
+  Record<
+    KnownAttachmentKind,
+    { types: readonly string[]; prefixes: readonly string[] }
+  >
+> = {
+  image: { types: [...INLINE_IMAGE_TYPES], prefixes: [] },
+  video: { types: [], prefixes: ["video/"] },
+  audio: { types: [], prefixes: ["audio/"] },
+  pdf: { types: ["application/pdf"], prefixes: [] },
+  text: {
+    types: [
+      "application/json",
+      "application/x-ndjson",
+      "application/xml",
+      "application/yaml",
+      "application/toml",
+      "application/javascript",
+      "application/typescript",
+      "application/sql",
+      "application/x-sh",
+    ],
+    prefixes: ["text/"],
+  },
+};
+
+const knownKinds = Object.keys(ATTACHMENT_KIND_TYPES) as KnownAttachmentKind[];
+
+export function attachmentKind(mediaType: string): AttachmentKind {
+  const type = mediaType.toLowerCase();
+  return (
+    knownKinds.find((kind) => {
+      const { types, prefixes } = ATTACHMENT_KIND_TYPES[kind];
+      return (
+        types.includes(type) ||
+        prefixes.some((prefix) => type.startsWith(prefix))
+      );
+    }) ?? "other"
+  );
+}

@@ -22,6 +22,7 @@ const buttonVariants = cva(
           "rounded-full bg-card text-foreground shadow-md hover:bg-card active:bg-muted",
         section:
           "text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:text-foreground",
+        text: "font-normal text-foreground hover:bg-muted/50",
       },
       size: {
         default:
@@ -35,6 +36,8 @@ const buttonVariants = cva(
         "icon-lg": "size-10 rounded-full",
         "icon-touch": "size-11 rounded-full",
         "icon-adaptive": "size-8 rounded-full pointer-coarse:size-11",
+        block:
+          "h-auto w-full justify-start px-2 py-1 text-start whitespace-pre-wrap",
       },
     },
     defaultVariants: {

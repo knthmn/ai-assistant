@@ -42,13 +42,16 @@ describe("downloadResponse", () => {
 
   function download(
     attachmentId: string,
-    options: { signedIn?: boolean; method?: string } = {},
+    options: { signedIn?: boolean; method?: string; query?: string } = {},
   ) {
     return downloadResponse({
-      request: new Request(`https://test.local/api/files/${attachmentId}`, {
-        method: options.method ?? "GET",
-        headers: options.signedIn === false ? {} : signedInHeaders(),
-      }),
+      request: new Request(
+        `https://test.local/api/files/${attachmentId}${options.query ?? ""}`,
+        {
+          method: options.method ?? "GET",
+          headers: options.signedIn === false ? {} : signedInHeaders(),
+        },
+      ),
       cradle: getContainer().cradle,
       attachmentId,
     });
@@ -108,6 +111,33 @@ describe("downloadResponse", () => {
       /^attachment; /,
     );
     await expect(response.text()).resolves.toBe(content);
+  });
+
+  it("sends an image as an attachment with its type for download=1", async () => {
+    const file = await store("photo.png", PNG);
+
+    const response = await download(file.id, { query: "?download=1" });
+
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": "image/png",
+      "content-disposition": `attachment; filename="photo.png"; filename*=UTF-8''photo.png`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("keeps other files as octet-stream attachments for download=1", async () => {
+    const file = await store("a.txt", new TextEncoder().encode("hi"));
+
+    const response = await download(file.id, { query: "?download=1" });
+
+    expect(response.headers.get("content-type")).toBe(
+      "application/octet-stream",
+    );
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; /,
+    );
   });
 
   it("answers HEAD without a body", async () => {
