@@ -22,6 +22,7 @@ import type { ActivityService } from "@/server/services/ActivityService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
+import type { LinkService } from "@/server/services/LinkService";
 import type { MediaService } from "@/server/services/MediaService";
 import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
@@ -80,6 +81,7 @@ export type Cradle = {
   push: PushService;
   message: MessageService;
   media: MediaService;
+  link: LinkService;
   thread: ThreadService;
   activity: ActivityService;
   memory: MemoryService;

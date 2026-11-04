@@ -8,6 +8,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
+import { MediaMenuItem } from "./MediaMenuItem";
+
 export function ThreadActions({
   thread,
   size = "icon-adaptive",
@@ -52,6 +54,7 @@ export function ThreadActions({
         <EllipsisIcon aria-hidden />
       </MenuTrigger>
       <MenuPopup>
+        <MediaMenuItem scope={thread.id} />
         <MenuItem
           onClick={() => {
             archive.mutate();

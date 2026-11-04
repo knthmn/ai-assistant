@@ -31,6 +31,14 @@ The toolbar has:
 
 To get a file from the assistant, ask for it. For example: "Send me the report as a PDF."
 
+To see all files and links of the chat, open **Media, links and docs** from the menu in the chat header or from the thread actions. It opens next to the chat, or in place of the chat on small screens. It has three tabs:
+
+- **Media**: images and videos as a grid.
+- **Docs**: all other files, with name, size and date.
+- **Links**: the web links in the messages of you and the assistant, with the link text, the domain and the date.
+
+Items are grouped by month, newest first. Search finds files by name and links by URL or link text. The filters choose the sender, the file type (on the Docs tab), a date range, and the main chat or this thread or all threads. Media and docs open in the media viewer, which then steps through the same filtered list. Links open in a new tab. Each item has **Show in chat**.
+
 ## How it works
 
 The browser sends the message and its files in one request. The server keeps each file in `persist/uploads/<attachmentId>/<name>`. It makes the name safe: it keeps only the base name and replaces characters that are not allowed.
@@ -44,6 +52,8 @@ The server serves files at `/api/files/<attachmentId>` to signed-in users only. 
 The server answers HTTP range requests (`Range: bytes=…`) with `206 Partial Content`, so players can seek, and with `416` when the range starts at or after the end of the file, also for any range of an empty file. It ignores ranges with more than one part. The media viewer loads PDF files and text files with a request from the app (for a text file, a range request for the first part), so their download type does not matter. It shows text as text and never runs it as HTML. The PDF viewer runs in the app with its worker from the app's origin.
 
 The chat shows images through thumbnails, so it loads fast on mobile. The server makes a WebP thumbnail of at most {{files.thumbnailMaxSide}} on the long side when a file is stored, and keeps it in `local/thumbnails/<attachmentId>.webp`. It applies the EXIF orientation, uses the first frame of an animated GIF or WebP, and stores the size of the original, so the chat keeps space for the image before it loads. For files sent before thumbnails existed, the server makes the thumbnail on the first request. When an image does not decode, or has more than {{files.thumbnailMaxPixels}} pixels, the server stores no thumbnail and sends the original instead. Thumbnails are served at `/api/files/<attachmentId>/thumbnail` to signed-in users only. The media viewer shows the thumbnail first, then the original.
+
+When a message is stored, the server saves its `http` and `https` links in the `message_link` table: Markdown links, `<…>` autolinks and bare URLs, not links in code or math. The title of a link is its Markdown text when the text differs from the URL. Messages from before this feature get their links once, in batches, after the first start. File names and links have their own search indexes.
 
 Chat files are never deleted automatically. They are backed up with `persist/`. Thumbnails are not backed up: the server makes them again after `local/` is deleted.
 

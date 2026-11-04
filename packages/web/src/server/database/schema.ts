@@ -8,6 +8,10 @@ import { chatThreadTable } from "./chatThread.schema";
 import { memoryTable } from "./memory.schema";
 import { messageTable } from "./message.schema";
 import {
+  messageLinkBackfillTable,
+  messageLinkTable,
+} from "./messageLink.schema";
+import {
   oauthAccountTable,
   oauthFlowTable,
   oauthIntegrationTable,
@@ -24,6 +28,8 @@ export const schema = {
   chatThread: chatThreadTable,
   memory: memoryTable,
   message: messageTable,
+  messageLink: messageLinkTable,
+  messageLinkBackfill: messageLinkBackfillTable,
   oauthAccount: oauthAccountTable,
   oauthFlow: oauthFlowTable,
   oauthIntegration: oauthIntegrationTable,

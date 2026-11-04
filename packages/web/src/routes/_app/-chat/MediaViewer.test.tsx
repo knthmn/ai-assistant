@@ -20,6 +20,7 @@ import * as z from "zod";
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MediaItemDto, MediaQuery } from "@/definitions/media.defn";
 
+import type { MediaViewerList } from "./mediaBrowser";
 import { MediaViewer } from "./MediaViewer";
 import { useMediaViewerControls } from "./mediaViewerControls";
 
@@ -71,7 +72,7 @@ class FakeResizeObserver {
   }
 }
 
-function Harness() {
+function Harness({ list }: { list?: MediaViewerList | undefined }) {
   const media = useSearch({
     strict: false,
     select: (search) => search.media,
@@ -87,19 +88,35 @@ function Harness() {
       >
         Open photo
       </button>
-      <MediaViewer mediaId={media} controls={controls} threads={[]} />
+      <button
+        type="button"
+        onClick={() => {
+          controls.open(ids[1], { fromList: true });
+        }}
+      >
+        Open from list
+      </button>
+      <MediaViewer
+        mediaId={media}
+        list={list}
+        controls={controls}
+        threads={[]}
+      />
     </>
   );
 }
 
-function renderViewer(path = "/") {
+function renderViewer(path = "/", list?: MediaViewerList) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
     routeTree: createRootRoute({
-      validateSearch: z.object({ media: z.string().optional() }),
-      component: Harness,
+      validateSearch: z.object({
+        media: z.string().optional(),
+        mediaFrom: z.literal("list").optional(),
+      }),
+      component: () => <Harness list={list} />,
     }),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -160,6 +177,44 @@ describe("MediaViewer", () => {
     expect(
       screen.getByRole("link", { name: "Download" }).getAttribute("href"),
     ).toBe(`/api/files/${ids[1]}?download=1`);
+  });
+
+  it("steps through the list of the media view with its filters", async () => {
+    const list: MediaViewerList = {
+      scope: "all",
+      kinds: ["image", "video"],
+      query: "photo",
+      author: "user",
+      from: new Date(2025, 0, 1),
+    };
+    const router = renderViewer("/", list);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open from list" }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("2 of 3");
+    expect(router.state.location.search).toEqual({
+      media: ids[1],
+      mediaFrom: "list",
+    });
+    expect(mocks.media).toHaveBeenCalledWith({
+      ...list,
+      around: ids[1],
+      limit: expect.any(Number) as number,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    await vi.waitFor(() => {
+      expect(router.state.location.search).toEqual({
+        media: ids[2],
+        mediaFrom: "list",
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Close viewer" }));
+    await vi.waitFor(() => {
+      expect(router.state.location.search).toEqual({});
+    });
   });
 
   it("shows the thumbnail until the original loads", async () => {

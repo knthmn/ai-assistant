@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 
 import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { v4 } from "uuid";
 import {
   afterEach,
@@ -21,6 +22,7 @@ import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
 } from "@/definitions/message.defn";
+import { messageTable } from "@/server/database/message.schema";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
@@ -993,6 +995,130 @@ describe("chatRouter.media", () => {
     await expect(
       call(chatRouter.media, { scope: "main" }, context()),
     ).resolves.toMatchObject({ items: [], total: 0 });
+  });
+
+  it("filters by file name, sender and date", async () => {
+    const { database, message } = getContainer().cradle;
+    const old = await post([
+      { name: "holiday-beach.png", bytes: PNG },
+      { name: "notes.txt", type: "text/plain" },
+    ]);
+    database
+      .update(messageTable)
+      .set({ createdAt: new Date("2025-03-15T10:00:00Z") })
+      .where(eq(messageTable.id, old.id))
+      .run();
+    const staged = (
+      await getContainer().cradle.upload.stage([
+        {
+          name: "holiday-report.pdf",
+          type: "application/pdf",
+          chunks: (async function* () {
+            await Promise.resolve();
+            yield new TextEncoder().encode("x");
+          })(),
+        },
+      ])
+    )._unsafeUnwrap();
+    message.append({
+      author: "assistant",
+      level: "normal",
+      text: "",
+      files: staged,
+    });
+
+    async function names(input: Record<string, unknown>) {
+      const page = await call(
+        chatRouter.media,
+        { scope: "all", ...input },
+        context(),
+      );
+      return page.items.map((item) => item.name);
+    }
+
+    await expect(names({ query: "holiday" })).resolves.toEqual([
+      "holiday-beach.png",
+      "holiday-report.pdf",
+    ]);
+    await expect(names({ query: "  " })).resolves.toHaveLength(3);
+    await expect(names({ query: "zz" })).resolves.toEqual([]);
+    await expect(
+      names({ query: "holiday", kinds: ["image"] }),
+    ).resolves.toEqual(["holiday-beach.png"]);
+    await expect(names({ author: "assistant" })).resolves.toEqual([
+      "holiday-report.pdf",
+    ]);
+    await expect(
+      names({
+        from: new Date("2025-03-01T00:00:00Z"),
+        to: new Date("2025-04-01T00:00:00Z"),
+      }),
+    ).resolves.toEqual(["holiday-beach.png", "notes.txt"]);
+    const filtered = await call(
+      chatRouter.media,
+      { scope: "all", query: "holiday", limit: 1 },
+      context(),
+    );
+    expect(filtered).toMatchObject({ total: 2, offset: 1 });
+    const anchored = await call(
+      chatRouter.media,
+      {
+        scope: "all",
+        query: "holiday",
+        around: old.files[0]?.id,
+      },
+      context(),
+    );
+    expect(anchored.items.map((item) => item.name)).toEqual([
+      "holiday-beach.png",
+      "holiday-report.pdf",
+    ]);
+  });
+
+  it("lists links with the same scope and filters", async () => {
+    const { message, thread } = getContainer().cradle;
+    const trip = thread.create({ title: "Trip" });
+    message.append({
+      author: "user",
+      level: "normal",
+      text: "[Map](https://maps.example.com/route)",
+      thread: trip.id,
+    });
+    message.append({
+      author: "assistant",
+      level: "normal",
+      text: "https://example.com/weather",
+    });
+
+    const inThread = await call(
+      chatRouter.links,
+      { scope: trip.id },
+      context(),
+    );
+    expect(inThread).toEqual({
+      items: [
+        {
+          id: expect.any(String) as string,
+          url: "https://maps.example.com/route",
+          title: "Map",
+          domain: "maps.example.com",
+          messageId: expect.any(String) as string,
+          threadId: trip.id,
+          author: "user",
+          createdAt: expect.any(Date) as Date,
+        },
+      ],
+      hasMore: false,
+      total: 1,
+    });
+    const searched = await call(
+      chatRouter.links,
+      { scope: "all", query: "weather", author: "assistant" },
+      context(),
+    );
+    expect(searched.items.map((item) => item.url)).toEqual([
+      "https://example.com/weather",
+    ]);
   });
 
   it("rejects an unknown file or one outside the filter", async () => {

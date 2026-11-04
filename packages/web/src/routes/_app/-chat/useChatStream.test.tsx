@@ -198,6 +198,65 @@ describe("useChatStream", () => {
     ).toEqual(["a"]);
   });
 
+  it("marks the media and link lists stale on messages that can change them", async () => {
+    const mediaKey = orpc.chat.media.key({ input: { scope: "main" } });
+    const linksKey = orpc.chat.links.key({ input: { scope: "main" } });
+    function reset() {
+      queryClient.setQueryData(mediaKey, { items: [] });
+      queryClient.setQueryData(linksKey, { items: [] });
+    }
+    function stale() {
+      return [
+        queryClient.getQueryState(mediaKey)?.isInvalidated,
+        queryClient.getQueryState(linksKey)?.isInvalidated,
+      ];
+    }
+    reset();
+    render();
+    await flush();
+
+    connections[0]?.push({ type: "message", message: message("b") });
+    await flush();
+    expect(stale()).toEqual([false, false]);
+
+    connections[0]?.push({
+      type: "message",
+      message: { ...message("c"), text: "See www.example.com" },
+    });
+    await flush();
+    expect(stale()).toEqual([false, true]);
+
+    reset();
+    connections[0]?.push({
+      type: "message",
+      message: {
+        ...message("d"),
+        files: [
+          {
+            id: "01900002-0000-7000-8000-0000000000b4",
+            name: "a.png",
+            size: 1,
+            mediaType: "image/png",
+            width: null,
+            height: null,
+          },
+        ],
+      },
+    });
+    await flush();
+    expect(stale()).toEqual([true, false]);
+
+    reset();
+    connections[0]?.push({
+      type: "moved",
+      messages: [message("b")],
+      from: ["main"],
+      to: "main",
+    });
+    await flush();
+    expect(stale()).toEqual([true, true]);
+  });
+
   it("applies read receipts to every thread and keeps the main unread state", async () => {
     const other = messagesOptions("01900002-0000-7000-8000-0000000000b3");
     queryClient.setQueryData<ThreadData>(other.queryKey, {

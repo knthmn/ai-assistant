@@ -59,6 +59,7 @@ import { useIsNativeApp } from "@/lib/nativeApp";
 import { client } from "@/lib/orpc";
 
 import { FileSlide } from "./FileSlide";
+import type { MediaViewerList } from "./mediaBrowser";
 import { MediaInfoDialog } from "./MediaInfoDialog";
 import type { MediaViewerControls } from "./mediaViewerControls";
 import {
@@ -115,6 +116,8 @@ type PageParam =
   | { scope: MediaPageDto["scope"]; before: string }
   | { scope: MediaPageDto["scope"]; after: string };
 
+const NO_LIST = {};
+
 const lightboxStyles: SlotStyles = {
   root: {
     "--yarl__portal_zindex": 50,
@@ -129,12 +132,13 @@ const lightboxStyles: SlotStyles = {
   },
 };
 
-function useMediaPages(anchor: string) {
+function useMediaPages(anchor: string, list: MediaViewerList | undefined) {
   return useInfiniteQuery({
-    queryKey: ["chat", "media", "viewer", anchor],
+    queryKey: ["chat", "media", "viewer", anchor, list ?? NO_LIST],
     queryFn: ({ pageParam }: { pageParam: PageParam }) =>
       client.chat.media({
         limit: MEDIA_VIEWER_PAGE_SIZE,
+        ...list,
         ...pageParam,
       }),
     initialPageParam: { around: anchor },
@@ -167,16 +171,18 @@ function isNotFound(error: unknown): boolean {
 
 export function MediaLightbox({
   mediaId,
+  list,
   controls,
   threads,
 }: {
   mediaId: string;
+  list?: MediaViewerList | undefined;
   controls: MediaViewerControls;
   threads: readonly ThreadSummaryDto[];
 }) {
   const { t } = useLingui();
   const [anchor, setAnchor] = useState(mediaId);
-  const pages = useMediaPages(anchor);
+  const pages = useMediaPages(anchor, list);
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   const found = items.findIndex((item) => item.id === mediaId);
   const index = Math.max(found, 0);

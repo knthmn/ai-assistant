@@ -28,10 +28,29 @@ export const messageSearchIndex: SearchIndex = {
   columns: [{ name: "text", value: "row.text" }],
 };
 
+export const attachmentSearchIndex: SearchIndex = {
+  table: "attachment",
+  index: "attachment_fts",
+  key: "attachment_id",
+  columns: [{ name: "name", value: "row.name" }],
+};
+
+export const messageLinkSearchIndex: SearchIndex = {
+  table: "message_link",
+  index: "message_link_fts",
+  key: "link_id",
+  columns: [
+    { name: "url", value: "row.url" },
+    { name: "title", value: "coalesce(row.title, '')" },
+  ],
+};
+
 const searchIndexes = [
   activitySearchIndex,
   memorySearchIndex,
   messageSearchIndex,
+  attachmentSearchIndex,
+  messageLinkSearchIndex,
 ];
 
 export function columnValues(search: SearchIndex, row: string): string[] {

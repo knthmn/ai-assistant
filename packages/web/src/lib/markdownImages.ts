@@ -1,4 +1,4 @@
-import type { Nodes } from "mdast";
+import type { Nodes, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { mathFromMarkdown } from "mdast-util-math";
@@ -9,11 +9,15 @@ import { isInlineImage } from "@/definitions/attachment.defn";
 
 export const MATH_OPTIONS = { singleDollarTextMath: false } as const;
 
-export function imageSources(text: string): string[] {
-  const tree = fromMarkdown(text, {
+export function parseMarkdown(text: string): Root {
+  return fromMarkdown(text, {
     extensions: [gfm(), math(MATH_OPTIONS)],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   });
+}
+
+export function imageSources(text: string): string[] {
+  const tree = parseMarkdown(text);
   const definitions = new Map<string, string>();
   const references: (string | { identifier: string })[] = [];
   const visit = (node: Nodes) => {

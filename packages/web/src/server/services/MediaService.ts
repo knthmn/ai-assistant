@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   inArray,
-  isNull,
   like,
   not,
   or,
@@ -21,7 +20,6 @@ import {
   type KnownAttachmentKind,
 } from "@/definitions/attachment.defn";
 import {
-  MEDIA_SCOPE_ALL,
   type MediaItemDto,
   mediaExcerpt,
   type MediaPageDto,
@@ -31,7 +29,9 @@ import {
 import { threadRefOf } from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
 import { attachmentTable } from "@/server/database/attachment.schema";
+import { messageFilter, searchFilter } from "@/server/database/chatFilters";
 import { messageTable } from "@/server/database/message.schema";
+import { attachmentSearchIndex } from "@/server/database/searchIndex";
 
 export type MediaError = { type: "ATTACHMENT_NOT_FOUND" };
 
@@ -71,13 +71,6 @@ function kindFilter(kind: AttachmentKind): SQL {
   return (known === undefined ? undefined : not(known)) ?? sql`1`;
 }
 
-function scopeFilter(scope: MediaScope): SQL | undefined {
-  if (scope === MEDIA_SCOPE_ALL) return undefined;
-  return scope === "main"
-    ? isNull(messageTable.threadId)
-    : eq(messageTable.threadId, scope);
-}
-
 function orderBefore(key: OrderKey): SQL {
   return sql`(${attachmentTable.messageId}, ${attachmentTable.position}) < (${key.messageId}, ${key.position})`;
 }
@@ -101,10 +94,11 @@ export class MediaService {
     const scope: MediaScope =
       query.scope ?? threadRefOf(cursor?.threadId ?? null);
     const filter = and(
-      scopeFilter(scope),
+      messageFilter(scope, query),
       query.kinds === undefined
         ? undefined
         : or(...query.kinds.map(kindFilter)),
+      searchFilter(attachmentSearchIndex, query.query),
     );
     if (
       query.around !== undefined &&

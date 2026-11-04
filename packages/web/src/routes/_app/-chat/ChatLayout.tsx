@@ -15,8 +15,10 @@ import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
+import { viewerList } from "./mediaBrowser";
 import { MediaViewer } from "./MediaViewer";
 import {
+  MEDIA_FROM_LIST,
   MediaViewerContext,
   useMediaViewerControls,
 } from "./mediaViewerControls";
@@ -28,7 +30,9 @@ import { useMediaQuery } from "./useMediaQuery";
 const MAIN_VIEW = { kind: "main" } as const;
 
 function isChatPath(pathname: string) {
-  return pathname === "/" || pathname.startsWith("/threads");
+  return (
+    pathname === "/" || pathname.startsWith("/threads") || pathname === "/media"
+  );
 }
 
 export function ChatLayout() {
@@ -51,6 +55,19 @@ export function ChatLayout() {
     from: "/_app/_chat",
     select: (search) => search.media,
   });
+  const fromList = useSearch({
+    from: "/_app/_chat",
+    select: (search) => search.mediaFrom === MEDIA_FROM_LIST,
+  });
+  const browserSearch = useMatch({
+    from: "/_app/_chat/media",
+    shouldThrow: false,
+    select: (match) => match.search,
+  });
+  const list =
+    fromList && browserSearch !== undefined
+      ? viewerList(browserSearch)
+      : undefined;
   const mediaControls = useMediaViewerControls();
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -126,6 +143,7 @@ export function ChatLayout() {
         </div>
         <MediaViewer
           mediaId={media}
+          list={list}
           controls={mediaControls}
           threads={threads.data ?? []}
         />

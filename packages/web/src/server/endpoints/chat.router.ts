@@ -1,6 +1,7 @@
 import { EventPublisher, eventIterator } from "@orpc/server";
 import * as z from "zod";
 
+import { LinkPageDto, LinkQuery } from "@/definitions/link.defn";
 import { MediaPageDto, MediaQuery } from "@/definitions/media.defn";
 import {
   CHAT_STREAM_HEARTBEAT_MS,
@@ -190,6 +191,10 @@ export const chatRouter = {
     .handler(({ context, input, errors }) =>
       unwrapOrThrowORPC(context.cradle.media.list(input), errors),
     ),
+  links: authedProcedure
+    .input(LinkQuery)
+    .output(LinkPageDto)
+    .handler(({ context, input }) => context.cradle.link.list(input)),
   stream: authedProcedure
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))

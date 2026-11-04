@@ -24,6 +24,7 @@ import {
 import { client, orpc } from "@/lib/orpc";
 
 import { AgentStatusPill } from "./AgentStatusPill";
+import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
 import { bottomInsets, focusComposerAfterCreate } from "./chatSession";
 import {
@@ -292,7 +293,10 @@ export function ChatPane({
           className={cn(CHAT_HEADER_CLASS, "justify-between ps-16 md:ps-1")}
         >
           <AgentStatusPill className="md:ms-2" />
-          <ThreadsButton threads={allThreads} />
+          <div className="flex items-center gap-1">
+            <ThreadsButton threads={allThreads} />
+            <ChatActions />
+          </div>
         </header>
       )}
       <FileDropZone

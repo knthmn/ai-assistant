@@ -32,6 +32,7 @@ import { attachmentTable } from "@/server/database/attachment.schema";
 import { inOrder, searchIds } from "@/server/database/ftsQuery";
 import { messageTable } from "@/server/database/message.schema";
 import { messageSearchIndex } from "@/server/database/searchIndex";
+import { insertMessageLinks } from "@/server/services/LinkService";
 import { insertThread, unarchiveThread } from "@/server/services/ThreadService";
 import type { StagedFile } from "@/server/services/UploadService";
 
@@ -134,6 +135,7 @@ export class MessageService {
           )
           .run();
       }
+      if (row !== undefined) insertMessageLinks(tx, row.id, row.text);
       return row;
     });
     if (inserted !== undefined) {

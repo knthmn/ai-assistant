@@ -28,6 +28,7 @@ import {
 export const RECONNECT_DELAY_MS = 2000;
 export const STALL_TIMEOUT_MS = CHAT_STREAM_HEARTBEAT_MS * 3;
 export const RESYNC_AFTER_MS = 2000;
+const MAY_HAVE_LINK = /https?:|www\./iu;
 
 export function useChatStream(options: {
   after: string | undefined;
@@ -39,6 +40,18 @@ export function useChatStream(options: {
   const failedMessageId = useReplyFailure();
 
   const onEvent = useEffectEvent((event: ChatEventDto) => {
+    if (
+      event.type === "moved" ||
+      (event.type === "message" && event.message.files.length > 0)
+    ) {
+      void queryClient.invalidateQueries({ queryKey: orpc.chat.media.key() });
+    }
+    if (
+      event.type === "moved" ||
+      (event.type === "message" && MAY_HAVE_LINK.test(event.message.text))
+    ) {
+      void queryClient.invalidateQueries({ queryKey: orpc.chat.links.key() });
+    }
     if (event.type === "message") {
       const { message } = event;
       queryClient.setQueryData<ThreadData>(

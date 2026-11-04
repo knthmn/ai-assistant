@@ -25,6 +25,10 @@ export function splitSearchTerms(query: string): SearchTerms {
   };
 }
 
+function likeTerm(text: SQL, term: string): SQL {
+  return sql`${text} LIKE ${`%${term.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`} ESCAPE '\\'`;
+}
+
 export function searchIds(
   database: Drizzle,
   search: SearchIndex,
@@ -47,10 +51,7 @@ export function searchIds(
   if (terms.like.length > 0 && ids.length < limit) {
     const found = new Set(ids);
     const like = sql.join(
-      terms.like.map(
-        (term) =>
-          sql`${text} LIKE ${`%${term.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`} ESCAPE '\\'`,
-      ),
+      terms.like.map((term) => likeTerm(text, term)),
       sql` OR `,
     );
     for (const row of database.all<{ id: string }>(
@@ -60,6 +61,26 @@ export function searchIds(
     }
   }
   return ids.slice(0, limit);
+}
+
+export function searchCondition(
+  search: SearchIndex,
+  query: string,
+): SQL | undefined {
+  const { table, index, key } = search;
+  const terms = splitSearchTerms(query);
+  const text = sql.raw(`(${columnValues(search, table).join(" || ' ' || ")})`);
+  const conditions = [
+    ...(terms.match === undefined
+      ? []
+      : [
+          sql`${sql.identifier(table)}.id IN (SELECT ${sql.identifier(key)} FROM ${sql.identifier(index)} WHERE ${sql.identifier(index)} MATCH ${terms.match})`,
+        ]),
+    ...terms.like.map((term) => likeTerm(text, term)),
+  ];
+  return conditions.length === 0
+    ? undefined
+    : sql`(${sql.join(conditions, sql` OR `)})`;
 }
 
 export function inOrder<T extends { id: string }>(

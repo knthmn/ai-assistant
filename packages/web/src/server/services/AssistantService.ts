@@ -60,6 +60,7 @@ export class AssistantService {
   constructor(private deps: Cradle) {}
 
   public start(): Promise<void> {
+    void this.deps.link.backfill();
     this.#started ??= this.#extensions()
       .then((extensions) =>
         this.deps.agent.start(extensions, {

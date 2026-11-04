@@ -10,6 +10,8 @@ function createBaseTables() {
     CREATE TABLE activity (id TEXT PRIMARY KEY, text TEXT NOT NULL);
     CREATE TABLE memory (id TEXT PRIMARY KEY, content TEXT NOT NULL);
     CREATE TABLE message (id TEXT PRIMARY KEY, text TEXT NOT NULL);
+    CREATE TABLE attachment (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE message_link (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT);
   `);
   return client;
 }
@@ -40,6 +42,26 @@ describe("ensureSearchIndexes", () => {
     ]);
     expect(matches(client, "message_fts", '"dentist"')).toEqual([
       { message_id: "c1", text: "see the dentist" },
+    ]);
+  });
+
+  it("indexes file names and link URLs with optional titles", () => {
+    const client = createBaseTables();
+    ensureSearchIndexes(client);
+    client.exec(`
+      INSERT INTO attachment VALUES ('f1', 'holiday-photo.png');
+      INSERT INTO message_link VALUES ('l1', 'https://example.com/recipes', NULL);
+      INSERT INTO message_link VALUES ('l2', 'https://example.org', 'Garden notes');
+    `);
+
+    expect(matches(client, "attachment_fts", '"holiday"')).toEqual([
+      { attachment_id: "f1", name: "holiday-photo.png" },
+    ]);
+    expect(matches(client, "message_link_fts", '"recipes"')).toEqual([
+      { link_id: "l1", url: "https://example.com/recipes", title: "" },
+    ]);
+    expect(matches(client, "message_link_fts", '"garden"')).toEqual([
+      { link_id: "l2", url: "https://example.org", title: "Garden notes" },
     ]);
   });
 

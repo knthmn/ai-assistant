@@ -11,8 +11,16 @@ import { threadLocation } from "./chatView";
 
 const OPENED_KEY = "mediaViewer";
 
+export const MEDIA_FROM_LIST = "list";
+
+type MediaSearch = { media?: string; mediaFrom?: typeof MEDIA_FROM_LIST };
+
+export interface MediaOpenOptions {
+  fromList?: boolean;
+}
+
 export interface MediaViewerControls {
-  open: (attachmentId: string) => void;
+  open: (attachmentId: string, options?: MediaOpenOptions) => void;
   step: (attachmentId: string) => void;
   close: () => void;
   showInChat: (target: { messageId: string; threadId: string | null }) => void;
@@ -30,11 +38,22 @@ function markOpened(state: HistoryState): HistoryState {
 function withMedia<T extends object>(
   search: T,
   media: string | undefined,
-): T & { media?: string } {
-  const { media: _media, ...rest } = search as T & { media?: string };
-  return (media === undefined ? rest : { ...rest, media }) as T & {
-    media?: string;
-  };
+  fromList = false,
+): T & MediaSearch {
+  const {
+    media: _media,
+    mediaFrom: _mediaFrom,
+    ...rest
+  } = search as T & MediaSearch;
+  return (
+    media === undefined
+      ? rest
+      : {
+          ...rest,
+          media,
+          ...(fromList ? { mediaFrom: MEDIA_FROM_LIST } : {}),
+        }
+  ) as T & MediaSearch;
 }
 
 export function useMediaViewerControls(): MediaViewerControls {
@@ -42,10 +61,11 @@ export function useMediaViewerControls(): MediaViewerControls {
   const router = useRouter();
   return useMemo(
     () => ({
-      open: (attachmentId) => {
+      open: (attachmentId, options) => {
         void navigate({
           to: ".",
-          search: (previous) => withMedia(previous, attachmentId),
+          search: (previous) =>
+            withMedia(previous, attachmentId, options?.fromList === true),
           state: markOpened,
         });
       },
@@ -53,7 +73,12 @@ export function useMediaViewerControls(): MediaViewerControls {
         const opened = openedByViewer(router.state.location.state);
         void navigate({
           to: ".",
-          search: (previous) => withMedia(previous, attachmentId),
+          search: (previous) =>
+            withMedia(
+              previous,
+              attachmentId,
+              (previous as MediaSearch).mediaFrom === MEDIA_FROM_LIST,
+            ),
           state: (previous) => (opened ? markOpened(previous) : previous),
           replace: true,
         });
@@ -81,7 +106,7 @@ export function useMediaViewerControls(): MediaViewerControls {
 }
 
 export const MediaViewerContext = createContext<
-  ((attachmentId: string) => void) | undefined
+  MediaViewerControls["open"] | undefined
 >(undefined);
 
 export function useOpenMedia() {
