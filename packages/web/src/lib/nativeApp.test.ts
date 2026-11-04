@@ -7,8 +7,10 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import {
   nativeNotificationPermission,
+  type ReceivedShare,
   setupNativeApp,
   subscribeNativeDevice,
 } from "@/lib/nativeApp";
@@ -38,12 +40,24 @@ const mocks = vi.hoisted(() => {
       addListener: vi.fn(addListener),
       minimizeApp: vi.fn(() => Promise.resolve()),
     },
+    shareTarget: {
+      addListener: vi.fn(addListener),
+      takePending: vi.fn(() => Promise.resolve({ shares: [] as unknown[] })),
+      release: vi.fn(() => Promise.resolve()),
+    },
     subscribeFcm: vi.fn(),
   };
 });
 
 vi.mock("@capacitor/core", () => ({
-  Capacitor: { isNativePlatform: () => true, getPlatform: () => "android" },
+  Capacitor: {
+    isNativePlatform: () => true,
+    getPlatform: () => "android",
+    isPluginAvailable: (name: string) => name === "ShareTarget",
+    convertFileSrc: (path: string) =>
+      `https://app.example/_capacitor_file_${path}`,
+  },
+  registerPlugin: () => mocks.shareTarget,
 }));
 vi.mock("@capacitor/push-notifications", () => ({
   PushNotifications: mocks.push,
@@ -59,6 +73,14 @@ function emit(name: string, event: unknown) {
   listener(event);
 }
 
+function setup(receiveShare: (share: ReceivedShare) => void = vi.fn()) {
+  return setupNativeApp({
+    channelNames: { attention: "Important", normal: "Other" },
+    openUrl: vi.fn(),
+    receiveShare,
+  });
+}
+
 describe("setupNativeApp", () => {
   afterEach(() => {
     mocks.listeners.clear();
@@ -70,6 +92,7 @@ describe("setupNativeApp", () => {
     const remove = await setupNativeApp({
       channelNames: { attention: "Important", normal: "Other" },
       openUrl,
+      receiveShare: vi.fn(),
     });
 
     expect(mocks.push.createChannel).toHaveBeenCalledWith(
@@ -101,16 +124,138 @@ describe("setupNativeApp", () => {
     const back = vi
       .spyOn(window.history, "back")
       .mockImplementation(() => undefined);
-    await setupNativeApp({
-      channelNames: { attention: "Important", normal: "Other" },
-      openUrl: vi.fn(),
-    });
+    await setup();
 
     emit("backButton", { canGoBack: true });
     expect(back).toHaveBeenCalledTimes(1);
 
     emit("backButton", { canGoBack: false });
     expect(mocks.app.minimizeApp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("share target", () => {
+  const contents: Record<string, string> = {
+    "/cache/share-target/s1/0": "image bytes",
+    "/cache/share-target/s2/0": "notes",
+  };
+
+  beforeEach(() => {
+    mocks.shareTarget.takePending.mockReset().mockResolvedValue({ shares: [] });
+    mocks.shareTarget.release.mockClear();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const path = url.replace("https://app.example/_capacitor_file_", "");
+        const body = contents[path];
+        return Promise.resolve(
+          body === undefined
+            ? new Response(null, { status: 404 })
+            : new Response(body),
+        );
+      }),
+    );
+  });
+
+  afterEach(() => {
+    mocks.listeners.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("loads a share that started the app and releases its copies", async () => {
+    mocks.shareTarget.takePending.mockResolvedValue({
+      shares: [
+        {
+          id: "s1",
+          text: "Look at this",
+          skipped: 1,
+          extra: 3,
+          files: [
+            {
+              path: "/cache/share-target/s1/0",
+              name: "photo.jpg",
+              type: "image/jpeg",
+              size: 11,
+            },
+            { name: "huge.mp4", type: "video/mp4", tooLarge: true },
+            {
+              path: "/cache/share-target/s1/2",
+              name: "big.zip",
+              type: "application/zip",
+              size: FILE_MAX_BYTES + 1,
+            },
+            {
+              path: "/cache/share-target/s1/3",
+              name: "gone.txt",
+              type: "text/plain",
+              size: 3,
+            },
+          ],
+        },
+      ],
+    });
+    const receiveShare = vi.fn<(share: ReceivedShare) => void>();
+
+    await setup(receiveShare);
+
+    await vi.waitFor(() => {
+      expect(receiveShare).toHaveBeenCalledTimes(1);
+    });
+    const share = receiveShare.mock.calls[0]?.[0];
+    expect(share?.text).toBe("Look at this");
+    expect(share?.tooLarge).toEqual(["huge.mp4", "big.zip"]);
+    expect(share?.overCount).toBe(3);
+    expect(share?.unreadable).toBe(2);
+    expect(share?.files.map((file) => [file.name, file.type])).toEqual([
+      ["photo.jpg", "image/jpeg"],
+    ]);
+    await expect(share?.files[0]?.text()).resolves.toBe("image bytes");
+    expect(mocks.shareTarget.release).toHaveBeenCalledWith({ id: "s1" });
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+  });
+
+  it("listens before it takes pending shares and keeps the order", async () => {
+    mocks.shareTarget.takePending.mockImplementation(() => {
+      expect(mocks.listeners.has("shareReceived")).toBe(true);
+      return Promise.resolve({
+        shares: [{ id: "s1", text: "first", skipped: 0, extra: 0, files: [] }],
+      });
+    });
+    const receiveShare = vi.fn<(share: ReceivedShare) => void>();
+
+    const remove = await setup(receiveShare);
+    emit("shareReceived", {
+      id: "s2",
+      text: "",
+      skipped: 0,
+      extra: 0,
+      files: [
+        {
+          path: "/cache/share-target/s2/0",
+          name: "notes.txt",
+          type: "text/plain",
+          size: 5,
+        },
+      ],
+    });
+
+    await vi.waitFor(() => {
+      expect(receiveShare).toHaveBeenCalledTimes(2);
+    });
+    expect(receiveShare.mock.calls.map(([share]) => share.text)).toEqual([
+      "first",
+      "",
+    ]);
+    expect(receiveShare.mock.calls[1]?.[0].files[0]?.name).toBe("notes.txt");
+    expect(mocks.shareTarget.release.mock.calls).toEqual([
+      [{ id: "s1" }],
+      [{ id: "s2" }],
+    ]);
+
+    remove();
+    await vi.waitFor(() => {
+      expect(mocks.listeners.has("shareReceived")).toBe(false);
+    });
   });
 });
 

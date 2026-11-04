@@ -12,6 +12,13 @@ export type Attachment = {
   previewUrl: string | undefined;
 };
 
+export type AttachmentProblem = {
+  text: string;
+  appSettings: boolean;
+};
+
+export type Announcement = { key: number; text: string };
+
 export type ScrollPosition =
   | { atBottom: true }
   | { atBottom: false; anchorId: string; offset: number };
@@ -147,6 +154,11 @@ export function setDraft(key: string, text: string) {
   writeStoredDraft(key, text);
 }
 
+export function appendToDraft(key: string, text: string) {
+  const current = draft(key).trimEnd();
+  setDraft(key, current === "" ? text : `${current}\n${text}`);
+}
+
 export function useDraft(key: string): string {
   return useSyncExternalStore(
     drafts.subscribe,
@@ -160,6 +172,23 @@ export const attachments = new KeyedStore(NO_ATTACHMENTS);
 
 export function useAttachmentItems(key: string): readonly Attachment[] {
   return useKeyed(attachments, key);
+}
+
+export const attachmentProblems = new KeyedStore<AttachmentProblem | undefined>(
+  undefined,
+);
+
+export function useAttachmentProblem(
+  key: string,
+): AttachmentProblem | undefined {
+  return useKeyed(attachmentProblems, key);
+}
+
+const NO_ANNOUNCEMENT: Announcement = { key: 0, text: "" };
+export const attachmentAnnouncements = new KeyedStore(NO_ANNOUNCEMENT);
+
+export function useAttachmentAnnouncement(key: string): Announcement {
+  return useKeyed(attachmentAnnouncements, key);
 }
 
 export function revokePreview(attachment: Attachment) {
@@ -246,6 +275,8 @@ export function clearChatSession() {
     for (const item of items) revokePreview(item);
   }
   attachments.clear();
+  attachmentProblems.clear();
+  attachmentAnnouncements.clear();
   pendingMessages.clear();
   setReplyFailure(undefined);
   streamEndedAt = undefined;

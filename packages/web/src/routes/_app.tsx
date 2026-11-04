@@ -12,6 +12,7 @@ import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
 import { registerServiceWorker } from "@/lib/push";
 
 import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
+import { addSharedContent } from "./_app/-chat/sharedContent";
 import { MobileBar } from "./_app/-frame/MobileBar";
 import { NavRail } from "./_app/-frame/NavRail";
 import { visiblePageHeading } from "./_app/-frame/pageHeading";
@@ -31,7 +32,7 @@ function AppFrame() {
   const inChat =
     useMatch({ from: "/_app/_chat", shouldThrow: false }) !== undefined;
   const chatSummary = useChatSummary(!inChat);
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const attentionChannel = t`Messages that need attention`;
   const normalChannel = t`Other messages`;
 
@@ -44,6 +45,10 @@ function AppFrame() {
       openUrl: (url) => {
         openMessage(url, openingMessage, navigate);
       },
+      receiveShare: (share) => {
+        addSharedContent(i18n, share);
+        void navigate({ to: "/" });
+      },
     }).then(
       (remove) => {
         if (active) cleanup = remove;
@@ -55,7 +60,7 @@ function AppFrame() {
       active = false;
       cleanup?.();
     };
-  }, [navigate, attentionChannel, normalChannel]);
+  }, [navigate, i18n, attentionChannel, normalChannel]);
 
   useEffect(() => {
     if (isNativeApp() || !("serviceWorker" in navigator)) return;
