@@ -269,6 +269,42 @@ describe("useChatStream", () => {
     expect(stale()).toEqual([true, true]);
   });
 
+  it("marks the chat search stale on messages with text and on moves", async () => {
+    const searchKey = orpc.chat.search.key({
+      input: { scope: "main", query: "x" },
+    });
+    function reset() {
+      queryClient.setQueryData(searchKey, { ids: [], total: 0 });
+    }
+    function stale() {
+      return queryClient.getQueryState(searchKey)?.isInvalidated;
+    }
+    reset();
+    render();
+    await flush();
+
+    connections[0]?.push({
+      type: "message",
+      message: { ...message("b"), text: "" },
+    });
+    await flush();
+    expect(stale()).toBe(false);
+
+    connections[0]?.push({ type: "message", message: message("c") });
+    await flush();
+    expect(stale()).toBe(true);
+
+    reset();
+    connections[0]?.push({
+      type: "moved",
+      messages: [message("c")],
+      from: ["main"],
+      to: "main",
+    });
+    await flush();
+    expect(stale()).toBe(true);
+  });
+
   it("adds a ready link preview to its messages and to the Links tab", async () => {
     const threadId = "01900002-0000-7000-8000-0000000000b3";
     const other = messagesOptions(threadId);

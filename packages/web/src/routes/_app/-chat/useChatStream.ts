@@ -58,6 +58,12 @@ export function useChatStream(options: {
     ) {
       void queryClient.invalidateQueries({ queryKey: orpc.chat.links.key() });
     }
+    if (
+      event.type === "moved" ||
+      (event.type === "message" && event.message.text !== "")
+    ) {
+      void queryClient.invalidateQueries({ queryKey: orpc.chat.search.key() });
+    }
     if (event.type === "message") {
       const { message } = event;
       queryClient.setQueryData<ThreadData>(

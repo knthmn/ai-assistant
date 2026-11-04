@@ -1,0 +1,217 @@
+import { useQuery } from "@tanstack/react-query";
+import {
+  type HistoryState,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { MESSAGE_SEARCH_MAX_LENGTH } from "@/definitions/message.defn";
+import type { ThreadRef } from "@/definitions/thread.defn";
+import { orpc } from "@/lib/orpc";
+import { highlightTerms, matchPattern } from "@/lib/searchTerms";
+
+export const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_KEY = "chatSearch";
+const NO_IDS: readonly string[] = [];
+
+export type MatchDirection = "older" | "newer";
+
+export function stepMatch(
+  ids: readonly string[],
+  current: string | undefined,
+  direction: MatchDirection,
+): string | undefined {
+  const count = ids.length;
+  if (count === 0) return undefined;
+  const index = current === undefined ? -1 : ids.indexOf(current);
+  if (index === -1) return ids[0];
+  return ids[
+    direction === "older" ? (index + 1) % count : (index - 1 + count) % count
+  ];
+}
+
+function searchKeyOf(state: HistoryState): unknown {
+  return (state as Record<string, unknown>)[SEARCH_KEY];
+}
+
+export interface ChatSearch {
+  open: boolean;
+  input: string;
+  query: string;
+  loading: boolean;
+  failed: boolean;
+  total: number;
+  position: number | undefined;
+  currentId: string | undefined;
+  jumpTarget: string | undefined;
+  pattern: RegExp | undefined;
+  start: () => void;
+  close: () => void;
+  change: (value: string) => void;
+  submit: (direction: MatchDirection) => void;
+  step: (direction: MatchDirection) => void;
+  jumped: (messageId: string) => void;
+  buttonRef: (node: HTMLButtonElement | null) => void;
+  inputRef: (node: HTMLInputElement | null) => void;
+}
+
+export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState("");
+  const [chosenId, setChosenId] = useState<string>();
+  const [jumpPending, setJumpPending] = useState(false);
+  const token = useRef<string | undefined>(undefined);
+  const committed = useRef("");
+  const debounce = useRef<number | undefined>(undefined);
+  const restoreFocus = useRef(false);
+  const focusInput = useRef(false);
+
+  const results = useQuery({
+    ...orpc.chat.search.queryOptions({
+      input: { scope: scope ?? "main", query },
+    }),
+    enabled: open && scope !== undefined && query !== "",
+  });
+  const ids = results.data?.ids ?? NO_IDS;
+  const chosenIndex = chosenId === undefined ? -1 : ids.indexOf(chosenId);
+  const lost =
+    chosenId !== undefined && results.data !== undefined && chosenIndex === -1;
+  const index = Math.max(chosenIndex, 0);
+  const currentId = ids[index];
+  const pattern = useMemo(() => matchPattern(highlightTerms(query)), [query]);
+
+  const reset = useCallback(() => {
+    window.clearTimeout(debounce.current);
+    debounce.current = undefined;
+    token.current = undefined;
+    committed.current = "";
+    setOpen(false);
+    setInput("");
+    setQuery("");
+    setChosenId(undefined);
+    setJumpPending(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    return router.history.subscribe(({ location, action }) => {
+      if (action.type === "PUSH" || action.type === "REPLACE") return;
+      if (searchKeyOf(location.state) !== token.current) {
+        restoreFocus.current = true;
+        reset();
+      }
+    });
+  }, [open, router, reset]);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(debounce.current);
+    },
+    [],
+  );
+
+  const jumped = useCallback((messageId: string) => {
+    setChosenId(messageId);
+    setJumpPending(false);
+  }, []);
+
+  const commit = useCallback((value: string): boolean => {
+    window.clearTimeout(debounce.current);
+    debounce.current = undefined;
+    const next = value.trim().slice(0, MESSAGE_SEARCH_MAX_LENGTH).trim();
+    if (next === committed.current) return false;
+    committed.current = next;
+    setQuery(next);
+    setChosenId(undefined);
+    setJumpPending(next !== "");
+    return true;
+  }, []);
+
+  const step = useCallback(
+    (direction: MatchDirection) => {
+      const next = stepMatch(ids, currentId, direction);
+      if (next === undefined) return;
+      setChosenId(next);
+      setJumpPending(true);
+    },
+    [ids, currentId],
+  );
+
+  const start = useCallback(() => {
+    if (token.current !== undefined) return;
+    const created = crypto.randomUUID();
+    token.current = created;
+    focusInput.current = true;
+    setOpen(true);
+    void navigate({
+      to: ".",
+      search: (previous) => previous,
+      resetScroll: false,
+      state: (previous) => ({ ...previous, [SEARCH_KEY]: created }),
+    });
+  }, [navigate]);
+
+  const close = useCallback(() => {
+    restoreFocus.current = true;
+    const marked =
+      token.current !== undefined &&
+      searchKeyOf(router.history.location.state) === token.current;
+    reset();
+    if (marked) router.history.back();
+  }, [router, reset]);
+
+  const change = useCallback(
+    (value: string) => {
+      setInput(value);
+      window.clearTimeout(debounce.current);
+      debounce.current = window.setTimeout(() => {
+        commit(value);
+      }, SEARCH_DEBOUNCE_MS);
+    },
+    [commit],
+  );
+
+  const submit = useCallback(
+    (direction: MatchDirection) => {
+      if (!commit(input)) step(direction);
+    },
+    [commit, input, step],
+  );
+
+  const inputRef = useCallback((node: HTMLInputElement | null) => {
+    if (node === null || !focusInput.current) return;
+    focusInput.current = false;
+    node.focus();
+  }, []);
+
+  const buttonRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node === null || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    node.focus();
+  }, []);
+
+  return {
+    open,
+    input,
+    query,
+    loading: results.isFetching && results.data === undefined,
+    failed: results.isError,
+    total: results.data?.total ?? 0,
+    position: currentId === undefined ? undefined : index + 1,
+    currentId,
+    jumpTarget: jumpPending || lost ? currentId : undefined,
+    pattern,
+    start,
+    close,
+    change,
+    submit,
+    step,
+    jumped,
+    buttonRef,
+    inputRef,
+  };
+}

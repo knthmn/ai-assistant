@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 
+import { messageHighlight } from "@/components/SearchMatches";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -55,7 +56,9 @@ export function MessageList({
   onDiscard,
   onJumpToLatest,
   focusMessageId,
+  focusMode = "focus",
   onMessageFocused,
+  search,
   bottomInset = 0,
   scrollKey,
   cards = [],
@@ -91,7 +94,11 @@ export function MessageList({
   onDiscard: (message: PendingMessage) => void;
   onJumpToLatest: () => void;
   focusMessageId?: string | undefined;
+  focusMode?: "focus" | "scroll";
   onMessageFocused?: () => void;
+  search?:
+    | { pattern: RegExp | undefined; currentId: string | undefined }
+    | undefined;
   bottomInset?: number;
   scrollKey: string;
   cards?: readonly ThreadSummaryDto[];
@@ -268,21 +275,27 @@ export function MessageList({
     );
     if (!(target instanceof HTMLElement)) return;
     pinnedAnchor.current = undefined;
-    target.scrollIntoView({ block: "center" });
-    target.tabIndex = -1;
-    target.addEventListener(
-      "blur",
-      () => {
-        target.removeAttribute("tabindex");
-      },
-      { once: true },
-    );
-    target.focus({ preventScroll: true });
+    if (focusMode === "scroll") {
+      (target.querySelector("[data-search-match]") ?? target).scrollIntoView({
+        block: "center",
+      });
+    } else {
+      target.scrollIntoView({ block: "center" });
+      target.tabIndex = -1;
+      target.addEventListener(
+        "blur",
+        () => {
+          target.removeAttribute("tabindex");
+        },
+        { once: true },
+      );
+      target.focus({ preventScroll: true });
+    }
     syncScrollState(scroller);
     syncAway(messages.at(-1)?.id);
-    setHighlightedId(focusMessageId);
+    setHighlightedId(focusMode === "focus" ? focusMessageId : undefined);
     onMessageFocused?.();
-  }, [focusMessageId, messages, onMessageFocused]);
+  }, [focusMessageId, focusMode, messages, onMessageFocused]);
 
   useEffect(() => {
     const midnight = new Date(now);
@@ -522,6 +535,11 @@ export function MessageList({
                           message.author === "user" && message.readAt !== null
                         }
                         highlighted={message.id === highlightedId}
+                        searchHighlight={messageHighlight(
+                          search?.pattern,
+                          search?.currentId,
+                          message.id,
+                        )}
                       />
                     </SelectableMessage>
                   );
@@ -535,6 +553,11 @@ export function MessageList({
                         message.author === "user" && message.readAt !== null
                       }
                       highlighted={message.id === highlightedId}
+                      searchHighlight={messageHighlight(
+                        search?.pattern,
+                        search?.currentId,
+                        message.id,
+                      )}
                       toolbarTabbable={message.id === toolbarStop}
                       onToolbarFocus={setToolbarChoice}
                       onMove={onMove}

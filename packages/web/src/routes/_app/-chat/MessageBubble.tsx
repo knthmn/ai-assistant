@@ -17,6 +17,10 @@ import { toast } from "sonner";
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
 import { AudioPlayer, VideoPlayer } from "@/components/MediaPlayer";
+import {
+  HighlightedText,
+  type SearchHighlight,
+} from "@/components/SearchMatches";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import {
@@ -54,6 +58,7 @@ export function MessageBubble({
   showTime = true,
   showRead = false,
   highlighted = false,
+  searchHighlight,
   toolbarTabbable = false,
   onToolbarFocus,
   onMove,
@@ -66,6 +71,7 @@ export function MessageBubble({
   showTime?: boolean;
   showRead?: boolean;
   highlighted?: boolean;
+  searchHighlight?: SearchHighlight | undefined;
   toolbarTabbable?: boolean;
   onMove?: ((message: MessageDto) => void) | undefined;
   onReply?: ((message: MessageDto) => void) | undefined;
@@ -237,6 +243,7 @@ export function MessageBubble({
           text={message.text}
           files={message.files}
           onOpenFile={openMedia === undefined ? undefined : openFile}
+          highlight={searchHighlight}
         />
         {message.linkCard !== null && (
           <LinkPreviewCard card={message.linkCard} align="start" />
@@ -256,6 +263,7 @@ export function MessageBubble({
       text={message.text}
       messageId={message.id}
       highlighted={highlighted}
+      searchHighlight={searchHighlight}
       swipeable={swipe !== undefined}
       before={swipeIcon}
       quote={quote}
@@ -343,6 +351,7 @@ function UserBubble({
   text,
   messageId,
   highlighted = false,
+  searchHighlight,
   swipeable = false,
   className,
   before,
@@ -366,6 +375,7 @@ function UserBubble({
   text: string;
   messageId?: string;
   highlighted?: boolean;
+  searchHighlight?: SearchHighlight | undefined;
   className?: string;
   attachments: React.ReactNode;
   children: React.ReactNode;
@@ -397,7 +407,7 @@ function UserBubble({
                 className,
               )}
             >
-              {text}
+              <HighlightedText text={text} highlight={searchHighlight} />
             </p>
           )}
           {card}

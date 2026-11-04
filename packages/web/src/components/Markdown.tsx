@@ -14,18 +14,25 @@ import remarkMath from "remark-math";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import {
+  type SearchHighlight,
+  searchMatchClass,
+} from "@/components/SearchMatches";
+import {
   type AttachmentDto,
   isInlineImage,
 } from "@/definitions/attachment.defn";
 import { findImageFile, MATH_OPTIONS } from "@/lib/markdownImages";
+import { rehypeSearchMatches } from "@/lib/rehypeSearchMatches";
 
 const remarkPlugins: Options["remarkPlugins"] = [
   remarkGfm,
   [remarkMath, MATH_OPTIONS],
 ];
-const rehypePlugins: Options["rehypePlugins"] = [
-  [rehypeKatex, { throwOnError: false }],
+const katexPlugin: NonNullable<Options["rehypePlugins"]>[number] = [
+  rehypeKatex,
+  { throwOnError: false },
 ];
+const rehypePlugins: Options["rehypePlugins"] = [katexPlugin];
 
 const urlTransform: UrlTransform = (url, key, node) =>
   node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
@@ -149,6 +156,7 @@ export function Markdown({
   relativeLinks = "link",
   files = NO_FILES,
   onOpenFile,
+  highlight,
   className,
 }: {
   id: string;
@@ -157,11 +165,27 @@ export function Markdown({
   relativeLinks?: "link" | "text";
   files?: readonly AttachmentDto[];
   onOpenFile?: ((file: AttachmentDto) => void) | undefined;
+  highlight?: SearchHighlight | undefined;
   className?: string;
 }) {
   const filesContext = useMemo(
     () => ({ files, onOpenFile }),
     [files, onOpenFile],
+  );
+  const pattern = highlight?.pattern;
+  const current = highlight?.current === true;
+  const plugins = useMemo<Options["rehypePlugins"]>(
+    () =>
+      pattern === undefined
+        ? rehypePlugins
+        : [
+            [
+              rehypeSearchMatches,
+              { pattern, className: searchMatchClass(current) },
+            ],
+            katexPlugin,
+          ],
+    [pattern, current],
   );
   return (
     <div
@@ -174,7 +198,7 @@ export function Markdown({
       <FilesContext value={filesContext}>
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
+          rehypePlugins={plugins}
           urlTransform={urlTransform}
           remarkRehypeOptions={{ clobberPrefix: `${id}-` }}
           components={componentsFor(headingOffset, relativeLinks)}

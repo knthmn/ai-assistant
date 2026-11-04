@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message actions and selection, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message actions and selection, search in the chat, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -28,6 +28,8 @@ Select starts selection mode. The header then shows the number of selected messa
 Esc, the Android back button and the browser back button also end selection mode. Clearing the last selected message ends it too.
 
 To reply to a message, select Reply. On a touch screen you can also swipe the message to the right. A swipe that starts at the left edge of the screen is the Android back gesture, not a reply. The composer then shows the start of the message above the text field. To cancel, select Cancel reply or press Esc in the text field. The sent message shows a quote of the original above its text. Select the quote to go to the original, also in another thread. The assistant gets the ID of the original and the start of its text with your message, and it can quote a message in its own reply.
+
+To search the messages of main or of a thread, select Search in its header. A search bar replaces the header. The search covers only the messages of that pane, and it finds them the same way as the assistant's `history_search`: a message matches when it contains any of the words, in upper or lower case. Words of one or two characters ignore case only for the Latin letters A to Z. Single characters are ignored when the search also has longer words. The bar shows the current match and the number of matches, for example "3 of 17", counted from the newest match. Enter or Older match goes to the next older match, and Shift+Enter or Newer match goes to the next newer one. After the oldest match, the search starts again at the newest. The chat loads older messages when a match is not on screen yet. The matches in the loaded messages are marked, and the current match has a stronger color. Words in code and math are not marked. The bar steps through at most the {{chat.searchLimit}} newest matches. Esc, Close search, the Android back button and the browser back button close the search.
 
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 

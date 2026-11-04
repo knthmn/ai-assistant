@@ -28,6 +28,10 @@
   --color-warning: var(--warning);
   --color-warning-muted: color-mix(in oklch, var(--warning) 15%, transparent);
   --color-warning-foreground: var(--warning-foreground);
+  --color-match: var(--match);
+  --color-match-foreground: var(--match-foreground);
+  --color-match-current: var(--match-current);
+  --color-match-current-foreground: var(--match-current-foreground);
   --color-panel: color-mix(in oklch, var(--muted) 60%, transparent);
   --color-media-bar: color-mix(in oklch, var(--background) 80%, transparent);
   --color-overlay: var(--overlay);
@@ -92,6 +96,10 @@
   --success-foreground: oklch(0.378 0.077 168.94);
   --warning: oklch(0.769 0.188 70.08);
   --warning-foreground: oklch(0.279 0.077 45.635);
+  --match: oklch(0.94 0.09 95);
+  --match-foreground: oklch(0.235 0.01 340);
+  --match-current: oklch(0.8 0.16 70);
+  --match-current-foreground: oklch(0.2 0.01 340);
   --overlay: oklch(0 0 0 / 40%);
   --media-edge: oklch(0 0 0 / 10%);
   --border: oklch(0.905 0.008 340);
@@ -126,6 +134,10 @@
   --success-foreground: oklch(0.95 0.052 163.051);
   --warning: oklch(0.769 0.188 70.08);
   --warning-foreground: oklch(0.962 0.059 95.617);
+  --match: oklch(0.45 0.08 80);
+  --match-foreground: oklch(0.96 0.004 340);
+  --match-current: oklch(0.8 0.16 70);
+  --match-current-foreground: oklch(0.2 0.01 340);
   --overlay: oklch(0 0 0 / 55%);
   --media-edge: oklch(1 0 0 / 10%);
   --border: oklch(1 0 0 / 10%);

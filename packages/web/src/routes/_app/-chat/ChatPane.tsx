@@ -29,6 +29,8 @@ import { client, orpc } from "@/lib/orpc";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
+import { useChatSearch } from "./chatSearch";
+import { ChatSearchBar, ChatSearchButton } from "./ChatSearchBar";
 import {
   bottomInsets,
   focusComposerAfterCreate,
@@ -54,7 +56,12 @@ import { PanelHeader } from "./PanelHeader";
 import { SelectionBar } from "./SelectionBar";
 import { useStreamState } from "./streamContext";
 import { ThreadActions } from "./ThreadActions";
-import { focusStep, threadMessages, visiblePending } from "./threadData";
+import {
+  focusLocation,
+  focusStep,
+  threadMessages,
+  visiblePending,
+} from "./threadData";
 import { ThreadsButton } from "./ThreadsButton";
 import { ThreadTitle } from "./ThreadTitle";
 import { useAttachments } from "./useAttachments";
@@ -154,11 +161,16 @@ export function ChatPane({
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
+  const search = useChatSearch(currentRef);
+  const { jumped } = search;
+  const searchJump =
+    focusMessageId === undefined ? search.jumpTarget : undefined;
+  const focusTarget = focusMessageId ?? searchJump;
   const location = useQuery({
     ...orpc.chat.locate.queryOptions({
-      input: { messageId: focusMessageId ?? "" },
+      input: { messageId: focusTarget ?? "" },
     }),
-    enabled: focusMessageId !== undefined,
+    enabled: focusTarget !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -168,54 +180,65 @@ export function ChatPane({
       replace: true,
     });
   }, [navigate, currentRef]);
+  const finishFocus = useCallback(() => {
+    if (searchJump === undefined) {
+      clearFocus();
+    } else {
+      jumped(searchJump);
+    }
+  }, [searchJump, clearFocus, jumped]);
   const focusRef =
     location.data?.found === true
       ? threadRefOf(location.data.threadId)
       : undefined;
   const step =
-    focusMessageId === undefined ||
+    focusTarget === undefined ||
     !loaded ||
     focusRef === undefined ||
     focusRef !== currentRef
       ? undefined
       : focusStep({
-          target: focusMessageId,
+          target: focusTarget,
           messages,
           hasOlder: hasNextPage,
           loadingOlder: isFetchingNextPage,
           olderFailed: shown.isFetchNextPageError,
         });
 
+  const placement =
+    focusTarget === undefined
+      ? undefined
+      : focusLocation({
+          fromSearch: searchJump !== undefined,
+          failed: location.isError,
+          found: location.data?.found,
+          focusRef,
+          currentRef,
+        });
   useEffect(() => {
-    if (focusMessageId === undefined) return;
-    if (location.isError || location.data?.found === false) {
+    if (placement === "notFound") {
       toast.error(t`Could not find the message.`);
-      clearFocus();
-    } else if (focusRef !== undefined && focusRef !== currentRef) {
+      finishFocus();
+    } else if (
+      placement === "navigate" &&
+      focusRef !== undefined &&
+      focusTarget !== undefined
+    ) {
       void navigate({
-        ...threadLocation(focusRef, focusMessageId),
+        ...threadLocation(focusRef, focusTarget),
         replace: true,
       });
     }
-  }, [
-    focusMessageId,
-    location.isError,
-    location.data,
-    focusRef,
-    currentRef,
-    navigate,
-    clearFocus,
-    t,
-  ]);
+  }, [placement, focusTarget, focusRef, navigate, finishFocus, t]);
 
   useEffect(() => {
     if (step === "giveUp") {
       toast.error(t`Could not find the message.`);
-      clearFocus();
+      finishFocus();
     } else if (step === "loadOlder") {
       void fetchNextPage();
     }
-  }, [step, clearFocus, fetchNextPage, t]);
+  }, [step, finishFocus, fetchNextPage, t]);
 
   const [seenId, setSeenId] = useState<string>();
   const marked = useRef<string | undefined>(undefined);
@@ -352,12 +375,24 @@ export function ChatPane({
           }
           onShare={canShareText() ? shareSelection : undefined}
         />
+      ) : search.open ? (
+        <ChatSearchBar
+          search={search}
+          label={inPanel ? t`Search in this thread` : t`Search in the chat`}
+          className={inPanel ? undefined : "ps-16 md:ps-1"}
+        />
       ) : inPanel ? (
         <PanelHeader
           closeLabel={t`Close thread`}
           actions={
             summary !== undefined && (
-              <ThreadActions thread={summary} size="icon-touch" />
+              <>
+                <ChatSearchButton
+                  search={search}
+                  label={t`Search in this thread`}
+                />
+                <ThreadActions thread={summary} size="icon-touch" />
+              </>
             )
           }
         >
@@ -389,6 +424,7 @@ export function ChatPane({
         >
           <AgentStatusPill className="md:ms-2" />
           <div className="flex items-center gap-1">
+            <ChatSearchButton search={search} label={t`Search in the chat`} />
             <ThreadsButton threads={allThreads} />
             <ChatActions />
           </div>
@@ -450,8 +486,14 @@ export function ChatPane({
                 focusComposer();
               }}
               onJumpToLatest={focusComposer}
-              focusMessageId={step === "show" ? focusMessageId : undefined}
-              onMessageFocused={clearFocus}
+              focusMessageId={step === "show" ? focusTarget : undefined}
+              focusMode={searchJump === undefined ? "focus" : "scroll"}
+              onMessageFocused={finishFocus}
+              search={
+                search.open
+                  ? { pattern: search.pattern, currentId: search.currentId }
+                  : undefined
+              }
               bottomInset={bottomInset}
               cards={view.kind === "main" ? allThreads : []}
               emptyText={

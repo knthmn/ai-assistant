@@ -21,6 +21,7 @@ import {
 import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
+  MESSAGE_SEARCH_LIMIT,
 } from "@/definitions/message.defn";
 import type { ChatSignal } from "@/server/cradle";
 import { messageTable } from "@/server/database/message.schema";
@@ -1263,5 +1264,96 @@ describe("chatRouter.media", () => {
         context(),
       ),
     ).rejects.toMatchObject({ code: "ATTACHMENT_NOT_FOUND" });
+  });
+});
+
+describe("chatRouter.search", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  function context() {
+    return {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+    };
+  }
+
+  function post(text: string, thread = "main") {
+    return getContainer().cradle.message.append({
+      author: "assistant",
+      level: "normal",
+      text,
+      thread,
+      files: [],
+    });
+  }
+
+  it("returns the matches of one thread, newest first", async () => {
+    const trip = getContainer().cradle.thread.create({ title: "Trip" });
+    const first = post("Dentist on Friday");
+    post("Lunch");
+    post("Dentist in the trip thread", trip.id);
+    const second = post("Call the DENTIST back");
+
+    await expect(
+      call(chatRouter.search, { scope: "main", query: "dentist" }, context()),
+    ).resolves.toEqual({ ids: [second.id, first.id], total: 2 });
+    await expect(
+      call(chatRouter.search, { scope: trip.id, query: "dentist" }, context()),
+    ).resolves.toMatchObject({ total: 1 });
+    await expect(
+      call(chatRouter.search, { scope: "main", query: "dinner" }, context()),
+    ).resolves.toEqual({ ids: [], total: 0 });
+  });
+
+  it("matches short terms and any of several words", async () => {
+    const short = post("Go to 田中");
+    const lunch = post("Lunch at noon");
+
+    await expect(
+      call(chatRouter.search, { scope: "main", query: "田中" }, context()),
+    ).resolves.toEqual({ ids: [short.id], total: 1 });
+    await expect(
+      call(
+        chatRouter.search,
+        { scope: "main", query: "田中 lunch" },
+        context(),
+      ),
+    ).resolves.toEqual({ ids: [lunch.id, short.id], total: 2 });
+  });
+
+  it("returns at most the limit and the full total", async () => {
+    const { database } = getContainer().cradle;
+    database
+      .insert(messageTable)
+      .values(
+        Array.from({ length: MESSAGE_SEARCH_LIMIT + 2 }, () => ({
+          id: v7(),
+          author: "assistant" as const,
+          level: "normal" as const,
+          text: "status report",
+          threadId: null,
+          createdAt: new Date(),
+        })),
+      )
+      .run();
+
+    const result = await call(
+      chatRouter.search,
+      { scope: "main", query: "report" },
+      context(),
+    );
+
+    expect(result.ids).toHaveLength(MESSAGE_SEARCH_LIMIT);
+    expect(result.total).toBe(MESSAGE_SEARCH_LIMIT + 2);
+    expect(result.ids).toEqual([...result.ids].sort().reverse());
+  });
+
+  it("rejects an empty query", async () => {
+    await expect(
+      call(chatRouter.search, { scope: "main", query: "  " }, context()),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });

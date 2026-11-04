@@ -13,6 +13,8 @@ import {
   MessageDto,
   MessagePageDto,
   MessageQuery,
+  MessageSearchQuery,
+  MessageSearchResultDto,
 } from "@/definitions/message.defn";
 import {
   MAIN_THREAD,
@@ -189,6 +191,12 @@ export const chatRouter = {
         ? { found: false, threadId: null }
         : { found: true, threadId: location.threadId };
     }),
+  search: authedProcedure
+    .input(MessageSearchQuery)
+    .output(MessageSearchResultDto)
+    .handler(({ context, input }) =>
+      context.cradle.message.findInThread(input),
+    ),
   media: authedProcedure
     .errors({ ATTACHMENT_NOT_FOUND })
     .input(MediaQuery)

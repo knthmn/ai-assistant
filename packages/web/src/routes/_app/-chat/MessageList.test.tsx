@@ -184,6 +184,28 @@ describe("MessageList", () => {
     expect(article).toHaveFocus();
   });
 
+  it("marks search matches and scrolls to the current one without moving focus", () => {
+    const onFocused = vi.fn();
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    renderList("0002", onFocused, {
+      focusMode: "scroll",
+      search: { pattern: /message/giu, currentId: "0002" },
+    });
+
+    const marks = screen.getAllByText("Message");
+    expect(marks.map((mark) => mark.tagName)).toEqual(["MARK", "MARK"]);
+    const [other, current] = marks;
+    expect(current?.className).toContain("bg-match-current");
+    expect(other?.className).not.toContain("bg-match-current");
+    expect(scrollIntoView.mock.contexts[0]).toBe(current);
+    expect(onFocused).toHaveBeenCalledTimes(1);
+    expect(input).toHaveFocus();
+    expect(current?.closest("[data-message-id]")).not.toHaveClass("ring-2");
+    input.remove();
+  });
+
   it("shows one time for messages from one author in the same minute", () => {
     render(
       <MessageList

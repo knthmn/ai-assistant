@@ -99,6 +99,7 @@
     "@tanstack/router-cli": "1.167.33",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
+    "@types/hast": "3.0.5",
     "@types/jsdom": "30.0.0",
     "@types/mdast": "4.0.4",
     "@types/mime-types": "3.0.1",

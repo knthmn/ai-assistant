@@ -1,6 +1,7 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gt,
@@ -21,6 +22,9 @@ import {
   type MessageQuery,
   type MessageQuoteDto,
   type MessageReadDto,
+  MESSAGE_SEARCH_LIMIT,
+  type MessageSearchQuery,
+  type MessageSearchResultDto,
   quoteExcerpt,
 } from "@/definitions/message.defn";
 import {
@@ -31,7 +35,11 @@ import {
 } from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
 import { attachmentTable } from "@/server/database/attachment.schema";
-import { inOrder, searchIds } from "@/server/database/ftsQuery";
+import {
+  inOrder,
+  searchCondition,
+  searchIds,
+} from "@/server/database/ftsQuery";
 import { messageTable } from "@/server/database/message.schema";
 import { messageSearchIndex } from "@/server/database/searchIndex";
 import { insertMessageLinks } from "@/server/services/LinkService";
@@ -339,6 +347,30 @@ export class MessageService {
           .all(),
       ),
     );
+  }
+
+  public findInThread(query: MessageSearchQuery): MessageSearchResultDto {
+    const { database } = this.deps;
+    const condition = searchCondition(messageSearchIndex, query.query);
+    if (condition === undefined) return { ids: [], total: 0 };
+    const filter = and(threadFilter(query.scope), condition);
+    const ids = database
+      .select({ id: messageTable.id })
+      .from(messageTable)
+      .where(filter)
+      .orderBy(desc(messageTable.id))
+      .limit(MESSAGE_SEARCH_LIMIT)
+      .all()
+      .map((row) => row.id);
+    const total =
+      ids.length < MESSAGE_SEARCH_LIMIT
+        ? ids.length
+        : (database
+            .select({ value: count() })
+            .from(messageTable)
+            .where(filter)
+            .get()?.value ?? 0);
+    return { ids, total };
   }
 
   #withFiles(rows: MessageRow[]): MessageDto[] {

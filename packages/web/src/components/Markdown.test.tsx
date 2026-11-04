@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Markdown } from "@/components/Markdown";
 import { ComponentTestingProvider } from "@/components/testUtils";
+import { highlightTerms, matchPattern } from "@/lib/searchTerms";
 
 function renderMarkdown(text: string) {
   return render(<Markdown id="message" text={text} />, {
@@ -253,6 +254,72 @@ describe("Markdown", () => {
     expect(container.querySelector("p")).toHaveTextContent("Before");
     expect(container.querySelector("p")).toHaveTextContent("after");
     expect(container).toHaveTextContent("\\frac{a");
+  });
+});
+
+describe("Markdown search matches", () => {
+  function marked(text: string, query: string, current = false) {
+    const pattern = matchPattern(highlightTerms(query));
+    const { container } = render(
+      <Markdown
+        id="message"
+        text={text}
+        highlight={pattern === undefined ? undefined : { pattern, current }}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+    return [...container.querySelectorAll("mark")];
+  }
+
+  it("marks matches in text, links and emphasis, ignoring case", () => {
+    const marks = marked(
+      "Call the **Dentist**, see [dentist site](https://example.com).",
+      "dentist",
+    );
+
+    expect(marks.map((mark) => mark.textContent)).toEqual([
+      "Dentist",
+      "dentist",
+    ]);
+    expect(marks[0]?.closest("strong")).not.toBeNull();
+    expect(marks[1]?.closest("a")).not.toBeNull();
+  });
+
+  it("does not mark code or math", () => {
+    const marks = marked(
+      "dentist `dentist` $$dentist$$\n\n```\ndentist\n```",
+      "dentist",
+    );
+
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.closest("code, .katex")).toBeNull();
+  });
+
+  it("marks every term and keeps the surrounding text", () => {
+    const { container } = render(
+      <Markdown
+        id="message"
+        text="Lunch with 田中 at noon"
+        highlight={{
+          pattern: matchPattern(highlightTerms("noon 田中 a")) ?? /x/gu,
+          current: false,
+        }}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+
+    expect(
+      [...container.querySelectorAll("mark")].map((mark) => mark.textContent),
+    ).toEqual(["田中", "noon"]);
+    expect(container).toHaveTextContent("Lunch with 田中 at noon");
+  });
+
+  it("styles the current match differently", () => {
+    const [other] = marked("dentist", "dentist");
+    const [current] = marked("dentist", "dentist", true);
+
+    expect(other?.className).not.toBe(current?.className);
+    expect(current?.className).toContain("bg-match-current");
   });
 });
 

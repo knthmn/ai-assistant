@@ -6,6 +6,7 @@ import type {
   MessagePageDto,
   MessageReadDto,
 } from "@/definitions/message.defn";
+import type { ThreadRef } from "@/definitions/thread.defn";
 
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -219,4 +220,19 @@ export function focusStep(input: {
   }
   if (input.loadingOlder || input.olderFailed) return "wait";
   return "loadOlder";
+}
+
+export type FocusLocation = "wait" | "here" | "navigate" | "notFound";
+
+export function focusLocation(input: {
+  fromSearch: boolean;
+  failed: boolean;
+  found: boolean | undefined;
+  focusRef: ThreadRef | undefined;
+  currentRef: ThreadRef | undefined;
+}): FocusLocation {
+  if (input.failed || input.found === false) return "notFound";
+  if (input.focusRef === undefined) return "wait";
+  if (input.focusRef === input.currentRef) return "here";
+  return input.fromSearch ? "notFound" : "navigate";
 }

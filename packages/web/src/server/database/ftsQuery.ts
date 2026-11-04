@@ -1,27 +1,19 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { searchTerms } from "@/lib/searchTerms";
 import type { Drizzle } from "@/server/database/database";
 import { columnValues, type SearchIndex } from "@/server/database/searchIndex";
 
-const TRIGRAM_MIN_LENGTH = 3;
+type SplitTerms = { match: string | undefined; like: string[] };
 
-type SearchTerms = { match: string | undefined; like: string[] };
-
-export function splitSearchTerms(query: string): SearchTerms {
-  const terms = query.split(/\s+/u).filter((term) => term !== "");
-  const indexed = terms.filter(
-    (term) => Array.from(term).length >= TRIGRAM_MIN_LENGTH,
-  );
-  const short = terms.filter(
-    (term) => Array.from(term).length < TRIGRAM_MIN_LENGTH,
-  );
-  const meaningful = short.filter((term) => Array.from(term).length > 1);
+export function splitSearchTerms(query: string): SplitTerms {
+  const { indexed, like } = searchTerms(query);
   return {
     match:
       indexed.length === 0
         ? undefined
         : indexed.map((term) => `"${term.replaceAll('"', '""')}"`).join(" OR "),
-    like: indexed.length === 0 && meaningful.length === 0 ? short : meaningful,
+    like,
   };
 }
 

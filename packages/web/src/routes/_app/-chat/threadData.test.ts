@@ -5,6 +5,7 @@ import type { MessageDto } from "@/definitions/message.defn";
 import {
   dayKey,
   FOCUS_SEARCH_MAX_MESSAGES,
+  focusLocation,
   focusStep,
   insertMessage,
   markRead,
@@ -252,5 +253,46 @@ describe("markRead", () => {
 
     expect(markRead(data, [{ id: "1", readAt: new Date(2) }])).toBe(data);
     expect(markRead(data, [{ id: "7", readAt: new Date(2) }])).toBe(data);
+  });
+});
+
+describe("focusLocation", () => {
+  const other = "0198f2a0-0000-7000-8000-0000000000aa";
+  const base = {
+    fromSearch: false,
+    failed: false,
+    found: true,
+    focusRef: "main" as const,
+    currentRef: "main" as const,
+  };
+
+  it("shows a message of the current thread", () => {
+    expect(focusLocation(base)).toBe("here");
+    expect(focusLocation({ ...base, fromSearch: true })).toBe("here");
+  });
+
+  it("waits for the location", () => {
+    expect(
+      focusLocation({ ...base, found: undefined, focusRef: undefined }),
+    ).toBe("wait");
+  });
+
+  it("follows a linked message to its thread", () => {
+    expect(focusLocation({ ...base, focusRef: other })).toBe("navigate");
+  });
+
+  it("does not follow a search match that moved to another thread", () => {
+    expect(focusLocation({ ...base, fromSearch: true, focusRef: other })).toBe(
+      "notFound",
+    );
+  });
+
+  it("reports a missing message or a failed lookup", () => {
+    expect(focusLocation({ ...base, found: false, focusRef: undefined })).toBe(
+      "notFound",
+    );
+    expect(focusLocation({ ...base, failed: true, focusRef: undefined })).toBe(
+      "notFound",
+    );
   });
 });

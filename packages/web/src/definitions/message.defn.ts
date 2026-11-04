@@ -87,6 +87,21 @@ export const MessagePageDto = z.object({
 });
 export type MessagePageDto = z.infer<typeof MessagePageDto>;
 
+export const MESSAGE_SEARCH_LIMIT = 500;
+export const MESSAGE_SEARCH_MAX_LENGTH = 200;
+
+export const MessageSearchQuery = z.object({
+  scope: ThreadRef,
+  query: z.string().trim().min(1).max(MESSAGE_SEARCH_MAX_LENGTH),
+});
+export type MessageSearchQuery = z.infer<typeof MessageSearchQuery>;
+
+export const MessageSearchResultDto = z.object({
+  ids: z.array(z.uuid()),
+  total: z.number().int().nonnegative(),
+});
+export type MessageSearchResultDto = z.infer<typeof MessageSearchResultDto>;
+
 export const CHAT_STREAM_HEARTBEAT_MS = 15_000;
 export const CHAT_STREAM_LIFETIME_MS = CHAT_STREAM_HEARTBEAT_MS * 3;
 
