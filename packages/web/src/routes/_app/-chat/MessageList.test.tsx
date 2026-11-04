@@ -109,7 +109,6 @@ function renderList(
 ) {
   return render(
     <MessageList
-      {...extra}
       scrollKey="test"
       messages={messages}
       pending={[]}
@@ -123,6 +122,7 @@ function renderList(
       onJumpToLatest={vi.fn()}
       focusMessageId={focusMessageId}
       onMessageFocused={onFocused}
+      {...extra}
     />,
     { wrapper: ComponentTestingProvider },
   );
@@ -272,6 +272,72 @@ describe("MessageList", () => {
       for (const callback of resizeCallbacks) callback();
     });
     expect(scroller.scrollTop).toBe(410);
+  });
+
+  it("keeps a restored anchor when the loaded messages shift", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    const tops: Record<string, number> = { "0001": 200, "0002": 300 };
+    geometry(tops);
+    restoreScrollTop = scrollableElements();
+    const { rerender } = renderList(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+    expect(scroller.scrollTop).toBe(180);
+
+    tops["0002"] = 230;
+    rerender(
+      <MessageList
+        scrollKey="test"
+        messages={[message("0002", "assistant"), message("0003", "user")]}
+        pending={[]}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+    );
+
+    expect(scroller.scrollTop).toBe(290);
+  });
+
+  it("keeps a restored anchor when the oldest message leaves the page", () => {
+    scrollPositions.set("test", {
+      atBottom: false,
+      anchorId: "0002",
+      offset: 20,
+    });
+    const tops: Record<string, number> = { "0001": 200, "0002": 300 };
+    geometry(tops);
+    restoreScrollTop = scrollableElements();
+    const { rerender } = renderList(undefined);
+    const scroller = screen.getByRole("region", { name: "Messages" });
+    expect(scroller.scrollTop).toBe(180);
+
+    tops["0002"] = 230;
+    rerender(
+      <MessageList
+        scrollKey="test"
+        messages={[message("0002", "assistant")]}
+        pending={[]}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+    );
+
+    expect(scroller.scrollTop).toBe(290);
   });
 
   it("saves the anchor when the list unmounts before the next frame", () => {
@@ -432,5 +498,214 @@ describe("MessageList", () => {
     const unread = document.querySelector('[data-message-id="0003"]');
     expect(unread).not.toBeNull();
     expect(within(unread as HTMLElement).queryByText("Read")).toBeNull();
+  });
+
+  it("keeps the message elements when the new messages divider goes away", () => {
+    const shown = [
+      message("0001", "assistant"),
+      message("0002", "assistant"),
+      message("0003", "assistant"),
+    ];
+    const { rerender } = renderList(undefined, vi.fn(), {
+      messages: shown,
+      unreadAfter: "0001",
+    });
+    const before = document.querySelector('[data-message-id="0003"]');
+    expect(screen.getByText("New messages")).toBeVisible();
+
+    rerender(
+      <MessageList
+        scrollKey="test"
+        messages={shown}
+        pending={[]}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText("New messages")).toBeNull();
+    expect(document.querySelector('[data-message-id="0003"]')).toBe(before);
+  });
+
+  it("renames the day at midnight", () => {
+    vi.setSystemTime(new Date(2026, 2, 2, 23, 59));
+    renderList(undefined, vi.fn(), {
+      messages: [
+        { ...message("0001", "user"), createdAt: new Date(2026, 2, 2, 23, 0) },
+      ],
+    });
+    expect(screen.getByText("Today")).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(2 * 60 * 1000);
+    });
+
+    expect(screen.getByText("Yesterday")).toBeVisible();
+  });
+
+  it("shows today above a pending message on a new day", () => {
+    vi.setSystemTime(new Date(2026, 2, 3, 9, 0));
+    renderList(undefined, vi.fn(), {
+      messages: [
+        { ...message("0001", "user"), createdAt: new Date(2026, 2, 2, 23, 0) },
+      ],
+      pending: [
+        {
+          clientKey: "sent",
+          thread: "main",
+          text: "New",
+          files: [],
+          state: "sending",
+        },
+      ],
+    });
+
+    expect(screen.getByText("Yesterday")).toBeVisible();
+    expect(screen.getByText("Today")).toBeVisible();
+  });
+
+  describe("jump to latest", () => {
+    const scrollTo = vi.fn();
+
+    beforeEach(() => {
+      scrollTo.mockReset();
+      Element.prototype.scrollTo =
+        scrollTo as typeof Element.prototype.scrollTo;
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      restoreScrollTop = scrollableElements();
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollTo");
+    });
+
+    function list(
+      shown: MessageDto[],
+      extra: Partial<ComponentProps<typeof MessageList>> = {},
+    ) {
+      return (
+        <MessageList
+          scrollKey="test"
+          messages={shown}
+          pending={[]}
+          replyFailed={false}
+          hasOlder={false}
+          olderFailed={false}
+          loadingOlder={false}
+          onLoadOlder={vi.fn()}
+          onRetry={vi.fn()}
+          onDiscard={vi.fn()}
+          onJumpToLatest={vi.fn()}
+          {...extra}
+        />
+      );
+    }
+
+    function scrollList(scroller: HTMLElement, top: number) {
+      scroller.scrollTop = top;
+      act(() => {
+        scroller.dispatchEvent(new Event("scroll"));
+      });
+    }
+
+    it("shows only when the newest message is more than a screen away", () => {
+      render(list(messages), { wrapper: ComponentTestingProvider });
+      const scroller = screen.getByRole("region", { name: "Messages" });
+
+      scrollList(scroller, 1300);
+      expect(
+        screen.queryByRole("button", { name: /Jump to latest/ }),
+      ).toBeNull();
+
+      scrollList(scroller, 1100);
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeVisible();
+
+      scrollList(scroller, 1600);
+      expect(
+        screen.queryByRole("button", { name: /Jump to latest/ }),
+      ).toBeNull();
+    });
+
+    it("counts the messages that arrived since the user scrolled away", () => {
+      const { rerender } = render(list(messages), {
+        wrapper: ComponentTestingProvider,
+      });
+      const scroller = screen.getByRole("region", { name: "Messages" });
+      scrollList(scroller, 500);
+
+      rerender(
+        list([
+          ...messages,
+          message("0003", "assistant"),
+          message("0004", "assistant"),
+        ]),
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Jump to latest, 2 new messages" }),
+      ).toBeVisible();
+
+      scrollList(scroller, 1600);
+      scrollList(scroller, 500);
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeVisible();
+    });
+
+    function dividerGeometry(dividerTop: number) {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+        function (this: Element) {
+          const top = this.hasAttribute("data-unread-divider")
+            ? dividerTop
+            : 100;
+          return { top, bottom: top + 400 } as DOMRect;
+        },
+      );
+    }
+
+    it("goes to the new messages divider first when it is below the view", () => {
+      const onJumpToLatest = vi.fn();
+      render(list(messages, { unreadAfter: "0001", onJumpToLatest }), {
+        wrapper: ComponentTestingProvider,
+      });
+      const scroller = screen.getByRole("region", { name: "Messages" });
+      expect(screen.getByText("New messages")).toBeVisible();
+      scrollList(scroller, 200);
+      dividerGeometry(900);
+
+      fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        top: 200 + 900 - 100 - 64,
+        behavior: "auto",
+      });
+      expect(onJumpToLatest).not.toHaveBeenCalled();
+    });
+
+    it("goes to the bottom when the divider is already passed", () => {
+      const onJumpToLatest = vi.fn();
+      render(list(messages, { unreadAfter: "0001", onJumpToLatest }), {
+        wrapper: ComponentTestingProvider,
+      });
+      const scroller = screen.getByRole("region", { name: "Messages" });
+      scrollList(scroller, 200);
+      dividerGeometry(50);
+
+      fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        top: 2000,
+        behavior: "auto",
+      });
+      expect(onJumpToLatest).toHaveBeenCalledTimes(1);
+    });
   });
 });

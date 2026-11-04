@@ -14,6 +14,8 @@ Open the Chat page and write a message. You can attach files (see [Files in the 
 
 A message with a web link shows a preview card below the text, with the image, the title, the site and the domain of the first link that has a preview. The card shows up when the server has loaded the page, usually after a few seconds. Links without a preview show only as links.
 
+The chat shows a date above the first message of each day: "Today", "Yesterday", the weekday for the last week, and otherwise the date, in the time zone of your device. The date of the day on screen stays at the top while you scroll. When you open main or a thread that has unread messages (see [Threads](threads.md)), a "New messages" line shows before the first assistant message that you had not seen. The line stays until you close the thread or send a message. When you scroll up more than one screen from the newest message, a "Jump to latest" button shows, with the number of messages that arrived since you scrolled away. If the "New messages" line is still below the screen, the button first goes to that line, and the next tap goes to the newest message.
+
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 
 ## How it works

@@ -39,7 +39,10 @@ export function useChatStream(options: {
 }) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<AgentStatus>(IDLE_AGENT_STATUS);
-  const [mainUnread, setMainUnread] = useState(false);
+  const [mainRead, setMainRead] = useState<{
+    unread: boolean;
+    readUpToId: string | null;
+  }>();
   const failedMessageId = useReplyFailure();
 
   const onEvent = useEffectEvent((event: ChatEventDto) => {
@@ -71,7 +74,10 @@ export function useChatStream(options: {
       );
     } else if (event.type === "threads") {
       queryClient.setQueryData(threadsOptions.queryKey, event.threads);
-      setMainUnread(event.mainUnread);
+      setMainRead({
+        unread: event.mainUnread,
+        readUpToId: event.mainReadUpToId,
+      });
     } else if (event.type === "moved") {
       const ids = new Set(event.messages.map((message) => message.id));
       for (const ref of event.from) {
@@ -124,6 +130,7 @@ export function useChatStream(options: {
     }
     function handleVisibilityChange() {
       if (hidden()) {
+        setMainRead(undefined);
         attempt.abort();
       } else {
         reconnectNow();
@@ -216,5 +223,11 @@ export function useChatStream(options: {
     };
   }, [options.enabled]);
 
-  return { status, mainUnread, failedMessageId };
+  return {
+    status,
+    mainUnread: mainRead?.unread === true,
+    mainReadUpToId: mainRead?.readUpToId,
+    readFresh: mainRead !== undefined,
+    failedMessageId,
+  };
 }

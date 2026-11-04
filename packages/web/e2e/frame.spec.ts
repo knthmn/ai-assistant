@@ -318,7 +318,7 @@ test.describe("App frame keeps the chat state", () => {
       .toBeLessThanOrEqual(2);
     await expect(
       page.getByRole("button", { name: "Jump to latest" }),
-    ).toBeVisible();
+    ).toBeHidden();
   });
 
   test("keeps the draft after a reload", async ({ page }) => {

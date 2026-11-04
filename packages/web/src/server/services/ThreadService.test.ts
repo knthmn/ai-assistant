@@ -46,6 +46,7 @@ describe("ThreadService", () => {
       firstMessageId: null,
       messageCount: 0,
       unread: false,
+      readUpToId: null,
     });
   });
 
@@ -132,7 +133,10 @@ describe("ThreadService", () => {
     cradle().thread.markRead(thread.id, second.id);
     cradle().thread.markRead(thread.id, first.id);
 
-    expect(cradle().thread.get(thread.id)?.unread).toBe(false);
+    expect(cradle().thread.get(thread.id)).toMatchObject({
+      unread: false,
+      readUpToId: second.id,
+    });
     append("three", thread.id, "assistant");
     expect(cradle().thread.get(thread.id)?.unread).toBe(true);
   });
@@ -140,6 +144,7 @@ describe("ThreadService", () => {
   it("tracks unread assistant messages in main", () => {
     const thread = cradle().thread;
     expect(thread.mainUnread()).toBe(false);
+    expect(thread.mainReadUpToId()).toBeNull();
     append("mine");
     const other = cradle().thread.create({});
     append("elsewhere", other.id, "assistant");
@@ -152,6 +157,7 @@ describe("ThreadService", () => {
     thread.markRead("main", second.id);
     thread.markRead("main", first.id);
     expect(thread.mainUnread()).toBe(false);
+    expect(thread.mainReadUpToId()).toBe(second.id);
 
     append("three", "main", "assistant");
     expect(thread.mainUnread()).toBe(true);

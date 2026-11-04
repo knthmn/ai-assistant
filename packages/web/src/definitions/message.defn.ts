@@ -90,6 +90,7 @@ export const ChatEventDto = z.discriminatedUnion("type", [
     type: z.literal("threads"),
     threads: z.array(ThreadSummaryDto),
     mainUnread: z.boolean(),
+    mainReadUpToId: z.uuid().nullable(),
   }),
   z.object({
     type: z.literal("moved"),

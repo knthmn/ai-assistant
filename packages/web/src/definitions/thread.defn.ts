@@ -41,6 +41,7 @@ export const ThreadSummaryDto = z.object({
   lastMessageAt: z.date().nullable(),
   messageCount: z.number().int().nonnegative(),
   unread: z.boolean(),
+  readUpToId: z.uuid().nullable(),
 });
 export type ThreadSummaryDto = z.infer<typeof ThreadSummaryDto>;
 

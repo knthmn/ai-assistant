@@ -133,9 +133,24 @@ export function threadMessages(data: ThreadData | undefined): MessageDto[] {
   return (data?.pages ?? []).flatMap((page) => page.messages).reverse();
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+const minuteFormats = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFormat(
+  cache: Map<string, Intl.DateTimeFormat>,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  let format = cache.get(timeZone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat("en-CA", { ...options, timeZone });
+    cache.set(timeZone, format);
+  }
+  return format;
+}
+
 export function dayKey(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+  return cachedFormat(dayFormats, timeZone, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -143,8 +158,7 @@ export function dayKey(date: Date, timeZone: string): string {
 }
 
 export function minuteKey(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+  return cachedFormat(minuteFormats, timeZone, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

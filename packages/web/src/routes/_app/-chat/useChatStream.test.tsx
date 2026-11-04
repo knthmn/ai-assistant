@@ -184,7 +184,12 @@ describe("useChatStream", () => {
     render();
     await flush();
 
-    connections[0]?.push({ type: "threads", threads: [], mainUnread: false });
+    connections[0]?.push({
+      type: "threads",
+      threads: [],
+      mainUnread: false,
+      mainReadUpToId: null,
+    });
     connections[0]?.push({
       type: "moved",
       messages: [
@@ -353,7 +358,12 @@ describe("useChatStream", () => {
         { id: "t", readAt },
       ],
     });
-    connections[0]?.push({ type: "threads", threads: [], mainUnread: true });
+    connections[0]?.push({
+      type: "threads",
+      threads: [],
+      mainUnread: true,
+      mainReadUpToId: "r",
+    });
     await flush();
 
     expect(
@@ -365,6 +375,63 @@ describe("useChatStream", () => {
         ?.messages[0]?.readAt,
     ).toEqual(readAt);
     expect(result.current.mainUnread).toBe(true);
+    expect(result.current.mainReadUpToId).toBe("r");
+  });
+
+  it("reports the read state as fresh only after this connection sent it", async () => {
+    const first = render();
+    await flush();
+    connections[0]?.push({
+      type: "threads",
+      threads: [],
+      mainUnread: false,
+      mainReadUpToId: "r",
+    });
+    await flush();
+    expect(first.result.current.readFresh).toBe(true);
+    first.unmount();
+
+    const { result } = render();
+    await flush();
+    expect(result.current.readFresh).toBe(false);
+    expect(result.current.mainReadUpToId).toBeUndefined();
+
+    connections[1]?.push({
+      type: "threads",
+      threads: [],
+      mainUnread: true,
+      mainReadUpToId: "r",
+    });
+    await flush();
+    expect(result.current).toMatchObject({
+      readFresh: true,
+      mainUnread: true,
+      mainReadUpToId: "r",
+    });
+  });
+
+  it("forgets the read state while the page is hidden", async () => {
+    const { result } = render();
+    await flush();
+    connections[0]?.push({
+      type: "threads",
+      threads: [],
+      mainUnread: true,
+      mainReadUpToId: "r",
+    });
+    await flush();
+    expect(result.current.readFresh).toBe(true);
+
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flush();
+
+    expect(result.current.readFresh).toBe(false);
+    visibility.mockRestore();
   });
 
   it("adds a streamed thread message to that thread only", async () => {
@@ -583,6 +650,8 @@ describe("useChatStream", () => {
     expect(result.current).toEqual({
       status: { working: true, subagents: 2 },
       mainUnread: false,
+      mainReadUpToId: undefined,
+      readFresh: false,
       failedMessageId: "a",
     });
 

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react";
 import { Plural, Trans } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { SpoolIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,13 @@ import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import { ThreadTitle, UnreadDot } from "./ThreadTitle";
 
-export function ThreadCard({ thread }: { thread: ThreadSummaryDto }) {
+export function ThreadCard({
+  thread,
+  className,
+}: {
+  thread: ThreadSummaryDto;
+  className?: string | undefined;
+}) {
   const { i18n } = useLingui();
   const time =
     thread.lastMessageAt === null
@@ -23,7 +30,10 @@ export function ThreadCard({ thread }: { thread: ThreadSummaryDto }) {
       to="/threads/$threadId"
       params={{ threadId: thread.id }}
       data-thread-card={thread.id}
-      className="flex items-center gap-3 self-start rounded-xl border bg-card px-4 py-3 text-sm focus-ring outline-none hover:bg-muted"
+      className={cn(
+        "flex items-center gap-3 self-start rounded-xl border bg-card px-4 py-3 text-sm focus-ring outline-none hover:bg-muted",
+        className,
+      )}
     >
       <SpoolIcon aria-hidden className="size-5 text-muted-foreground" />
       <span className="flex min-w-0 flex-col gap-0.5">

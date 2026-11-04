@@ -266,12 +266,17 @@ export class ThreadService {
       .orderBy(desc(messageTable.id))
       .limit(1)
       .get()?.id;
-    const marker = db
-      .select({ readUpToId: chatMainTable.readUpToId })
-      .from(chatMainTable)
-      .where(eq(chatMainTable.id, MAIN_ROW_ID))
-      .get()?.readUpToId;
-    return isUnread(last, marker);
+    return isUnread(last, this.mainReadUpToId());
+  }
+
+  public mainReadUpToId(): string | null {
+    return (
+      this.deps.database
+        .select({ readUpToId: chatMainTable.readUpToId })
+        .from(chatMainTable)
+        .where(eq(chatMainTable.id, MAIN_ROW_ID))
+        .get()?.readUpToId ?? null
+    );
   }
 
   public anyUnread(): boolean {
@@ -392,6 +397,7 @@ export class ThreadService {
         row.lastMessageAt === null ? null : new Date(row.lastMessageAt),
       messageCount: row.messageCount,
       unread: isUnread(row.lastAssistantId, row.readUpToId),
+      readUpToId: row.readUpToId,
     }));
   }
 }

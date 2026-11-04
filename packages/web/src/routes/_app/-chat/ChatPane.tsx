@@ -50,6 +50,7 @@ import { ThreadTitle } from "./ThreadTitle";
 import { useAttachments } from "./useAttachments";
 import { usePageVisible } from "./usePageVisible";
 import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
+import { useUnreadDivider } from "./useUnreadDivider";
 
 export function ChatPane({
   view,
@@ -125,7 +126,16 @@ export function ChatPane({
     },
   );
 
-  const { failedMessageId, mainUnread } = useStreamState();
+  const { failedMessageId, mainUnread, mainReadUpToId, readFresh } =
+    useStreamState();
+  const readState = !readFresh
+    ? undefined
+    : view.kind === "main"
+      ? { unread: mainUnread, readUpToId: mainReadUpToId ?? null }
+      : view.kind === "thread" && summary !== undefined
+        ? { unread: summary.unread, readUpToId: summary.readUpToId }
+        : undefined;
+  const unreadDivider = useUnreadDivider(readState, !hidden && pageVisible);
   const creating = view.kind === "new" && pending.length > 0;
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = shown;
@@ -208,6 +218,7 @@ export function ChatPane({
   useEffect(() => {
     if (
       readRef === undefined ||
+      !readFresh ||
       !pageVisible ||
       !unread ||
       seenId === undefined ||
@@ -221,7 +232,7 @@ export function ChatPane({
       .catch(() => {
         marked.current = undefined;
       });
-  }, [readRef, pageVisible, unread, seenId]);
+  }, [readRef, readFresh, pageVisible, unread, seenId]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const [bottomInset, setBottomInset] = useState(
@@ -366,6 +377,7 @@ export function ChatPane({
               }
               onMove={view.kind === "new" ? undefined : setMoving}
               onLatestSeen={setSeenId}
+              unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}
             />
           )}
@@ -379,7 +391,10 @@ export function ChatPane({
               chatKey={chatKey}
               label={inPanel ? t`Reply in thread` : undefined}
               placeholder={inPanel ? t`Reply in thread` : undefined}
-              onSend={send}
+              onSend={(text, files) => {
+                unreadDivider.clear();
+                send(text, files);
+              }}
               canSend={loaded && !missingThread && !threadFailed && !creating}
               blockedHint={
                 creating

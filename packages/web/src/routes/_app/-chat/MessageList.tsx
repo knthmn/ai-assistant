@@ -1,14 +1,17 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
+import { cn } from "cn";
 import { ArrowDownIcon } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { MessageDto } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import { type ScrollPosition, scrollPositions } from "./chatSession";
-import { type TimelineItem, timelineItems } from "./chatView";
+import { dayLabel, type TimelineItem, timelineItems } from "./chatView";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
 import { readScrollPosition, restoreScrollPosition } from "./scrollAnchor";
 import { ThreadCard } from "./ThreadCard";
@@ -17,6 +20,7 @@ import type { PendingMessage } from "./usePendingMessages";
 
 const NEAR_BOTTOM_PX = 80;
 const HIGHLIGHT_MS = 2500;
+const UNREAD_DIVIDER_MARGIN_PX = 64;
 
 function scrollToDistanceFromBottom(scroller: HTMLElement, distance: number) {
   scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - distance;
@@ -49,6 +53,7 @@ export function MessageList({
   emptyText,
   onMove,
   onLatestSeen,
+  unreadAfter,
   label,
 }: {
   label?: string | undefined;
@@ -70,6 +75,7 @@ export function MessageList({
   emptyText?: string | undefined;
   onMove?: ((message: MessageDto) => void) | undefined;
   onLatestSeen?: ((messageId: string) => void) | undefined;
+  unreadAfter?: string | null | undefined;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -89,23 +95,30 @@ export function MessageList({
   const pinnedTop = useRef(0);
   const previous = useRef<ScrollState | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
+  const jumpingToBottom = useRef(false);
+  const [awayFrom, setAwayFrom] = useState<string>();
   const [highlightedId, setHighlightedId] = useState<string>();
   const [announcement, setAnnouncement] = useState({ key: 0, text: "" });
   function announce(text: string) {
     setAnnouncement((current) => ({ key: current.key + 1, text }));
   }
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const dateFormat = new Intl.DateTimeFormat(i18n.locale, {
-    dateStyle: "full",
-  });
-  const entries = timelineEntries(
-    timelineItems({ messages, threads: cards, hasOlder }),
+  const [now, setNow] = useState(() => new Date());
+  const sections = timelineSections(
+    timelineItems({
+      messages,
+      threads: cards,
+      hasOlder,
+      timeZone,
+      unreadAfter,
+    }),
     timeZone,
   );
   const oldest = messages[0]?.id;
   const newestMessage = messages.at(-1);
   const newest = newestMessage?.id;
   const lastPending = pending.at(-1)?.clientKey;
+  const arrived = awayFrom === undefined ? 0 : countAfter(messages, awayFrom);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -116,24 +129,31 @@ export function MessageList({
       if (restoreScrollPosition(scroller, saved)) {
         pinnedAnchor.current = saved;
         pinnedTop.current = scroller.scrollTop;
-        syncScrollState(scroller);
-        if (!nearBottom.current) setShowJump(true);
       } else {
         scroller.scrollTop = scroller.scrollHeight;
       }
-    } else if (before.oldest !== oldest && before.newest === newest) {
-      pinnedAnchor.current = undefined;
-      scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
     } else if (
-      nearBottom.current ||
-      (lastPending !== undefined && before.lastPending !== lastPending)
+      lastPending !== undefined &&
+      before.lastPending !== lastPending
     ) {
       pinnedAnchor.current = undefined;
       scroller.scrollTop = scroller.scrollHeight;
       nearBottom.current = true;
-    } else if (before.newest !== newest || before.replyFailed !== replyFailed) {
-      setShowJump(true);
+    } else if (
+      pinnedAnchor.current !== undefined &&
+      restoreScrollPosition(scroller, pinnedAnchor.current)
+    ) {
+      pinnedTop.current = scroller.scrollTop;
+    } else if (before.oldest !== oldest && before.newest === newest) {
+      pinnedAnchor.current = undefined;
+      scrollToDistanceFromBottom(scroller, before.distanceFromBottom);
+    } else if (nearBottom.current) {
+      pinnedAnchor.current = undefined;
+      scroller.scrollTop = scroller.scrollHeight;
+      nearBottom.current = true;
     }
+    syncScrollState(scroller);
+    syncAway(before?.newest ?? newest);
     if (
       before !== undefined &&
       newest !== undefined &&
@@ -170,9 +190,23 @@ export function MessageList({
     const distance =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     nearBottom.current = distance < NEAR_BOTTOM_PX;
+    updateJump(scroller);
     if (previous.current !== undefined) {
       previous.current = { ...previous.current, distanceFromBottom: distance };
     }
+  }
+
+  function updateJump(scroller: HTMLElement) {
+    const distance =
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    if (distance < NEAR_BOTTOM_PX) jumpingToBottom.current = false;
+    setShowJump(!jumpingToBottom.current && distance > scroller.clientHeight);
+  }
+
+  function syncAway(newestSeen: string | undefined) {
+    setAwayFrom((current) =>
+      nearBottom.current ? undefined : (current ?? newestSeen),
+    );
   }
 
   useLayoutEffect(() => {
@@ -200,10 +234,21 @@ export function MessageList({
     );
     target.focus({ preventScroll: true });
     syncScrollState(scroller);
-    setShowJump(!nearBottom.current);
+    syncAway(messages.at(-1)?.id);
     setHighlightedId(focusMessageId);
     onMessageFocused?.();
   }, [focusMessageId, messages, onMessageFocused]);
+
+  useEffect(() => {
+    const midnight = new Date(now);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => {
+      setNow(new Date());
+    }, midnight.getTime() - now.getTime());
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [now]);
 
   useEffect(() => {
     if (highlightedId === undefined) return;
@@ -238,11 +283,11 @@ export function MessageList({
     const scroller = scrollRef.current;
     if (scroller === null || previous.current === undefined) return;
     syncScrollState(scroller);
+    syncAway(newest);
     if (nearBottom.current && newest !== undefined) onLatestSeen?.(newest);
     if (Math.abs(scroller.scrollTop - pinnedTop.current) > 1) {
       pinnedAnchor.current = undefined;
     }
-    if (nearBottom.current) setShowJump(false);
     saveFrame.current ??= requestAnimationFrame(() => {
       saveFrame.current = undefined;
       savePosition(scroller);
@@ -268,13 +313,15 @@ export function MessageList({
       if (anchor !== undefined) {
         restoreScrollPosition(scroller, anchor);
         pinnedTop.current = scroller.scrollTop;
-      } else if (nearBottom.current) {
+      } else if (nearBottom.current || jumpingToBottom.current) {
         scroller.scrollTop = scroller.scrollHeight;
       }
+      syncScrollState(scroller);
     });
     observer.observe(content);
     const release = () => {
       pinnedAnchor.current = undefined;
+      jumpingToBottom.current = false;
     };
     const inputs = [
       "wheel",
@@ -283,12 +330,19 @@ export function MessageList({
       "keydown",
       "focusin",
     ] as const;
+    const scrollEnded = () => {
+      if (!jumpingToBottom.current) return;
+      jumpingToBottom.current = false;
+      syncScrollState(scroller);
+    };
     for (const type of inputs) {
       scroller.addEventListener(type, release, { passive: true });
     }
+    scroller.addEventListener("scrollend", scrollEnded);
     return () => {
       observer.disconnect();
       for (const type of inputs) scroller.removeEventListener(type, release);
+      scroller.removeEventListener("scrollend", scrollEnded);
     };
   }, []);
 
@@ -296,13 +350,24 @@ export function MessageList({
     const scroller = scrollRef.current;
     if (scroller === null) return;
     pinnedAnchor.current = undefined;
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    scroller.scrollTo({
-      top: scroller.scrollHeight,
-      behavior: reduceMotion ? "auto" : "smooth",
-    });
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)")
+      .matches
+      ? "auto"
+      : "smooth";
+    const view = scroller.getBoundingClientRect();
+    const dividerTop = scroller
+      .querySelector("[data-unread-divider]")
+      ?.getBoundingClientRect().top;
+    if (dividerTop !== undefined && dividerTop > view.bottom - bottomInset) {
+      scroller.scrollTo({
+        top:
+          scroller.scrollTop + dividerTop - view.top - UNREAD_DIVIDER_MARGIN_PX,
+        behavior,
+      });
+      return;
+    }
+    jumpingToBottom.current = true;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior });
     setShowJump(false);
     onJumpToLatest();
   }
@@ -351,32 +416,56 @@ export function MessageList({
                 </div>
               ))}
           </div>
-          {entries.length === 0 && pending.length === 0 && (
+          {sections.length === 0 && pending.length === 0 && (
             <p className="py-12 text-center text-muted-foreground">
               {emptyText ?? (
                 <Trans>No messages yet. Send a message to start.</Trans>
               )}
             </p>
           )}
-          {entries.map((entry) =>
-            entry.type === "card" ? (
-              <ThreadCard
-                key={`card:${entry.thread.id}`}
-                thread={entry.thread}
-              />
-            ) : (
-              <Fragment key={entry.messages[0]?.id}>
-                {entry.newDay && entry.messages[0] !== undefined && (
-                  <p className="text-center text-xs font-medium text-muted-foreground">
-                    {dateFormat.format(entry.messages[0].createdAt)}
-                  </p>
-                )}
-                <div className="flex flex-col gap-2">
-                  {entry.messages.map((message, position) => (
+          {sections.map((section) => (
+            <div key={section.key} className="flex flex-col">
+              {section.date !== undefined && (
+                <DayPill label={dayLabel(i18n, section.date, now, timeZone)} />
+              )}
+              {section.entries.map((entry, index) => {
+                const spacing =
+                  index === 0 && section.date === undefined
+                    ? undefined
+                    : entry.type === "message" && !entry.groupStart
+                      ? "mt-2"
+                      : "mt-5";
+                if (entry.type === "card") {
+                  return (
+                    <ThreadCard
+                      key={`card:${entry.thread.id}`}
+                      thread={entry.thread}
+                      className={spacing}
+                    />
+                  );
+                }
+                if (entry.type === "unread") {
+                  return (
+                    <p
+                      key="unread"
+                      data-unread-divider=""
+                      className={cn(
+                        "flex items-center gap-3 text-xs font-medium text-primary",
+                        spacing,
+                      )}
+                    >
+                      <span aria-hidden className="h-px flex-1 bg-primary/40" />
+                      <Trans>New messages</Trans>
+                      <span aria-hidden className="h-px flex-1 bg-primary/40" />
+                    </p>
+                  );
+                }
+                const { message } = entry;
+                return (
+                  <div key={message.id} className={spacing}>
                     <MessageBubble
-                      key={message.id}
                       message={message}
-                      showTime={position === entry.messages.length - 1}
+                      showTime={entry.showTime}
                       showRead={
                         message.author === "user" && message.readAt !== null
                       }
@@ -385,11 +474,15 @@ export function MessageList({
                       onToolbarFocus={setToolbarChoice}
                       onMove={onMove}
                     />
-                  ))}
-                </div>
-              </Fragment>
-            ),
-          )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {pending.length > 0 &&
+            sections.at(-1)?.key !== dayKey(now, timeZone) && (
+              <DayPill label={dayLabel(i18n, now, now, timeZone)} />
+            )}
           {pending.map((message) => (
             <PendingBubble
               key={message.clientKey}
@@ -422,11 +515,20 @@ export function MessageList({
           type="button"
           variant="floating"
           onClick={jumpToLatest}
+          aria-label={
+            arrived > 0
+              ? t`Jump to latest, ${plural(arrived, {
+                  one: "# new message",
+                  other: "# new messages",
+                })}`
+              : undefined
+          }
           style={{ bottom: bottomInset + 12 }}
           className="absolute left-1/2 -translate-x-1/2"
         >
           <ArrowDownIcon />
           <Trans>Jump to latest</Trans>
+          {arrived > 0 && <Badge className="tabular-nums">{arrived}</Badge>}
         </Button>
       )}
     </div>
@@ -435,32 +537,67 @@ export function MessageList({
 
 type TimelineEntry =
   | { type: "card"; thread: ThreadSummaryDto }
-  | { type: "group"; messages: MessageDto[]; newDay: boolean };
+  | { type: "unread" }
+  | {
+      type: "message";
+      message: MessageDto;
+      groupStart: boolean;
+      showTime: boolean;
+    };
 
-function timelineEntries(
+function DayPill({ label }: { label: string }) {
+  return (
+    <p className="sticky top-4 z-10 self-center rounded-full bg-card px-3 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground shadow-sm [overflow-anchor:none]">
+      {label}
+    </p>
+  );
+}
+
+type TimelineSection = {
+  key: string;
+  date: Date | undefined;
+  entries: TimelineEntry[];
+};
+
+function timelineSections(
   items: TimelineItem[],
   timeZone: string,
-): TimelineEntry[] {
-  const entries: TimelineEntry[] = [];
-  let previous: MessageDto | undefined;
+): TimelineSection[] {
+  const sections: TimelineSection[] = [];
+  let section: TimelineSection | undefined;
   for (const item of items) {
-    if (item.type === "card") {
-      entries.push(item);
+    if (item.type === "day") {
+      section = { key: item.day, date: item.date, entries: [] };
+      sections.push(section);
       continue;
     }
-    for (const group of messageGroups(item.messages, timeZone)) {
-      const first = group[0];
-      if (first === undefined) continue;
-      entries.push({
-        type: "group",
-        messages: group,
-        newDay:
-          previous === undefined ||
-          dayKey(previous.createdAt, timeZone) !==
-            dayKey(first.createdAt, timeZone),
-      });
-      previous = group.at(-1);
+    if (section === undefined) {
+      section = { key: "start", date: undefined, entries: [] };
+      sections.push(section);
+    }
+    if (item.type === "messages") {
+      for (const group of messageGroups(item.messages, timeZone)) {
+        group.forEach((message, position) => {
+          section?.entries.push({
+            type: "message",
+            message,
+            groupStart: position === 0,
+            showTime: position === group.length - 1,
+          });
+        });
+      }
+    } else {
+      section.entries.push(item);
     }
   }
-  return entries;
+  return sections;
+}
+
+function countAfter(messages: readonly MessageDto[], id: string): number {
+  let count = 0;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if ((messages[index]?.id ?? "") <= id) break;
+    count++;
+  }
+  return count;
 }

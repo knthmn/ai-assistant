@@ -11,7 +11,13 @@ function renderPill(status: AgentStatus, compact = false, live = true) {
   return render(
     <ComponentTestingProvider>
       <StreamContext
-        value={{ status, mainUnread: false, failedMessageId: undefined }}
+        value={{
+          status,
+          mainUnread: false,
+          mainReadUpToId: undefined,
+          readFresh: false,
+          failedMessageId: undefined,
+        }}
       >
         <AgentStatusPill compact={compact} live={live} />
       </StreamContext>

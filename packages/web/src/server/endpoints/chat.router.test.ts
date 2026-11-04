@@ -259,6 +259,7 @@ describe("chatRouter.stream", () => {
       type: "threads",
       threads: [],
       mainUnread: false,
+      mainReadUpToId: null,
     });
     return next;
   }
@@ -786,6 +787,7 @@ describe("chatRouter threads", () => {
         type: "threads",
         threads: [],
         mainUnread: false,
+        mainReadUpToId: null,
       });
       await next();
       const { thread, message } = getContainer().cradle;
@@ -794,6 +796,7 @@ describe("chatRouter threads", () => {
         type: "threads",
         threads: [created],
         mainUnread: false,
+        mainReadUpToId: null,
       });
       const sent = message.append({
         author: "user",
@@ -833,7 +836,7 @@ describe("chatRouter threads", () => {
       thread.markRead(created.id, reply.id);
       await expect(next()).resolves.toMatchObject({
         type: "threads",
-        threads: [{ id: created.id, unread: false }],
+        threads: [{ id: created.id, unread: false, readUpToId: reply.id }],
       });
 
       const mainReply = message.append({
@@ -854,6 +857,7 @@ describe("chatRouter threads", () => {
       await expect(next()).resolves.toMatchObject({
         type: "threads",
         mainUnread: false,
+        mainReadUpToId: mainReply.id,
       });
     } finally {
       controller.abort();

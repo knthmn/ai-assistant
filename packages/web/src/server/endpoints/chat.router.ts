@@ -221,6 +221,7 @@ export const chatRouter = {
           type: "threads",
           threads: thread.list({}),
           mainUnread: thread.mainUnread(),
+          mainReadUpToId: thread.mainReadUpToId(),
         } as const;
       }
       function status() {
