@@ -26,7 +26,11 @@ import { client, orpc } from "@/lib/orpc";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
-import { bottomInsets, focusComposerAfterCreate } from "./chatSession";
+import {
+  bottomInsets,
+  focusComposerAfterCreate,
+  startReply,
+} from "./chatSession";
 import {
   type ChatView,
   messagesOptions,
@@ -376,6 +380,14 @@ export function ChatPane({
                   : t`No messages yet. Send a message to start this thread.`
               }
               onMove={view.kind === "new" ? undefined : setMoving}
+              onReply={
+                view.kind === "new"
+                  ? undefined
+                  : (message: MessageDto) => {
+                      startReply(chatKey, message);
+                      focusComposer();
+                    }
+              }
               onLatestSeen={setSeenId}
               unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}
@@ -391,9 +403,9 @@ export function ChatPane({
               chatKey={chatKey}
               label={inPanel ? t`Reply in thread` : undefined}
               placeholder={inPanel ? t`Reply in thread` : undefined}
-              onSend={(text, files) => {
+              onSend={(text, files, replyTo) => {
                 unreadDivider.clear();
-                send(text, files);
+                send(text, files, replyTo);
               }}
               canSend={loaded && !missingThread && !threadFailed && !creating}
               blockedHint={

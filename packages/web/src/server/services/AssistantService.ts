@@ -20,6 +20,7 @@ import {
   type AssistantReply,
   createAssistantExtension,
   formatUserInput,
+  REPLY_TO_NOT_FOUND_TEXT,
   type ReplyError,
 } from "@/server/agent/assistantExtension";
 import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
@@ -187,6 +188,12 @@ export class AssistantService {
         },
       });
     }
+    if (reply.replyTo !== undefined && !message.exists(reply.replyTo)) {
+      return err({
+        type: "MESSAGE_NOT_FOUND",
+        data: { message: REPLY_TO_NOT_FOUND_TEXT },
+      });
+    }
     if (reply.files.length === 0) {
       const invalid = checkImageReferences(reply.text, []);
       if (invalid !== undefined) return err(invalid);
@@ -196,6 +203,7 @@ export class AssistantService {
         thread: reply.thread,
         text: reply.text,
         sourceId: reply.sourceId,
+        replyToId: reply.replyTo,
       });
       return ok({ id: sent.id });
     }
@@ -221,6 +229,7 @@ export class AssistantService {
         thread: reply.thread,
         text: reply.text,
         sourceId: reply.sourceId,
+        replyToId: reply.replyTo,
         files,
       });
       return ok({ id: sent.id });

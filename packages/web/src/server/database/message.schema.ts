@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnySQLiteColumn,
   check,
   index,
   integer,
@@ -19,6 +20,7 @@ export const messageTable = snakeCase.table(
     text: text().notNull(),
     threadId: text().references(() => chatThreadTable.id),
     sourceId: text().unique(),
+    replyToId: text().references((): AnySQLiteColumn => messageTable.id),
     readAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()

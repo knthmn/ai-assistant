@@ -192,6 +192,35 @@ describe("memory extension", () => {
     expect(found[1]).not.toContain("for the trip");
   });
 
+  it("tags a history message that replies to another", async () => {
+    const { message } = getContainer().cradle;
+    const original = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Which visa?",
+    });
+    const answer = message.append({
+      author: "user",
+      level: "normal",
+      text: "The tourist visa",
+      replyToId: original.id,
+    });
+    let found = "";
+    faux.setResponses([
+      call("history_search", { query: "tourist" }),
+      (context) => {
+        found = lastToolText(context);
+        return reply("Tourist");
+      },
+    ]);
+
+    await send("Which visa did I pick?");
+
+    expect(found).toContain(
+      `[message ${answer.id}] [reply to ${original.id}] user: The tourist visa`,
+    );
+  });
+
   it("cuts long history messages and lists their files", async () => {
     const { message, upload } = getContainer().cradle;
     const files = (

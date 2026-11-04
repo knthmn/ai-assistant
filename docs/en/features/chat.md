@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -15,6 +15,8 @@ Open the Chat page and write a message. You can attach files (see [Files in the 
 A message with a web link shows a preview card below the text, with the image, the title, the site and the domain of the first link that has a preview. The card shows up when the server has loaded the page, usually after a few seconds. Links without a preview show only as links.
 
 The chat shows a date above the first message of each day: "Today", "Yesterday", the weekday for the last week, and otherwise the date, in the time zone of your device. The date of the day on screen stays at the top while you scroll. When you open main or a thread that has unread messages (see [Threads](threads.md)), a "New messages" line shows before the first assistant message that you had not seen. The line stays until you close the thread or send a message. When you scroll up more than one screen from the newest message, a "Jump to latest" button shows, with the number of messages that arrived since you scrolled away. If the "New messages" line is still below the screen, the button first goes to that line, and the next tap goes to the newest message.
+
+To reply to a message, select Reply in its toolbar. The toolbar shows when you hover over the message, press and hold it on a touch screen, or move the keyboard focus into the message with Tab. On a touch screen you can also swipe the message to the right. A swipe that starts at the left edge of the screen is the Android back gesture, not a reply. The composer then shows the start of the message above the text field. To cancel, select Cancel reply or press Esc in the text field. The sent message shows a quote of the original above its text. Select the quote to go to the original, also in another thread. The assistant gets the ID of the original and the start of its text with your message, and it can quote a message in its own reply.
 
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 
@@ -38,7 +40,7 @@ Each message has a level:
 
 The chat shows both levels the same way. Only [notifications](notifications.md) differ.
 
-Each user message reaches the assistant with its local time in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). When you wait for work of about two minutes or more, the assistant first sends one short message that says what it does.
+Each user message reaches the assistant with its local time in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). A reply also has a `[reply to <id>]` tag, and the next line is `> ` with the start of the original on one line, at most {{chat.quoteMaxLength}} characters, or `[file] <name>` when the original has no text. The assistant can set `replyTo` in `add_message` to the ID of any chat message, from a `[message <id>]` tag or an earlier `add_message` result. With an unknown ID, the message is not sent. When you wait for work of about two minutes or more, the assistant first sends one short message that says what it does.
 
 The app keeps two records. The chat messages are in `persist/db/app.sqlite`: this is what you see. The assistant's transcript, with its tool calls and its context, is in `persist/db/agent.sqlite`. The assistant searches the chat messages with `history_search` (see [Memory](memory.md)).
 

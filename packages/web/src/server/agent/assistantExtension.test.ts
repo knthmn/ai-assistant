@@ -3,6 +3,11 @@ import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import {
+  type MessageDto,
+  QUOTE_EXCERPT_MAX_LENGTH,
+  quoteExcerpt,
+} from "@/definitions/message.defn";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
 import {
   createAssistantExtension,
@@ -38,6 +43,7 @@ describe("formatUserInput", () => {
         clientKey: null,
         files: [],
         linkCard: null,
+        replyTo: null,
         createdAt: new Date("2026-10-18T03:02:00Z"),
         readAt: null,
       },
@@ -62,6 +68,7 @@ describe("formatUserInput", () => {
         clientKey: null,
         files: [],
         linkCard: null,
+        replyTo: null,
         createdAt: new Date("2026-01-05T15:07:00Z"),
         readAt: null,
       },
@@ -95,6 +102,7 @@ describe("formatUserInput", () => {
           },
         ],
         linkCard: null,
+        replyTo: null,
         createdAt: new Date("2026-01-05T15:07:00Z"),
         readAt: null,
       },
@@ -104,6 +112,96 @@ describe("formatUserInput", () => {
     expect(input).toBe(
       "[2026-01-05 15:07 +00:00] [thread 01900001-0000-7000-8000-000000000051 (untitled)] [message 01900001-0000-7000-8000-00000000004f]\n[file] /app/uploads/01900001-0000-7000-8000-000000000050/photo.png (image/png, 2.5 MB)",
     );
+  });
+});
+
+describe("formatUserInput replies", () => {
+  const base: Omit<MessageDto, "replyTo"> = {
+    id: "01900001-0000-7000-8000-00000000004f",
+    author: "user",
+    level: "normal",
+    text: "Yes",
+    threadId: null,
+    clientKey: null,
+    files: [],
+    linkCard: null,
+    createdAt: new Date("2026-01-05T15:07:00Z"),
+    readAt: null,
+  };
+  let timeZone: string | undefined;
+
+  beforeEach(() => {
+    timeZone = process.env["TZ"];
+  });
+
+  afterEach(() => {
+    if (timeZone === undefined) {
+      delete process.env["TZ"];
+    } else {
+      process.env["TZ"] = timeZone;
+    }
+  });
+
+  it("adds the reply tag and a one-line quote of the original", () => {
+    process.env["TZ"] = "UTC";
+
+    const input = formatUserInput(
+      {
+        ...base,
+        replyTo: {
+          id: "01900001-0000-7000-8000-000000000040",
+          author: "assistant",
+          excerpt: "Dinner at 7?",
+          threadId: null,
+          file: null,
+        },
+      },
+      null,
+    );
+
+    expect(input).toBe(
+      "[2026-01-05 15:07 +00:00] [thread main] [message 01900001-0000-7000-8000-00000000004f] [reply to 01900001-0000-7000-8000-000000000040]\n> Dinner at 7?\nYes",
+    );
+  });
+
+  it("quotes the first file of an original without text", () => {
+    process.env["TZ"] = "UTC";
+
+    const input = formatUserInput(
+      {
+        ...base,
+        replyTo: {
+          id: "01900001-0000-7000-8000-000000000040",
+          author: "user",
+          excerpt: "",
+          threadId: null,
+          file: {
+            id: "01900001-0000-7000-8000-000000000041",
+            name: "photo.png",
+            size: 10,
+            mediaType: "image/png",
+            width: null,
+            height: null,
+          },
+        },
+      },
+      null,
+    );
+
+    expect(input.split("\n")[1]).toBe("> [file] photo.png");
+  });
+});
+
+describe("quoteExcerpt", () => {
+  it("joins lines and cuts the text at the limit", () => {
+    expect(quoteExcerpt("  one\n\n two\tthree ")).toBe("one two three");
+    const long = quoteExcerpt("a".repeat(150) + " " + "b".repeat(100));
+    expect(Array.from(long)).toHaveLength(QUOTE_EXCERPT_MAX_LENGTH);
+    expect(long.endsWith("b…")).toBe(true);
+  });
+
+  it("counts emoji as one character", () => {
+    expect(quoteExcerpt("😀".repeat(3), 2)).toBe("😀…");
   });
 });
 

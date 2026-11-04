@@ -18,6 +18,29 @@ export const MessageLevel = z.enum(messageLevels);
 export type MessageLevel = z.infer<typeof MessageLevel>;
 
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
+export const QUOTE_EXCERPT_MAX_LENGTH = 200;
+
+export function quoteExcerpt(
+  text: string,
+  maxLength = QUOTE_EXCERPT_MAX_LENGTH,
+): string {
+  const flat = text.replaceAll(/\s+/gu, " ").trim();
+  const chars = Array.from(flat);
+  if (chars.length <= maxLength) return flat;
+  return `${chars
+    .slice(0, maxLength - 1)
+    .join("")
+    .trimEnd()}…`;
+}
+
+export const MessageQuoteDto = z.object({
+  id: z.uuid(),
+  author: MessageAuthor,
+  excerpt: z.string(),
+  threadId: z.uuid().nullable(),
+  file: AttachmentDto.nullable(),
+});
+export type MessageQuoteDto = z.infer<typeof MessageQuoteDto>;
 
 export const MessageDto = z.object({
   id: z.uuid(),
@@ -28,6 +51,7 @@ export const MessageDto = z.object({
   clientKey: z.uuid().nullable(),
   files: z.array(AttachmentDto),
   linkCard: LinkCardDto.nullable(),
+  replyTo: MessageQuoteDto.nullable(),
   createdAt: z.date(),
   readAt: z.date().nullable(),
 });
@@ -38,6 +62,7 @@ export const MessageCreateInput = z
     text: z.string().trim().max(MESSAGE_TEXT_MAX_LENGTH),
     thread: ThreadTarget.default("main"),
     clientKey: z.uuid().toLowerCase(),
+    replyTo: z.uuid().toLowerCase().optional(),
     files: z
       .array(z.file().max(FILE_MAX_BYTES))
       .max(FILES_PER_MESSAGE_MAX)

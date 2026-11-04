@@ -1,7 +1,12 @@
 import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
-import { CircleCheckIcon, type LucideIcon, SpoolIcon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  type LucideIcon,
+  ReplyIcon,
+  SpoolIcon,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
@@ -25,7 +30,9 @@ import { filesOutsideText } from "@/lib/markdownImages";
 import { FileChip } from "./FileChip";
 import { LinkPreviewCard } from "./LinkPreviewCard";
 import { useOpenMedia } from "./mediaViewerControls";
+import { MessageQuote } from "./MessageQuote";
 import type { PendingMessage } from "./usePendingMessages";
+import { type SwipeHandlers, useSwipeReply } from "./useSwipeReply";
 
 const FOCUS_CLASS =
   "rounded-lg outline-none focus:outline-2 focus:outline-offset-4 focus:outline-ring";
@@ -33,6 +40,8 @@ const PRESS_CLASS =
   "data-pressing:select-none data-pressing:[-webkit-touch-callout:none]";
 const HIGHLIGHT_CLASS =
   "rounded-lg ring-2 ring-ring/60 ring-offset-4 ring-offset-background";
+const SWIPE_CLASS =
+  "touch-pan-y touch-pinch-zoom transition-[translate] duration-200 ease-out data-swiping:transition-none motion-reduce:transition-none";
 
 export function MessageBubble({
   message,
@@ -42,6 +51,7 @@ export function MessageBubble({
   toolbarTabbable = false,
   onToolbarFocus,
   onMove,
+  onReply,
 }: {
   onToolbarFocus?: ((messageId: string) => void) | undefined;
   message: MessageDto;
@@ -50,6 +60,7 @@ export function MessageBubble({
   highlighted?: boolean;
   toolbarTabbable?: boolean;
   onMove?: ((message: MessageDto) => void) | undefined;
+  onReply?: ((message: MessageDto) => void) | undefined;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -87,29 +98,59 @@ export function MessageBubble({
       document.removeEventListener("pointerdown", dismiss);
     };
   }, [pressed]);
-  const toolbar = onMove !== undefined && (
+  const swipeIconRef = useRef<HTMLSpanElement>(null);
+  const reply =
+    onReply === undefined
+      ? undefined
+      : () => {
+          setPressed(false);
+          onReply(message);
+        };
+  const swipe = useSwipeReply(reply, swipeIconRef);
+  const actions: MessageAction[] = [
+    ...(reply === undefined
+      ? []
+      : [{ label: t`Reply`, icon: ReplyIcon, onSelect: reply }]),
+    ...(onMove === undefined
+      ? []
+      : [
+          {
+            label: t`Move to thread`,
+            icon: SpoolIcon,
+            onSelect: () => {
+              setPressed(false);
+              onMove(message);
+            },
+          },
+        ]),
+  ];
+  const hasActions = actions.length > 0;
+  const toolbar = hasActions && (
     <MessageToolbar
       shown={pressed}
       tabbable={toolbarTabbable}
       onFocus={() => {
         onToolbarFocus?.(message.id);
       }}
-      actions={[
-        {
-          label: t`Move to thread`,
-          icon: SpoolIcon,
-          onSelect: () => {
-            setPressed(false);
-            onMove(message);
-          },
-        },
-      ]}
+      actions={actions}
     />
+  );
+  const swipeIcon = swipe !== undefined && (
+    <span
+      ref={swipeIconRef}
+      aria-hidden
+      className="pointer-events-none absolute top-1/2 left-0 flex size-8 -translate-x-full -translate-y-1/2 items-center justify-center rounded-full bg-muted text-muted-foreground opacity-0"
+    >
+      <ReplyIcon className="size-4" />
+    </span>
   );
   const articleProps = {
     ref: articleRef,
-    ...(onMove === undefined ? {} : longPress),
+    ...withSwipe(hasActions ? longPress : {}, swipe),
   };
+  const quote = message.replyTo !== null && (
+    <MessageQuote quote={message.replyTo} />
+  );
 
   if (message.author === "assistant") {
     return (
@@ -120,12 +161,17 @@ export function MessageBubble({
           "group relative flex flex-col gap-1",
           PRESS_CLASS,
           FOCUS_CLASS,
+          swipe !== undefined && SWIPE_CLASS,
           highlighted && HIGHLIGHT_CLASS,
         )}
       >
         <span className="sr-only">
           <Trans>The assistant said:</Trans>
         </span>
+        {swipeIcon}
+        {quote !== false && (
+          <div className="flex max-w-[85%] justify-start">{quote}</div>
+        )}
         <Markdown
           id={message.id}
           text={message.text}
@@ -150,6 +196,9 @@ export function MessageBubble({
       text={message.text}
       messageId={message.id}
       highlighted={highlighted}
+      swipeable={swipe !== undefined}
+      before={swipeIcon}
+      quote={quote}
       attachments={<StoredAttachments files={message.files} align="end" />}
       card={
         message.linkCard !== null && (
@@ -192,6 +241,14 @@ export function PendingBubble({
     <UserBubble
       text={message.text}
       className={failed ? "" : "opacity-60"}
+      quote={
+        message.replyTo !== null && (
+          <MessageQuote
+            quote={message.replyTo}
+            className={failed ? "" : "opacity-60"}
+          />
+        )
+      }
       attachments={
         <PendingAttachments
           files={message.files}
@@ -226,7 +283,10 @@ function UserBubble({
   text,
   messageId,
   highlighted = false,
+  swipeable = false,
   className,
+  before,
+  quote,
   attachments,
   card,
   toolbar,
@@ -234,6 +294,9 @@ function UserBubble({
   marker,
   children,
 }: {
+  swipeable?: boolean;
+  before?: React.ReactNode;
+  quote?: React.ReactNode;
   card?: React.ReactNode;
   toolbar?: React.ReactNode;
   marker?: React.ReactNode;
@@ -252,17 +315,20 @@ function UserBubble({
       data-message-id={messageId}
       {...articleProps}
       className={cn(
-        "group flex flex-col items-end gap-1",
+        "group relative flex flex-col items-end gap-1",
         PRESS_CLASS,
         FOCUS_CLASS,
+        swipeable && SWIPE_CLASS,
         highlighted && HIGHLIGHT_CLASS,
       )}
     >
       <span className="sr-only">
         <Trans>You said:</Trans>
       </span>
+      {before}
       <div className="flex max-w-[85%] flex-row-reverse items-end gap-1.5">
         <div className="relative flex min-w-0 flex-col items-end gap-1">
+          {quote}
           {attachments}
           {text !== "" && (
             <p
@@ -350,6 +416,33 @@ function useLongPress(
   };
 }
 
+function withSwipe(
+  handlers: React.HTMLAttributes<HTMLElement>,
+  swipe: SwipeHandlers | undefined,
+): React.HTMLAttributes<HTMLElement> {
+  if (swipe === undefined) return handlers;
+  return {
+    ...handlers,
+    onPointerDown: (event) => {
+      handlers.onPointerDown?.(event);
+      swipe.onPointerDown(event);
+    },
+    onPointerMove: (event) => {
+      handlers.onPointerMove?.(event);
+      swipe.onPointerMove(event);
+    },
+    onPointerUp: (event) => {
+      handlers.onPointerUp?.(event);
+      swipe.onPointerUp(event);
+    },
+    onPointerCancel: (event) => {
+      handlers.onPointerCancel?.(event);
+      swipe.onPointerCancel(event);
+    },
+    onClickCapture: swipe.onClickCapture,
+  };
+}
+
 interface MessageAction {
   label: string;
   icon: LucideIcon;
@@ -390,7 +483,7 @@ function MessageToolbar({
         event.preventDefault();
         button.focus();
       }}
-      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-shown:pointer-events-auto data-shown:opacity-100 motion-reduce:transition-none"
+      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 data-shown:pointer-events-auto data-shown:opacity-100 motion-reduce:transition-none"
     >
       {actions.map((action, index) => (
         <Tooltip key={action.label}>

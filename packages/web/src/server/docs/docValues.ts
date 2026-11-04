@@ -5,6 +5,7 @@ import {
 } from "@/definitions/attachment.defn";
 import { INSTRUCTIONS_MAX_LENGTH } from "@/definitions/instructions.defn";
 import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
+import { QUOTE_EXCERPT_MAX_LENGTH } from "@/definitions/message.defn";
 import {
   ENDPOINT_CONTEXT_WINDOW_MAX,
   ENDPOINT_CONTEXT_WINDOW_MIN,
@@ -155,6 +156,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "linkPreviews.retryAfter": formatDuration(LINK_PREVIEW_RETRY_AFTER_MS),
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
+  "chat.quoteMaxLength": formatCount(QUOTE_EXCERPT_MAX_LENGTH),
   "models.contextBudget": formatCount(CONTEXT_BUDGET_TOKENS),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
   "models.endpointsMax": formatCount(ENDPOINTS_MAX),

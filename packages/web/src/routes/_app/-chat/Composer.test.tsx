@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -20,9 +21,10 @@ import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
 } from "@/definitions/attachment.defn";
+import type { MessageDto, MessageQuoteDto } from "@/definitions/message.defn";
 import { CameraDeniedError } from "@/lib/camera";
 
-import { clearChatSession } from "./chatSession";
+import { cancelReply, clearChatSession, startReply } from "./chatSession";
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
 import { useAttachments } from "./useAttachments";
@@ -80,11 +82,13 @@ function file(name: string, options: { type?: string; size?: number } = {}) {
   return created;
 }
 
-function Harness({
-  onSend,
-}: {
-  onSend: (text: string, files: File[]) => void;
-}) {
+type OnSend = (
+  text: string,
+  files: File[],
+  replyTo: MessageQuoteDto | null,
+) => void;
+
+function Harness({ onSend }: { onSend: OnSend }) {
   const attachments = useAttachments("test");
   return (
     <FileDropZone onFiles={attachments.add}>
@@ -100,7 +104,7 @@ function Harness({
 }
 
 function renderComposer() {
-  const onSend = vi.fn<(text: string, files: File[]) => void>();
+  const onSend = vi.fn<OnSend>();
   const { container } = render(<Harness onSend={onSend} />, {
     wrapper: ComponentTestingProvider,
   });
@@ -154,7 +158,7 @@ describe("Composer attachments", () => {
     choose(input, [notes]);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    expect(onSend).toHaveBeenCalledWith("", [notes]);
+    expect(onSend).toHaveBeenCalledWith("", [notes], null);
     expect(attachedNames()).toEqual([]);
   });
 
@@ -502,5 +506,74 @@ describe("Composer attach menu", () => {
     expect(
       screen.queryByRole("button", { name: "Open app settings" }),
     ).toBeNull();
+  });
+});
+
+describe("Composer reply", () => {
+  const original: MessageDto = {
+    id: "0198f2a0-0000-7000-8000-0000000000aa",
+    author: "assistant",
+    level: "normal",
+    text: "Dinner\nat 7?",
+    threadId: null,
+    clientKey: null,
+    files: [],
+    linkCard: null,
+    replyTo: null,
+    createdAt: new Date(0),
+    readAt: null,
+  };
+
+  afterEach(() => {
+    cleanup();
+    clearChatSession();
+  });
+
+  it("shows the reply bar of its chat only and sends the quote once", () => {
+    startReply("other", original);
+    const { onSend, textarea } = renderComposer();
+    expect(screen.queryByText("Dinner at 7?")).toBeNull();
+
+    act(() => {
+      startReply("test", original);
+    });
+
+    expect(screen.getByText("Dinner at 7?")).toBeTruthy();
+    expect(screen.getByText("In reply to the assistant:")).toBeTruthy();
+    expect(textarea).toHaveAccessibleDescription(
+      /^In reply to the assistant: Dinner at 7\?\s*$/u,
+    );
+    fireEvent.change(textarea, { target: { value: "Yes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(onSend).toHaveBeenCalledWith("Yes", [], {
+      id: original.id,
+      author: "assistant",
+      excerpt: "Dinner at 7?",
+      threadId: null,
+      file: null,
+    });
+    expect(screen.queryByText("Dinner at 7?")).toBeNull();
+    cancelReply("other");
+  });
+
+  it("cancels the reply with the button and with Escape", () => {
+    startReply("test", original);
+    const { onSend, textarea } = renderComposer();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel reply" }));
+
+    expect(screen.queryByText("Dinner at 7?")).toBeNull();
+    expect(document.activeElement).toBe(textarea);
+
+    act(() => {
+      startReply("test", original);
+    });
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(screen.queryByText("Dinner at 7?")).toBeNull();
+
+    fireEvent.change(textarea, { target: { value: "Plain" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("Plain", [], null);
   });
 });

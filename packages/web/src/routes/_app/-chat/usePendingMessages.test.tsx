@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
       clientKey: string;
       files: File[];
       thread: unknown;
+      replyTo?: string;
     }) => unknown
   >(),
 }));
@@ -62,6 +63,7 @@ describe("usePendingMessages", () => {
         clientKey,
         files: [],
         linkCard: null,
+        replyTo: null,
         createdAt: new Date(0),
         readAt: null,
       } satisfies MessageDto),
@@ -95,6 +97,28 @@ describe("usePendingMessages", () => {
     expect(
       queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
     ).toMatchObject([{ text: "Hello", clientKey: failed.clientKey }]);
+  });
+
+  it("sends the ID of the quoted message and keeps the quote while it sends", () => {
+    mocks.send.mockReturnValue(new Promise(() => undefined));
+    const { result } = render();
+    const quote = {
+      id: "01900002-0000-7000-8000-000000000000",
+      author: "assistant" as const,
+      excerpt: "Dinner at 7?",
+      threadId: null,
+      file: null,
+    };
+
+    act(() => {
+      result.current.send("Yes", [], quote);
+    });
+
+    expect(result.current.pending[0]?.replyTo).toEqual(quote);
+    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
+      text: "Yes",
+      replyTo: quote.id,
+    });
   });
 
   it("removes a discarded message", async () => {
@@ -155,6 +179,7 @@ describe("usePendingMessages", () => {
       clientKey,
       files: [],
       linkCard: null,
+      replyTo: null,
       createdAt: new Date(0),
       readAt: null,
     });

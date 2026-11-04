@@ -95,6 +95,7 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
     clientKey: null,
     files: [],
     linkCard: null,
+    replyTo: null,
     createdAt: new Date(0),
     readAt: null,
   };
@@ -381,6 +382,7 @@ describe("MessageList", () => {
             thread: "main",
             text: "New",
             files: [],
+            replyTo: null,
             state: "sending",
           },
         ]}
@@ -561,6 +563,7 @@ describe("MessageList", () => {
           thread: "main",
           text: "New",
           files: [],
+          replyTo: null,
           state: "sending",
         },
       ],

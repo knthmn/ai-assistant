@@ -1,5 +1,11 @@
 import { useSyncExternalStore } from "react";
 
+import {
+  type MessageDto,
+  type MessageQuoteDto,
+  quoteExcerpt,
+} from "@/definitions/message.defn";
+
 import type { PendingMessage } from "./usePendingMessages";
 
 export const MAIN_CHAT = "main";
@@ -204,6 +210,30 @@ export function usePendingList(key: string): readonly PendingMessage[] {
   return useKeyed(pendingMessages, key);
 }
 
+export function quoteOf(message: MessageDto): MessageQuoteDto {
+  return {
+    id: message.id,
+    author: message.author,
+    excerpt: quoteExcerpt(message.text),
+    threadId: message.threadId,
+    file: message.files[0] ?? null,
+  };
+}
+
+const replyTargets = new KeyedStore<MessageQuoteDto | undefined>(undefined);
+
+export function startReply(key: string, message: MessageDto) {
+  replyTargets.set(key, quoteOf(message));
+}
+
+export function cancelReply(key: string) {
+  replyTargets.set(key, undefined);
+}
+
+export function useReplyTarget(key: string): MessageQuoteDto | undefined {
+  return useKeyed(replyTargets, key);
+}
+
 const replyFailure = new ValueStore<string | undefined>(undefined);
 
 export function setReplyFailure(messageId: string | undefined) {
@@ -278,6 +308,7 @@ export function clearChatSession() {
   attachmentProblems.clear();
   attachmentAnnouncements.clear();
   pendingMessages.clear();
+  replyTargets.clear();
   setReplyFailure(undefined);
   streamEndedAt = undefined;
   scrollPositions.clear();

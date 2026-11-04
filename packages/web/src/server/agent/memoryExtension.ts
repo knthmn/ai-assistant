@@ -190,7 +190,7 @@ function formatHistoryMessage(message: MessageDto): string {
       ? `${message.text.slice(0, HISTORY_TEXT_MAX_LENGTH)} [cut; ${String(message.text.length)} characters in total]`
       : message.text;
   const files = message.files.map((file) => `\n[file] ${file.name}`).join("");
-  return `[${formatLocalTime(message.createdAt)}] [thread ${message.threadId ?? MAIN_THREAD}] [message ${message.id}] ${message.author}: ${body}${files}`;
+  return `[${formatLocalTime(message.createdAt)}] [thread ${message.threadId ?? MAIN_THREAD}] [message ${message.id}]${message.replyTo === null ? "" : ` [reply to ${message.replyTo.id}]`} ${message.author}: ${body}${files}`;
 }
 
 function parseDate(value: string | undefined): Date | undefined | null {

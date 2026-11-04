@@ -1,5 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { AttachmentDto } from "@/definitions/attachment.defn";
@@ -48,6 +55,7 @@ function message(files: AttachmentDto[]): MessageDto {
     clientKey: null,
     files,
     linkCard: null,
+    replyTo: null,
     createdAt: new Date(0),
     readAt: null,
   };
@@ -169,5 +177,176 @@ describe("MessageBubble link preview", () => {
     fireEvent.error(image);
     expect(link.querySelector("img")).toBeNull();
     expect(link).toHaveTextContent("A post");
+  });
+});
+
+describe("MessageBubble reply", () => {
+  const vibrate = vi.fn<(pattern: number) => boolean>(() => true);
+
+  beforeEach(() => {
+    vibrate.mockClear();
+    Object.defineProperty(navigator, "vibrate", {
+      configurable: true,
+      value: vibrate,
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "vibrate");
+  });
+
+  function renderReplyable(author: MessageDto["author"] = "user") {
+    const onReply = vi.fn<(message: MessageDto) => void>();
+    const shown = { ...message([]), author, text: "Hello" };
+    const { container } = render(
+      <MessageBubble message={shown} onReply={onReply} />,
+      { wrapper: ComponentTestingProvider },
+    );
+    const article = container.querySelector("article");
+    if (article === null) throw new Error("no article");
+    return { onReply, article, shown };
+  }
+
+  function drag(
+    target: HTMLElement,
+    path: [number, number][],
+    pointerType = "touch",
+  ) {
+    const [start, ...moves] = path;
+    if (start === undefined) throw new Error("empty path");
+    const init = { pointerId: 1, pointerType, isPrimary: true };
+    fireEvent.pointerDown(target, {
+      ...init,
+      clientX: start[0],
+      clientY: start[1],
+    });
+    for (const [x, y] of moves) {
+      fireEvent.pointerMove(target, { ...init, clientX: x, clientY: y });
+    }
+    const end = moves.at(-1) ?? start;
+    fireEvent.pointerUp(target, { ...init, clientX: end[0], clientY: end[1] });
+  }
+
+  it("offers Reply in the message toolbar", () => {
+    const { onReply, shown } = renderReplyable("assistant");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+
+    expect(onReply).toHaveBeenCalledWith(shown);
+  });
+
+  it.each(["user", "assistant"] as const)(
+    "starts a reply when a %s message is swiped right past the threshold",
+    (author) => {
+      const { onReply, article, shown } = renderReplyable(author);
+
+      drag(article, [
+        [100, 200],
+        [130, 202],
+        [180, 204],
+        [200, 204],
+      ]);
+
+      expect(onReply).toHaveBeenCalledExactlyOnceWith(shown);
+      expect(vibrate).toHaveBeenCalledTimes(1);
+      expect(article.style.translate).toBe("");
+    },
+  );
+
+  it("moves the message with the finger and springs back", () => {
+    const { article } = renderReplyable();
+
+    fireEvent.pointerDown(article, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 100,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(article, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 140,
+      clientY: 200,
+    });
+
+    expect(article.style.translate).toBe("40px 0");
+    expect(article).toHaveAttribute("data-swiping");
+
+    fireEvent.pointerCancel(article, { pointerId: 1, pointerType: "touch" });
+
+    expect(article.style.translate).toBe("");
+    expect(article).not.toHaveAttribute("data-swiping");
+  });
+
+  it.each([
+    [
+      "a short swipe",
+      [
+        [100, 200],
+        [150, 200],
+      ],
+      "touch",
+    ],
+    [
+      "a swipe from the screen edge",
+      [
+        [10, 200],
+        [120, 200],
+      ],
+      "touch",
+    ],
+    [
+      "a mostly vertical drag",
+      [
+        [100, 200],
+        [108, 230],
+        [200, 240],
+      ],
+      "touch",
+    ],
+    [
+      "a swipe to the left",
+      [
+        [200, 200],
+        [100, 200],
+      ],
+      "touch",
+    ],
+    [
+      "a mouse drag",
+      [
+        [100, 200],
+        [200, 200],
+      ],
+      "mouse",
+    ],
+  ] as const)("ignores %s", (_name, path, pointerType) => {
+    const { onReply, article } = renderReplyable();
+
+    drag(
+      article,
+      path.map(([x, y]) => [x, y]),
+      pointerType,
+    );
+
+    expect(onReply).not.toHaveBeenCalled();
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("blocks the click that ends a swipe", () => {
+    const { article } = renderReplyable();
+    const clicked = vi.fn();
+    article.addEventListener("click", clicked);
+
+    drag(article, [
+      [100, 200],
+      [200, 200],
+    ]);
+    fireEvent.click(article);
+    fireEvent.click(article);
+
+    expect(clicked).toHaveBeenCalledTimes(1);
   });
 });

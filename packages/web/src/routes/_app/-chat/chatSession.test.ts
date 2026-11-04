@@ -1,17 +1,22 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { MessageDto } from "@/definitions/message.defn";
+
 import {
   attachments,
+  cancelReply,
   clearChatSession,
   onSignedOutElsewhere,
   scrollPositions,
   setDraft,
   setReplyFailure,
   signOutChatSession,
+  startReply,
   useAttachmentItems,
   useDraft,
   useReplyFailure,
+  useReplyTarget,
 } from "./chatSession";
 
 describe("chat session", () => {
@@ -31,6 +36,57 @@ describe("chat session", () => {
     expect(result.current).toBe("Hello");
     expect(window.localStorage.getItem("chat-draft:a")).toBe("Hello");
     expect(renderHook(() => useDraft("b")).result.current).toBe("");
+  });
+
+  it("keeps a reply target per chat until it is cancelled or the session clears", () => {
+    const message: MessageDto = {
+      id: "0198f2a0-0000-7000-8000-0000000000aa",
+      author: "user",
+      level: "normal",
+      text: "",
+      threadId: "0198f2a0-0000-7000-8000-0000000000cc",
+      clientKey: null,
+      files: [
+        {
+          id: "0198f2a0-0000-7000-8000-0000000000f1",
+          name: "a.pdf",
+          size: 1,
+          mediaType: "application/pdf",
+          width: null,
+          height: null,
+        },
+      ],
+      linkCard: null,
+      replyTo: null,
+      createdAt: new Date(0),
+      readAt: null,
+    };
+    const a = renderHook(() => useReplyTarget("a"));
+    const b = renderHook(() => useReplyTarget("b"));
+
+    act(() => {
+      startReply("a", message);
+    });
+
+    expect(a.result.current).toEqual({
+      id: message.id,
+      author: "user",
+      excerpt: "",
+      threadId: message.threadId,
+      file: message.files[0],
+    });
+    expect(b.result.current).toBeUndefined();
+
+    act(() => {
+      cancelReply("a");
+    });
+    expect(a.result.current).toBeUndefined();
+
+    act(() => {
+      startReply("b", message);
+      clearChatSession();
+    });
+    expect(b.result.current).toBeUndefined();
   });
 
   it("reads a draft stored before the page loaded", () => {

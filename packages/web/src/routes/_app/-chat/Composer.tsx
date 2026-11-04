@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react";
 import { useLingui as useLinguiMacro } from "@lingui/react/macro";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, XIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -14,12 +14,16 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { textLinkClass } from "@/components/ui/text-link";
-import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
+import {
+  MESSAGE_TEXT_MAX_LENGTH,
+  type MessageQuoteDto,
+} from "@/definitions/message.defn";
 import { openNativeAppSettings } from "@/lib/camera";
 
 import { AttachButton } from "./AttachButton";
-import { setDraft, useDraft } from "./chatSession";
+import { cancelReply, setDraft, useDraft, useReplyTarget } from "./chatSession";
 import { FileChip } from "./FileChip";
+import { QuoteBar } from "./MessageQuote";
 import type { Attachments } from "./useAttachments";
 import { useCompositionGuard } from "./useCompositionGuard";
 
@@ -39,7 +43,11 @@ export function Composer({
   label?: string | undefined;
   placeholder?: string | undefined;
   chatKey: string;
-  onSend: (text: string, files: File[]) => void;
+  onSend: (
+    text: string,
+    files: File[],
+    replyTo: MessageQuoteDto | null,
+  ) => void;
   canSend: boolean;
   blockedHint?: string | undefined;
   attachments: Attachments;
@@ -48,6 +56,8 @@ export function Composer({
   const { t } = useLinguiMacro();
   const { i18n } = useLingui();
   const text = useDraft(chatKey);
+  const replyTo = useReplyTarget(chatKey);
+  const replyId = useId();
   function setText(value: string) {
     setDraft(chatKey, value);
   }
@@ -96,8 +106,9 @@ export function Composer({
       textareaRef.current?.focus();
       return;
     }
-    onSend(trimmed, attachments.files);
+    onSend(trimmed, attachments.files, replyTo ?? null);
     setText("");
+    cancelReply(chatKey);
     setAttempted(false);
     attachments.clear();
   }
@@ -119,6 +130,16 @@ export function Composer({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (
+      event.key === "Escape" &&
+      replyTo !== undefined &&
+      !composition.isComposing(event)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelReply(chatKey);
+      return;
+    }
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
@@ -142,6 +163,23 @@ export function Composer({
       className="px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:pb-4"
     >
       <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col gap-2 rounded-2xl bg-card p-2 shadow-md has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring/40 has-[textarea[aria-invalid=true]]:ring-2 has-[textarea[aria-invalid=true]]:ring-destructive/60">
+        {replyTo !== undefined && (
+          <div className="flex items-center gap-1">
+            <QuoteBar id={replyId} quote={replyTo} />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-adaptive"
+              aria-label={t`Cancel reply`}
+              onClick={() => {
+                cancelReply(chatKey);
+                textareaRef.current?.focus();
+              }}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        )}
         {attachments.items.length > 0 && (
           <ul
             aria-label={t`Attached files`}
@@ -174,7 +212,9 @@ export function Composer({
           {...composition.handlers}
           aria-label={label ?? t`Message`}
           aria-invalid={tooLong}
-          aria-describedby={hintId}
+          aria-describedby={
+            replyTo === undefined ? hintId : `${replyId} ${hintId}`
+          }
           placeholder={placeholder ?? t`Message the assistant`}
           rows={1}
           autoComplete="off"

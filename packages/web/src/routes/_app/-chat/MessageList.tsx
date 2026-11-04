@@ -52,6 +52,7 @@ export function MessageList({
   cards = [],
   emptyText,
   onMove,
+  onReply,
   onLatestSeen,
   unreadAfter,
   label,
@@ -74,6 +75,7 @@ export function MessageList({
   cards?: readonly ThreadSummaryDto[];
   emptyText?: string | undefined;
   onMove?: ((message: MessageDto) => void) | undefined;
+  onReply?: ((message: MessageDto) => void) | undefined;
   onLatestSeen?: ((messageId: string) => void) | undefined;
   unreadAfter?: string | null | undefined;
 }) {
@@ -386,7 +388,7 @@ export function MessageList({
           maskPosition: "left top, right top",
           maskRepeat: "no-repeat",
         }}
-        className="relative h-full overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:1rem] focus-visible:ring-inset"
+        className="relative h-full overflow-x-hidden overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:1rem] focus-visible:ring-inset"
       >
         <div
           ref={contentRef}
@@ -473,6 +475,7 @@ export function MessageList({
                       toolbarTabbable={message.id === toolbarStop}
                       onToolbarFocus={setToolbarChoice}
                       onMove={onMove}
+                      onReply={onReply}
                     />
                   </div>
                 );

@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { v4 } from "uuid";
 
-import type { MessageDto } from "@/definitions/message.defn";
+import type { MessageDto, MessageQuoteDto } from "@/definitions/message.defn";
 import { type ThreadTarget, threadRefOf } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
@@ -18,6 +18,7 @@ export type PendingMessage = {
   thread: ThreadTarget;
   text: string;
   files: File[];
+  replyTo: MessageQuoteDto | null;
   state: "sending" | "failed";
 };
 
@@ -46,9 +47,15 @@ async function submit(
   entry: Omit<PendingMessage, "state">,
 ) {
   const { chatKey, queryClient, onSent } = target;
-  const { clientKey, text, files, thread } = entry;
+  const { clientKey, text, files, thread, replyTo } = entry;
   try {
-    const message = await client.chat.send({ text, clientKey, files, thread });
+    const message = await client.chat.send({
+      text,
+      clientKey,
+      files,
+      thread,
+      ...(replyTo === null ? {} : { replyTo: replyTo.id }),
+    });
     queryClient.setQueryData<ThreadData>(
       messagesOptions(threadRefOf(message.threadId)).queryKey,
       (data) => insertMessage(data, message),
@@ -71,8 +78,12 @@ export function usePendingMessages(
   const pending = usePendingList(chatKey);
   const target: SendTarget = { chatKey, queryClient, onSent };
 
-  function send(text: string, files: File[] = []) {
-    const entry = { clientKey: v4(), thread, text, files };
+  function send(
+    text: string,
+    files: File[] = [],
+    replyTo: MessageQuoteDto | null = null,
+  ) {
+    const entry = { clientKey: v4(), thread, text, files, replyTo };
     pendingMessages.update(chatKey, (current) => [
       ...current,
       { ...entry, state: "sending" },

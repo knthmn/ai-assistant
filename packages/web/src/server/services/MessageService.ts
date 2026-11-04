@@ -13,13 +13,15 @@ import {
 import { v7 } from "uuid";
 
 import type { AttachmentDto } from "@/definitions/attachment.defn";
-import type {
-  MessageAuthor,
-  MessageDto,
-  MessageLevel,
-  MessagePageDto,
-  MessageQuery,
-  MessageReadDto,
+import {
+  type MessageAuthor,
+  type MessageDto,
+  type MessageLevel,
+  type MessagePageDto,
+  type MessageQuery,
+  type MessageQuoteDto,
+  type MessageReadDto,
+  quoteExcerpt,
 } from "@/definitions/message.defn";
 import {
   MAIN_THREAD,
@@ -45,6 +47,7 @@ const messageColumns = {
   text: messageTable.text,
   threadId: messageTable.threadId,
   sourceId: messageTable.sourceId,
+  replyToId: messageTable.replyToId,
   createdAt: messageTable.createdAt,
   readAt: messageTable.readAt,
 };
@@ -76,6 +79,7 @@ export class MessageService {
       text: string;
       thread?: ThreadTarget;
       files?: readonly StagedFile[];
+      replyToId?: string | undefined;
     } & (
       | { sourceId?: string; clientKey?: never }
       | { clientKey: string; sourceId?: never }
@@ -116,6 +120,7 @@ export class MessageService {
           text: input.text,
           threadId,
           sourceId: sourceId ?? null,
+          replyToId: input.replyToId ?? null,
         })
         .returning(messageColumns)
         .get();
@@ -208,6 +213,16 @@ export class MessageService {
       .flatMap((row) =>
         row.readAt === null ? [] : [{ id: row.id, readAt: row.readAt }],
       );
+  }
+
+  public exists(id: string): boolean {
+    return (
+      this.deps.database
+        .select({ id: messageTable.id })
+        .from(messageTable)
+        .where(eq(messageTable.id, id))
+        .get() !== undefined
+    );
   }
 
   public findBySourceId(sourceId: string): MessageDto | undefined {
@@ -347,14 +362,55 @@ export class MessageService {
       }
     }
     const cards = this.deps.linkPreview.cards(rows.map((row) => row.id));
-    return rows.map(({ sourceId, ...row }) => ({
+    const quotes = this.#quotes(rows);
+    return rows.map(({ sourceId, replyToId, ...row }) => ({
       ...row,
       clientKey: sourceId?.startsWith(CLIENT_SOURCE_PREFIX)
         ? sourceId.slice(CLIENT_SOURCE_PREFIX.length)
         : null,
       files: files.get(row.id) ?? [],
       linkCard: cards.get(row.id) ?? null,
+      replyTo: replyToId === null ? null : (quotes.get(replyToId) ?? null),
     }));
+  }
+
+  #quotes(rows: MessageRow[]): Map<string, MessageQuoteDto> {
+    const ids = [...new Set(rows.flatMap((row) => row.replyToId ?? []))];
+    const quotes = new Map<string, MessageQuoteDto>();
+    if (ids.length === 0) return quotes;
+    const { database } = this.deps;
+    const firstFiles = new Map(
+      database
+        .select(attachmentColumns)
+        .from(attachmentTable)
+        .where(
+          and(
+            inArray(attachmentTable.messageId, ids),
+            eq(attachmentTable.position, 0),
+          ),
+        )
+        .all()
+        .map(({ messageId, ...file }) => [messageId, file]),
+    );
+    for (const row of database
+      .select({
+        id: messageTable.id,
+        author: messageTable.author,
+        text: messageTable.text,
+        threadId: messageTable.threadId,
+      })
+      .from(messageTable)
+      .where(inArray(messageTable.id, ids))
+      .all()) {
+      quotes.set(row.id, {
+        id: row.id,
+        author: row.author,
+        excerpt: quoteExcerpt(row.text),
+        threadId: row.threadId,
+        file: firstFiles.get(row.id) ?? null,
+      });
+    }
+    return quotes;
   }
 
   #toDto(row: MessageRow): MessageDto {

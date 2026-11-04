@@ -27,6 +27,7 @@ function message(id: string): MessageDto {
     clientKey: null,
     files: [],
     linkCard: null,
+    replyTo: null,
     createdAt: new Date(0),
     readAt: null,
   };
@@ -107,6 +108,7 @@ describe("visiblePending", () => {
       clientKey: "stored-key",
       text: "1",
       files: [],
+      replyTo: null,
       state: "failed",
     };
     const waiting: PendingMessage = {
@@ -114,6 +116,7 @@ describe("visiblePending", () => {
       clientKey: "other-key",
       text: "2",
       files: [],
+      replyTo: null,
       state: "sending",
     };
 

@@ -157,6 +157,7 @@ describe("chatRouter", () => {
       "level",
       "linkCard",
       "readAt",
+      "replyTo",
       "text",
       "threadId",
     ]);
@@ -645,6 +646,53 @@ describe("chatRouter threads", () => {
     expect(threads).toMatchObject([
       { id: message.threadId, title: "", firstMessageId: message.id },
     ]);
+  });
+
+  it("sends a reply that quotes a message of another thread", async () => {
+    const trip = getContainer().cradle.thread.create({ title: "Trip" });
+    const original = await call(
+      chatRouter.send,
+      {
+        text: `Look at\nthis ${"x".repeat(300)}`,
+        clientKey: v4(),
+        thread: trip.id,
+        files: [new File(["png"], "photo.png", { type: "image/png" })],
+      },
+      context(),
+    );
+
+    const reply = await call(
+      chatRouter.send,
+      { text: "Nice", clientKey: v4(), replyTo: original.id.toUpperCase() },
+      context(),
+    );
+
+    const quote = {
+      id: original.id,
+      author: "user",
+      excerpt: expect.stringMatching(/^Look at this x+…$/u) as string,
+      threadId: trip.id,
+      file: original.files[0],
+    };
+    expect(reply.replyTo).toEqual(quote);
+    expect(Array.from(reply.replyTo?.excerpt ?? "")).toHaveLength(200);
+    const page = await call(chatRouter.list, {}, context());
+    expect(page.messages[0]?.replyTo).toEqual(quote);
+    expect(original.replyTo).toBeNull();
+  });
+
+  it("rejects a reply to an unknown message", async () => {
+    await expect(
+      call(
+        chatRouter.send,
+        { text: "Hi", clientKey: v4(), replyTo: missing },
+        context(),
+      ),
+    ).rejects.toMatchObject({ code: "MESSAGE_NOT_FOUND" });
+    await expect(call(chatRouter.list, {}, context())).resolves.toEqual({
+      messages: [],
+      hasMore: false,
+    });
   });
 
   it("rejects a message to an unknown thread", async () => {

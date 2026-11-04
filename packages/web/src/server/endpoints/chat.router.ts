@@ -75,7 +75,7 @@ export const chatRouter = {
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
   send: authedProcedure
-    .errors({ FILE_TOO_LARGE, THREAD_NOT_FOUND })
+    .errors({ FILE_TOO_LARGE, THREAD_NOT_FOUND, MESSAGE_NOT_FOUND })
     .input(MessageCreateInput)
     .output(MessageDto)
     .handler(async ({ context, input, errors }) => {
@@ -86,6 +86,9 @@ export const chatRouter = {
         !thread.exists(input.thread)
       ) {
         throw errors.THREAD_NOT_FOUND();
+      }
+      if (input.replyTo !== undefined && !messages.exists(input.replyTo)) {
+        throw errors.MESSAGE_NOT_FOUND();
       }
       const files = unwrapOrThrowORPC(
         await upload.stage(
@@ -105,6 +108,7 @@ export const chatRouter = {
           thread: input.thread,
           text: input.text,
           clientKey: input.clientKey,
+          replyToId: input.replyTo,
           files,
         });
       } catch (error) {

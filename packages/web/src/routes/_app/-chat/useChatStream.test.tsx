@@ -62,6 +62,7 @@ function message(id: string): MessageDto {
     clientKey: null,
     files: [],
     linkCard: null,
+    replyTo: null,
     createdAt: new Date(0),
     readAt: null,
   };

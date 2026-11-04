@@ -15,7 +15,9 @@ import {
   MESSAGE_TEXT_MAX_LENGTH,
   type MessageDto,
   type MessageLevel,
+  type MessageQuoteDto,
   messageLevels,
+  quoteExcerpt,
 } from "@/definitions/message.defn";
 import { MAIN_THREAD, type ThreadSummaryDto } from "@/definitions/thread.defn";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
@@ -28,6 +30,8 @@ import { UPLOADS_VM_DIR } from "@/server/sandbox/vmPaths";
 import { formatSize } from "@/server/uploads/formatSize";
 
 export const ASSISTANT_EXTENSION_NAME = "assistant";
+export const REPLY_TO_NOT_FOUND_TEXT =
+  "replyTo names no message. Use an ID from a [message ID] tag or an add_message result.";
 
 export type AssistantReply = {
   level: MessageLevel;
@@ -35,12 +39,14 @@ export type AssistantReply = {
   text: string;
   sourceId: string;
   files: readonly string[];
+  replyTo?: string | undefined;
 };
 
 export type ReplyError =
   | EnvFileError
   | ImageReferenceError
-  | { type: "THREAD_NOT_FOUND"; data: { message: string } };
+  | { type: "THREAD_NOT_FOUND"; data: { message: string } }
+  | { type: "MESSAGE_NOT_FOUND"; data: { message: string } };
 
 export function createAssistantExtension(deps: {
   needsReplyReminder: () => boolean;
@@ -73,6 +79,13 @@ export function createAssistantExtension(deps: {
             "Paths of files on your machine to attach to the message.",
         }),
       ),
+      replyTo: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description:
+            "ID of a chat message to quote above this one, in any thread.",
+        }),
+      ),
     }),
     replay: "safe",
     execute: async (args, api, context) => {
@@ -84,6 +97,7 @@ export function createAssistantExtension(deps: {
           text: args.text,
           sourceId: await toolSourceId(api, "tool", context),
           files,
+          replyTo: args.replyTo?.trim().toLowerCase(),
         },
         api.env,
         context,
@@ -129,9 +143,13 @@ export function formatUserInput(
   message: MessageDto,
   thread: Pick<ThreadSummaryDto, "id" | "title"> | null,
 ): string {
+  const quote = message.replyTo;
   const lines = [
-    `[${formatLocalTime(message.createdAt)}] [thread ${threadLabel(thread)}] [message ${message.id}]`,
+    `[${formatLocalTime(message.createdAt)}] [thread ${threadLabel(thread)}] [message ${message.id}]${quote === null ? "" : ` [reply to ${quote.id}]`}`,
   ];
+  if (quote !== null) {
+    lines.push(`> ${quoteLine(quote)}`);
+  }
   if (message.text !== "") {
     lines.push(message.text);
   }
@@ -141,6 +159,11 @@ export function formatUserInput(
     );
   }
   return lines.join("\n");
+}
+
+function quoteLine(quote: MessageQuoteDto): string {
+  if (quote.excerpt !== "" || quote.file === null) return quote.excerpt;
+  return quoteExcerpt(`[file] ${quote.file.name}`);
 }
 
 export function answerText(answer: AssistantMessage): string {
