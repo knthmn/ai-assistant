@@ -48,6 +48,7 @@ import type { WebTransport } from "@/server/web/transport";
 export type ChatSignal =
   | { type: "messageAdded" }
   | { type: "threads" }
+  | { type: "updated"; messageId: string }
   | {
       type: "moved";
       messageIds: string[];

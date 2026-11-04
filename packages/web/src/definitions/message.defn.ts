@@ -19,6 +19,7 @@ export type MessageLevel = z.infer<typeof MessageLevel>;
 
 export const MESSAGE_TEXT_MAX_LENGTH = 20_000;
 export const QUOTE_EXCERPT_MAX_LENGTH = 200;
+export const MESSAGE_EDIT_WINDOW_MS = 5 * 60 * 1000;
 
 export function quoteExcerpt(
   text: string,
@@ -54,6 +55,7 @@ export const MessageDto = z.object({
   replyTo: MessageQuoteDto.nullable(),
   createdAt: z.date(),
   readAt: z.date().nullable(),
+  editedAt: z.date().nullable(),
 });
 export type MessageDto = z.infer<typeof MessageDto>;
 
@@ -132,6 +134,7 @@ export const ChatEventDto = z.discriminatedUnion("type", [
     mainUnread: z.boolean(),
     mainReadUpToId: z.uuid().nullable(),
   }),
+  z.object({ type: z.literal("updated"), message: MessageDto }),
   z.object({
     type: z.literal("moved"),
     messages: z.array(MessageDto),

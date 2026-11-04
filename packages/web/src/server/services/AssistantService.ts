@@ -18,6 +18,7 @@ import { createActivityExtension } from "@/server/agent/activityExtension";
 import type { AgentState } from "@/server/agent/agentState";
 import {
   type AssistantReply,
+  type MessageEdit,
   createAssistantExtension,
   formatUserInput,
   REPLY_TO_NOT_FOUND_TEXT,
@@ -28,7 +29,6 @@ import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
 import { stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
-import { checkImageReferences } from "@/server/agent/imageReferences";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
@@ -51,7 +51,9 @@ import { createWebExtension } from "@/server/agent/webExtension";
 import { createWebhookExtension } from "@/server/agent/webhookExtension";
 import type { Cradle } from "@/server/cradle";
 import { docsIndex } from "@/server/docs/docsIndex";
+import type { MessageEditError } from "@/server/services/MessageService";
 import { userTimeZone } from "@/server/timers/schedule";
+import { checkImageReferences } from "@/server/uploads/imageReferences";
 
 export class AssistantService {
   #started: Promise<void> | undefined;
@@ -113,6 +115,7 @@ export class AssistantService {
         },
         sendMessage: (reply, env, context) =>
           this.sendReply(reply, env, context),
+        editMessage: (edit) => this.editReply(edit),
       }),
       createThreadsExtension({
         thread: this.deps.thread,
@@ -237,6 +240,15 @@ export class AssistantService {
       await upload.discard(files);
       throw error;
     }
+  }
+
+  public editReply(
+    edit: MessageEdit,
+  ): Result<{ changed: boolean }, MessageEditError> {
+    return this.deps.message.editAssistantText({
+      id: edit.messageId,
+      text: this.deps.redactor.redact(edit.text),
+    });
   }
 
   public status(): AgentStatus {

@@ -24,8 +24,10 @@ import {
   markRead,
   placeMessages,
   removeMessages,
+  knownEdit,
   setLinkCard,
   type ThreadData,
+  updateMessage,
 } from "./threadData";
 
 export const RECONNECT_DELAY_MS = 2000;
@@ -47,19 +49,33 @@ export function useChatStream(options: {
 
   const onEvent = useEffectEvent((event: ChatEventDto) => {
     if (
+      event.type === "updated" &&
+      knownEdit(
+        queryClient.getQueriesData<ThreadData>({
+          queryKey: orpc.chat.list.key(),
+        }),
+        event.message,
+      )
+    ) {
+      return;
+    }
+    if (
       event.type === "moved" ||
-      (event.type === "message" && event.message.files.length > 0)
+      ((event.type === "message" || event.type === "updated") &&
+        event.message.files.length > 0)
     ) {
       void queryClient.invalidateQueries({ queryKey: orpc.chat.media.key() });
     }
     if (
       event.type === "moved" ||
+      event.type === "updated" ||
       (event.type === "message" && MAY_HAVE_LINK.test(event.message.text))
     ) {
       void queryClient.invalidateQueries({ queryKey: orpc.chat.links.key() });
     }
     if (
       event.type === "moved" ||
+      event.type === "updated" ||
       (event.type === "message" && event.message.text !== "")
     ) {
       void queryClient.invalidateQueries({ queryKey: orpc.chat.search.key() });
@@ -71,6 +87,11 @@ export function useChatStream(options: {
         (data) => insertMessage(data, message),
       );
       setReplyFailure(undefined);
+    } else if (event.type === "updated") {
+      queryClient.setQueriesData<ThreadData>(
+        { queryKey: orpc.chat.list.key() },
+        (data) => updateMessage(data, event.message),
+      );
     } else if (event.type === "status") {
       setStatus({ working: event.working, subagents: event.subagents });
     } else if (event.type === "read") {

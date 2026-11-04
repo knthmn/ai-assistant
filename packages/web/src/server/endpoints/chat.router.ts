@@ -9,6 +9,7 @@ import {
   ChatEventDto,
   ChatStreamInput,
   ChatSummaryDto,
+  MESSAGE_EDIT_WINDOW_MS,
   MessageCreateInput,
   MessageDto,
   MessagePageDto,
@@ -34,6 +35,7 @@ import { unwrapOrThrowORPC } from "@/server/resultUtils";
 
 const STREAM_BATCH_SIZE = 100;
 const RECENTLY_READ_LIMIT = 50;
+const RECENTLY_EDITED_LIMIT = 50;
 const CHAT_PRESENCE_GRACE_MS = 10_000;
 const FILE_TOO_LARGE = {
   status: 413,
@@ -245,6 +247,12 @@ export const chatRouter = {
         yield threads();
         yield status();
         yield* newMessages();
+        for (const edited of message.recentlyEdited(
+          new Date(Date.now() - MESSAGE_EDIT_WINDOW_MS),
+          RECENTLY_EDITED_LIMIT,
+        )) {
+          yield { type: "updated", message: edited } as const;
+        }
         const read = message.recentlyRead(RECENTLY_READ_LIMIT);
         if (read.length > 0) yield { type: "read", messages: read } as const;
         for await (const event of signals.live) {
@@ -259,6 +267,12 @@ export const chatRouter = {
             yield* newMessages();
           } else if (event.type === "threads") {
             yield threads();
+          } else if (event.type === "updated") {
+            yield* newMessages();
+            const [updated] = message.listByIds([event.messageId]);
+            if (updated !== undefined) {
+              yield { type: "updated", message: updated } as const;
+            }
           } else if (event.type === "moved") {
             yield* newMessages();
             yield {

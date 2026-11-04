@@ -82,6 +82,7 @@ describe("chat session", () => {
       replyTo: null,
       createdAt: new Date(0),
       readAt: null,
+      editedAt: null,
     };
     const a = renderHook(() => useReplyTarget("a"));
     const b = renderHook(() => useReplyTarget("b"));

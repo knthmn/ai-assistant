@@ -6,6 +6,7 @@ import {
 import { INSTRUCTIONS_MAX_LENGTH } from "@/definitions/instructions.defn";
 import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
 import {
+  MESSAGE_EDIT_WINDOW_MS,
   MESSAGE_SEARCH_LIMIT,
   QUOTE_EXCERPT_MAX_LENGTH,
 } from "@/definitions/message.defn";
@@ -161,6 +162,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "chat.quoteMaxLength": formatCount(QUOTE_EXCERPT_MAX_LENGTH),
   "chat.searchLimit": formatCount(MESSAGE_SEARCH_LIMIT),
+  "chat.editWindow": formatDuration(MESSAGE_EDIT_WINDOW_MS),
   "models.contextBudget": formatCount(CONTEXT_BUDGET_TOKENS),
   "models.fallbackCooldown": formatDuration(FALLBACK_COOLDOWN_MS),
   "models.endpointsMax": formatCount(ENDPOINTS_MAX),

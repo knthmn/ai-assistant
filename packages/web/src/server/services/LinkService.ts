@@ -41,6 +41,17 @@ export function insertMessageLinks(
     .run();
 }
 
+export function replaceMessageLinks(
+  db: Drizzle | Transaction,
+  messageId: string,
+  text: string,
+): void {
+  db.delete(messageLinkTable)
+    .where(eq(messageLinkTable.messageId, messageId))
+    .run();
+  insertMessageLinks(db, messageId, text);
+}
+
 const itemColumns = {
   id: messageLinkTable.id,
   url: messageLinkTable.url,

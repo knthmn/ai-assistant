@@ -5,18 +5,21 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
   sql,
 } from "drizzle-orm";
+import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
 import type { AttachmentDto } from "@/definitions/attachment.defn";
 import {
   type MessageAuthor,
   type MessageDto,
+  MESSAGE_EDIT_WINDOW_MS,
   type MessageLevel,
   type MessagePageDto,
   type MessageQuery,
@@ -42,9 +45,16 @@ import {
 } from "@/server/database/ftsQuery";
 import { messageTable } from "@/server/database/message.schema";
 import { messageSearchIndex } from "@/server/database/searchIndex";
-import { insertMessageLinks } from "@/server/services/LinkService";
+import {
+  insertMessageLinks,
+  replaceMessageLinks,
+} from "@/server/services/LinkService";
 import { insertThread, unarchiveThread } from "@/server/services/ThreadService";
 import type { StagedFile } from "@/server/services/UploadService";
+import {
+  checkImageReferences,
+  type ImageReferenceError,
+} from "@/server/uploads/imageReferences";
 
 const CLIENT_SOURCE_PREFIX = "client:";
 
@@ -58,6 +68,7 @@ const messageColumns = {
   replyToId: messageTable.replyToId,
   createdAt: messageTable.createdAt,
   readAt: messageTable.readAt,
+  editedAt: messageTable.editedAt,
 };
 
 const attachmentColumns = {
@@ -76,6 +87,12 @@ type MessageRow = Pick<
 >;
 
 export type StoredAttachment = AttachmentDto & { messageId: string };
+
+export type MessageEditError =
+  | { type: "MESSAGE_NOT_FOUND" }
+  | { type: "NOT_ASSISTANT_MESSAGE" }
+  | { type: "EDIT_WINDOW_CLOSED" }
+  | ImageReferenceError;
 
 export class MessageService {
   constructor(private deps: Cradle) {}
@@ -185,6 +202,66 @@ export class MessageService {
       throw new Error(`No message with source ${sourceId}`);
     }
     return existing;
+  }
+
+  public editAssistantText(input: {
+    id: string;
+    text: string;
+  }): Result<{ changed: boolean }, MessageEditError> {
+    const edited = this.deps.database.transaction(
+      (tx): Result<{ changed: boolean }, MessageEditError> => {
+        const row = tx
+          .select(messageColumns)
+          .from(messageTable)
+          .where(eq(messageTable.id, input.id))
+          .get();
+        if (row === undefined) return err({ type: "MESSAGE_NOT_FOUND" });
+        if (row.author !== "assistant") {
+          return err({ type: "NOT_ASSISTANT_MESSAGE" });
+        }
+        if (row.text === input.text) return ok({ changed: false });
+        const now = Date.now();
+        if (now - row.createdAt.getTime() > MESSAGE_EDIT_WINDOW_MS) {
+          return err({ type: "EDIT_WINDOW_CLOSED" });
+        }
+        const files = tx
+          .select({
+            name: attachmentTable.name,
+            mediaType: attachmentTable.mediaType,
+          })
+          .from(attachmentTable)
+          .where(eq(attachmentTable.messageId, row.id))
+          .all();
+        const invalid = checkImageReferences(input.text, files);
+        if (invalid !== undefined) return err(invalid);
+        tx.update(messageTable)
+          .set({ text: input.text, editedAt: new Date(now) })
+          .where(eq(messageTable.id, row.id))
+          .run();
+        replaceMessageLinks(tx, row.id, input.text);
+        return ok({ changed: true });
+      },
+    );
+    if (edited.isOk() && edited.value.changed) {
+      this.deps.linkPreview.attach([input.id]);
+      this.deps.chatEvents.publish("chat", {
+        type: "updated",
+        messageId: input.id,
+      });
+    }
+    return edited;
+  }
+
+  public recentlyEdited(since: Date, limit: number): MessageDto[] {
+    return this.#withFiles(
+      this.deps.database
+        .select(messageColumns)
+        .from(messageTable)
+        .where(gte(messageTable.editedAt, since))
+        .orderBy(desc(messageTable.editedAt))
+        .limit(limit)
+        .all(),
+    );
   }
 
   public markRead(ids: readonly string[], readAt = new Date()): void {

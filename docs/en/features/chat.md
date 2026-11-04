@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message actions and selection, search in the chat, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies and edits its messages, replies to earlier messages, message actions and selection, search in the chat, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -16,7 +16,7 @@ A message with a web link shows a preview card below the text, with the image, t
 
 The chat shows a date above the first message of each day: "Today", "Yesterday", the weekday for the last week, and otherwise the date, in the time zone of your device. The date of the day on screen stays at the top while you scroll. When you open main or a thread that has unread messages (see [Threads](threads.md)), a "New messages" line shows before the first assistant message that you had not seen. The line stays until you close the thread or send a message. When you scroll up more than one screen from the newest message, a "Jump to latest" button shows, with the number of messages that arrived since you scrolled away. If the "New messages" line is still below the screen, the button first goes to that line, and the next tap goes to the newest message.
 
-Each message has actions. With a mouse, a toolbar shows when you hover over the message: Reply, Copy, Move to thread, and More with Select and Info. The toolbar also shows when you move the keyboard focus into the message with Tab. On a touch screen, press and hold the message to open a menu with all the actions. Copy copies the text of the message. Info shows when the message was sent and, for your messages, when the assistant read it, its level, its thread, its files and its ID.
+Each message has actions. With a mouse, a toolbar shows when you hover over the message: Reply, Copy, Move to thread, and More with Select and Info. The toolbar also shows when you move the keyboard focus into the message with Tab. On a touch screen, press and hold the message to open a menu with all the actions. Copy copies the text of the message. Info shows when the message was sent and, if the assistant edited it, when it did. For your message, Info also shows when the assistant read it. Info always shows the level, the thread, the files and the ID of the message.
 
 Select starts selection mode. The header then shows the number of selected messages, and a tap on a message, or its checkbox, selects it or clears it. The header actions are:
 
@@ -45,6 +45,8 @@ The assistant writes its messages in Markdown with GitHub extensions, such as ta
 - Images in the text. The assistant attaches an image and refers to it by its file name, for example `![Route map](map.png)`. The image shows at that place and not again below the message. Only PNG, JPEG, GIF and WebP images can show in the text. If a reference does not match an attached image, or points to a URL, the message is not sent and the assistant can correct it. The file name is the last part of the attached path; the server changes control characters to `_` and shortens very long names. If two attached files have the same name, the reference shows the first one.
 
 Your own messages show as plain text.
+
+The assistant can correct the text of its own message with `edit_message` for {{chat.editWindow}} after it sent the message. The edit replaces the whole text with the same rules as a new message. The files, the level and the thread of the message stay the same. The message then shows "Edited" next to its time. To see when the assistant edited the message, hover over the tag with a mouse, or open Info (on a touch screen, press and hold the message). An edit sends no notification and does not change what is read. The links of the message and their previews follow the new text, and search finds the new text. The app does not keep the earlier text. After {{chat.editWindow}}, the assistant sends a new message instead. You cannot edit your own messages.
 
 Each message has a level:
 
@@ -78,6 +80,7 @@ Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) reques
 
 - Raw model output in the chat. Only `add_message` writes to the chat.
 - Duplicate messages after a restart. Each message and each `add_message` call is stored once.
+- Late or foreign edits. The server checks the edit window and that the message is from the assistant. Setting the same text again changes nothing, so a repeated `edit_message` call after a restart is safe.
 - A loop of reply reminders. The app reminds the assistant only once per run.
 - Link previews that reach the server's own network. The server loads only public addresses: it checks the address after the DNS lookup and connects to that address, and it checks each redirect again.
 - Third-party images in the browser. Your device loads preview images only from the app, so sites do not see its IP address, and the server decodes and stores each image again before it serves it.

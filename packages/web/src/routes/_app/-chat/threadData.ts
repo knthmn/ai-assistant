@@ -1,10 +1,11 @@
 import type { InfiniteData } from "@tanstack/react-query";
 
 import type { LinkCardDto } from "@/definitions/linkPreview.defn";
-import type {
-  MessageDto,
-  MessagePageDto,
-  MessageReadDto,
+import {
+  type MessageDto,
+  type MessagePageDto,
+  type MessageReadDto,
+  quoteExcerpt,
 } from "@/definitions/message.defn";
 import type { ThreadRef } from "@/definitions/thread.defn";
 
@@ -128,6 +129,54 @@ export function setLinkCard(
     };
   });
   return changed ? { ...data, pages } : data;
+}
+
+export function updateMessage(
+  data: ThreadData | undefined,
+  updated: MessageDto,
+): ThreadData | undefined {
+  if (data === undefined) return data;
+  const excerpt = quoteExcerpt(updated.text);
+  let changed = false;
+  const pages = data.pages.map((page) => {
+    if (
+      !page.messages.some(
+        (message) =>
+          message.id === updated.id ||
+          (message.replyTo?.id === updated.id &&
+            message.replyTo.excerpt !== excerpt),
+      )
+    ) {
+      return page;
+    }
+    changed = true;
+    return {
+      ...page,
+      messages: page.messages.map((message) => {
+        if (message.id === updated.id) return updated;
+        if (message.replyTo?.id === updated.id) {
+          return { ...message, replyTo: { ...message.replyTo, excerpt } };
+        }
+        return message;
+      }),
+    };
+  });
+  return changed ? { ...data, pages } : data;
+}
+
+export function knownEdit(
+  caches: readonly (readonly [unknown, ThreadData | undefined])[],
+  updated: MessageDto,
+): boolean {
+  const editedAt = updated.editedAt?.getTime();
+  return caches.some(([, data]) =>
+    data?.pages.some((page) =>
+      page.messages.some(
+        (message) =>
+          message.id === updated.id && message.editedAt?.getTime() === editedAt,
+      ),
+    ),
+  );
 }
 
 export function threadMessages(data: ThreadData | undefined): MessageDto[] {

@@ -1,8 +1,17 @@
 import { existsSync } from "node:fs";
 
-import { sql } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { asc, eq, sql } from "drizzle-orm";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
+import { MESSAGE_EDIT_WINDOW_MS } from "@/definitions/message.defn";
+import { messageLinkTable } from "@/server/database/messageLink.schema";
 import { useTestDependencies } from "@/server/testUtils";
 
 async function* chunks(text: string) {
@@ -502,6 +511,175 @@ describe("MessageService", () => {
       }
 
       expect(service().search({ text: "note", limit: 2 })).toHaveLength(2);
+    });
+  });
+
+  describe("editAssistantText", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function assistantMessage(text = "See https://a.example/old") {
+      return service().append({
+        author: "assistant",
+        level: "attention",
+        text,
+        sourceId: `source-${text}`,
+      });
+    }
+
+    function events() {
+      const seen: unknown[] = [];
+      const unsubscribe = getContainer().cradle.chatEvents.subscribe(
+        "chat",
+        (event) => seen.push(event),
+      );
+      return { seen, unsubscribe };
+    }
+
+    function links(messageId: string) {
+      return getContainer()
+        .cradle.database.select({ url: messageLinkTable.url })
+        .from(messageLinkTable)
+        .where(eq(messageLinkTable.messageId, messageId))
+        .orderBy(asc(messageLinkTable.position))
+        .all()
+        .map((row) => row.url);
+    }
+
+    it("replaces the text inside the edit window and publishes the update", () => {
+      const sent = assistantMessage();
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS);
+      const notify = vi.spyOn(getContainer().cradle.push, "notifyMessage");
+      const { seen, unsubscribe } = events();
+
+      try {
+        const result = service().editAssistantText({
+          id: sent.id,
+          text: "See https://b.example/new",
+        });
+
+        expect(result._unsafeUnwrap()).toEqual({ changed: true });
+        const [edited] = service().list({ limit: 10 }).messages;
+        expect(edited).toMatchObject({
+          id: sent.id,
+          level: "attention",
+          threadId: null,
+          text: "See https://b.example/new",
+          editedAt: new Date(Date.now()),
+          readAt: null,
+        });
+        expect(seen).toEqual([{ type: "updated", messageId: sent.id }]);
+        expect(notify).not.toHaveBeenCalled();
+        expect(links(sent.id)).toEqual(["https://b.example/new"]);
+        expect(service().search({ text: "new", limit: 10 })).toEqual([edited]);
+        expect(service().search({ text: "old", limit: 10 })).toEqual([]);
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it("rejects an edit after the window", () => {
+      const sent = assistantMessage("Hi");
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS + 1);
+
+      const result = service().editAssistantText({ id: sent.id, text: "Bye" });
+
+      expect(result._unsafeUnwrapErr()).toEqual({
+        type: "EDIT_WINDOW_CLOSED",
+      });
+      expect(service().list({ limit: 10 }).messages).toEqual([sent]);
+    });
+
+    it("accepts the same text again without a change, also after the window", () => {
+      const sent = assistantMessage("Hi");
+      service().editAssistantText({ id: sent.id, text: "Hello" });
+      const first = service().list({ limit: 1 }).messages;
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS * 2);
+      const { seen, unsubscribe } = events();
+
+      try {
+        const replay = service().editAssistantText({
+          id: sent.id,
+          text: "Hello",
+        });
+
+        expect(replay._unsafeUnwrap()).toEqual({ changed: false });
+        expect(service().list({ limit: 1 }).messages).toEqual(first);
+        expect(seen).toEqual([]);
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it("lists the messages edited since a time, newest edit first", () => {
+      const older = assistantMessage("One");
+      const newer = assistantMessage("Two");
+      service().editAssistantText({ id: newer.id, text: "Two!" });
+      vi.advanceTimersByTime(1000);
+      const since = new Date(Date.now());
+      service().editAssistantText({ id: older.id, text: "One!" });
+
+      expect(
+        service()
+          .recentlyEdited(since, 10)
+          .map((message) => message.text),
+      ).toEqual(["One!"]);
+      expect(
+        service()
+          .recentlyEdited(new Date(0), 10)
+          .map((message) => message.text),
+      ).toEqual(["One!", "Two!"]);
+    });
+
+    it("rejects a user message and an unknown id", () => {
+      const sent = service().append({
+        author: "user",
+        level: "normal",
+        text: "Mine",
+      });
+
+      expect(
+        service()
+          .editAssistantText({ id: sent.id, text: "Theirs" })
+          ._unsafeUnwrapErr(),
+      ).toEqual({ type: "NOT_ASSISTANT_MESSAGE" });
+      expect(
+        service()
+          .editAssistantText({
+            id: "0198c3f1-0000-7000-8000-000000000000",
+            text: "x",
+          })
+          ._unsafeUnwrapErr(),
+      ).toEqual({ type: "MESSAGE_NOT_FOUND" });
+      expect(service().list({ limit: 10 }).messages).toEqual([sent]);
+    });
+
+    it("checks the images in the new text against the files of the message", async () => {
+      const { upload } = getContainer().cradle;
+      const files = (
+        await upload.stage([{ name: "notes.txt", chunks: chunks("hi") }])
+      )._unsafeUnwrap();
+      const sent = service().append({
+        author: "assistant",
+        level: "normal",
+        text: "Notes",
+        files,
+      });
+
+      const result = service().editAssistantText({
+        id: sent.id,
+        text: "![Notes](notes.txt)",
+      });
+
+      expect(result._unsafeUnwrapErr()).toMatchObject({
+        type: "INVALID_IMAGE_REFERENCE",
+      });
+      expect(service().list({ limit: 10 }).messages[0]?.text).toBe("Notes");
     });
   });
 });

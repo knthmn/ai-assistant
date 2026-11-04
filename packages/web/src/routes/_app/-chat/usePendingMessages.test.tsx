@@ -66,6 +66,7 @@ describe("usePendingMessages", () => {
         replyTo: null,
         createdAt: new Date(0),
         readAt: null,
+        editedAt: null,
       } satisfies MessageDto),
     );
     const { result, queryClient } = render();
@@ -182,6 +183,7 @@ describe("usePendingMessages", () => {
       replyTo: null,
       createdAt: new Date(0),
       readAt: null,
+      editedAt: null,
     });
 
     await waitFor(() => {

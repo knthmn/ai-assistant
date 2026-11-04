@@ -87,15 +87,20 @@ export function MessageBubble({
     },
     [openMedia],
   );
-  const time = showTime && (
-    <time
-      dateTime={message.createdAt.toISOString()}
-      className="text-xs text-muted-foreground"
-    >
-      {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
-        message.createdAt,
+  const edited = message.editedAt !== null && (
+    <EditedTag editedAt={message.editedAt} />
+  );
+  const time = (showTime || edited !== false) && (
+    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      {showTime && (
+        <time dateTime={message.createdAt.toISOString()}>
+          {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
+            message.createdAt,
+          )}
+        </time>
       )}
-    </time>
+      {edited}
+    </span>
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
@@ -291,6 +296,30 @@ export function MessageBubble({
     >
       {time}
     </UserBubble>
+  );
+}
+
+function EditedTag({ editedAt }: { editedAt: Date }) {
+  const { i18n } = useLingui();
+  const at = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(editedAt);
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span />}>
+        <Trans>Edited</Trans>
+        <span className="sr-only">
+          {" "}
+          <time dateTime={editedAt.toISOString()}>{at}</time>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <Trans>
+          Edited <time dateTime={editedAt.toISOString()}>{at}</time>
+        </Trans>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

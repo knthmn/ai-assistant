@@ -12,6 +12,7 @@ import type { Result } from "neverthrow";
 
 import { FILES_PER_MESSAGE_MAX } from "@/definitions/attachment.defn";
 import {
+  MESSAGE_EDIT_WINDOW_MS,
   MESSAGE_TEXT_MAX_LENGTH,
   type MessageDto,
   type MessageLevel,
@@ -21,15 +22,18 @@ import {
 } from "@/definitions/message.defn";
 import { MAIN_THREAD, type ThreadSummaryDto } from "@/definitions/thread.defn";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
+import { describeDuration } from "@/server/agent/describeDuration";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
-import type { ImageReferenceError } from "@/server/agent/imageReferences";
 import { threadLabel } from "@/server/agent/threadLabel";
 import { toolSourceId } from "@/server/agent/toolSourceId";
 import { UPLOADS_VM_DIR } from "@/server/sandbox/vmPaths";
+import type { MessageEditError } from "@/server/services/MessageService";
 import { formatSize } from "@/server/uploads/formatSize";
+import type { ImageReferenceError } from "@/server/uploads/imageReferences";
 
 export const ASSISTANT_EXTENSION_NAME = "assistant";
+const EDIT_WINDOW_TEXT = describeDuration(MESSAGE_EDIT_WINDOW_MS / 1000);
 export const REPLY_TO_NOT_FOUND_TEXT =
   "replyTo names no message. Use an ID from a [message ID] tag or an add_message result.";
 
@@ -41,6 +45,8 @@ export type AssistantReply = {
   files: readonly string[];
   replyTo?: string | undefined;
 };
+
+export type MessageEdit = { messageId: string; text: string };
 
 export type ReplyError =
   | EnvFileError
@@ -55,11 +61,13 @@ export function createAssistantExtension(deps: {
     env: ExecutionEnv | undefined,
     context: Context,
   ) => Promise<Result<{ id: string }, ReplyError>>;
+  editMessage: (
+    edit: MessageEdit,
+  ) => Result<{ changed: boolean }, MessageEditError>;
 }): Extension {
   const addMessage = defineTool({
     name: "add_message",
-    description:
-      "Send a chat message to the user. This is the only way the user sees your reply. You can call it several times in a run. The level changes only the notification: attention is urgent, normal is not. A message in an archived thread unarchives it.",
+    description: `Send a chat message to the user. This is the only way the user sees your reply. You can call it several times in a run. The level changes only the notification: attention is urgent, normal is not. A message in an archived thread unarchives it. For ${EDIT_WINDOW_TEXT} after sending, you can correct its text with edit_message.`,
     parameters: Type.Object({
       level: Type.Union(messageLevels.map((level) => Type.Literal(level))),
       thread: Type.String({
@@ -127,9 +135,52 @@ export function createAssistantExtension(deps: {
     },
   });
 
+  const editMessage = defineTool({
+    name: "edit_message",
+    description: `Replace the text of a chat message that you sent, at most ${EDIT_WINDOW_TEXT} after sending it. Its files, level and thread stay the same. The user gets no new notification, and the message shows an "Edited" tag. Use it to correct a mistake; send a new message for new information.`,
+    parameters: Type.Object({
+      messageId: Type.String({
+        minLength: 1,
+        description: "ID of the message from its add_message result.",
+      }),
+      text: Type.String({
+        minLength: 1,
+        maxLength: MESSAGE_TEXT_MAX_LENGTH,
+        description:
+          "The new full text, with the same rules as the text of add_message.",
+      }),
+    }),
+    replay: "safe",
+    execute: (args) => {
+      const messageId = args.messageId.trim().toLowerCase();
+      const result = deps.editMessage({ messageId, text: args.text });
+      if (result.isErr()) {
+        return Promise.resolve({
+          output: [
+            {
+              type: "text",
+              text: `The message was not edited. ${editErrorText(messageId, result.error)}`,
+            },
+          ],
+          isError: true,
+        });
+      }
+      return Promise.resolve({
+        output: [
+          {
+            type: "text",
+            text: result.value.changed
+              ? `Message ${messageId} edited.`
+              : `Message ${messageId} already has this text. Nothing changed.`,
+          },
+        ],
+      });
+    },
+  });
+
   return defineExtension({
     name: ASSISTANT_EXTENSION_NAME,
-    tools: [addMessage],
+    tools: [addMessage, editMessage],
     hooks: [
       hook(GenerationTask, {
         onYield: () =>
@@ -137,6 +188,19 @@ export function createAssistantExtension(deps: {
       }),
     ],
   });
+}
+
+function editErrorText(messageId: string, error: MessageEditError): string {
+  switch (error.type) {
+    case "MESSAGE_NOT_FOUND":
+      return `No message has the ID ${messageId}. Use the ID from an add_message result.`;
+    case "NOT_ASSISTANT_MESSAGE":
+      return `Message ${messageId} is from the user. You can edit only your own messages.`;
+    case "EDIT_WINDOW_CLOSED":
+      return `Message ${messageId} was sent more than ${EDIT_WINDOW_TEXT} ago, so it can no longer be edited. Send a new message instead.`;
+    case "INVALID_IMAGE_REFERENCE":
+      return error.data.message;
+  }
 }
 
 export function formatUserInput(

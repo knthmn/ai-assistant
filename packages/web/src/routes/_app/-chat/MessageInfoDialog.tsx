@@ -100,6 +100,13 @@ function MessageDetails({
             {format.format(message.createdAt)}
           </time>
         </Detail>
+        {message.editedAt !== null && (
+          <Detail label={<Trans>Edited</Trans>}>
+            <time dateTime={message.editedAt.toISOString()}>
+              {format.format(message.editedAt)}
+            </time>
+          </Detail>
+        )}
         {message.author === "user" && (
           <Detail label={<Trans>Read</Trans>}>
             {message.readAt === null ? (

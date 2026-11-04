@@ -25,6 +25,7 @@ function message(
     replyTo: null,
     createdAt: new Date(options.at ?? "2026-03-02T00:00:00Z"),
     readAt: null,
+    editedAt: null,
   };
 }
 

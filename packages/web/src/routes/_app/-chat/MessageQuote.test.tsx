@@ -36,6 +36,7 @@ const reply: MessageDto = {
   replyTo: quote,
   createdAt: new Date(0),
   readAt: null,
+  editedAt: null,
 };
 
 function renderInRouter(element: ReactNode) {

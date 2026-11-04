@@ -65,6 +65,7 @@ function message(id: string): MessageDto {
     replyTo: null,
     createdAt: new Date(0),
     readAt: null,
+    editedAt: null,
   };
 }
 
@@ -376,6 +377,90 @@ describe("useChatStream", () => {
         .getQueryData<InfiniteData<LinkPageDto>>(linksKey)
         ?.pages[0]?.items.map((item) => item.preview),
     ).toEqual([preview, null]);
+  });
+
+  it("patches an edited message and marks links and search stale", async () => {
+    const searchKey = orpc.chat.search.key({
+      input: { scope: "main", query: "x" },
+    });
+    const linksKey = orpc.chat.links.key({ input: { scope: "main" } });
+    queryClient.setQueryData(searchKey, { ids: [], total: 0 });
+    queryClient.setQueryData(linksKey, { items: [], hasMore: false, total: 0 });
+    render();
+    await flush();
+
+    const edited = {
+      ...message("a"),
+      text: "fixed",
+      editedAt: new Date(1),
+    };
+    connections[0]?.push({ type: "updated", message: edited });
+    await flush();
+
+    expect(
+      queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages,
+    ).toEqual([edited]);
+    expect(queryClient.getQueryState(searchKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(linksKey)?.isInvalidated).toBe(true);
+  });
+
+  it("marks the media list stale on an edit of a message with files", async () => {
+    const mediaKey = orpc.chat.media.key({ input: { scope: "main" } });
+    function reset() {
+      queryClient.setQueryData(mediaKey, { items: [], hasMore: false });
+    }
+    function stale() {
+      return queryClient.getQueryState(mediaKey)?.isInvalidated;
+    }
+    reset();
+    render();
+    await flush();
+
+    connections[0]?.push({
+      type: "updated",
+      message: { ...message("a"), text: "x", editedAt: new Date(1) },
+    });
+    await flush();
+    expect(stale()).toBe(false);
+
+    const file = {
+      id: "01900002-0000-7000-8000-0000000000b8",
+      name: "a.png",
+      size: 1,
+      mediaType: "image/png",
+      width: null,
+      height: null,
+    };
+    connections[0]?.push({
+      type: "updated",
+      message: {
+        ...message("a"),
+        text: "y",
+        files: [file],
+        editedAt: new Date(2),
+      },
+    });
+    await flush();
+    expect(stale()).toBe(true);
+  });
+
+  it("ignores an edit that the cache already has", async () => {
+    const searchKey = orpc.chat.search.key({
+      input: { scope: "main", query: "x" },
+    });
+    const edited = { ...message("a"), text: "fixed", editedAt: new Date(1) };
+    queryClient.setQueryData<ThreadData>(queryKey, {
+      pages: [{ messages: [edited], hasMore: false }],
+      pageParams: [undefined],
+    });
+    queryClient.setQueryData(searchKey, { ids: [], total: 0 });
+    render();
+    await flush();
+
+    connections[0]?.push({ type: "updated", message: { ...edited } });
+    await flush();
+
+    expect(queryClient.getQueryState(searchKey)?.isInvalidated).toBe(false);
   });
 
   it("applies read receipts to every thread and keeps the main unread state", async () => {

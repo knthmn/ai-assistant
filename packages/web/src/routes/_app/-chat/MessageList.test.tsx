@@ -98,6 +98,7 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
     replyTo: null,
     createdAt: new Date(0),
     readAt: null,
+    editedAt: null,
   };
 }
 

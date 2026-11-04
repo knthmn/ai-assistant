@@ -14,6 +14,7 @@ import {
   removeMessages,
   type ThreadData,
   threadMessages,
+  updateMessage,
   visiblePending,
 } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
@@ -31,6 +32,7 @@ function message(id: string): MessageDto {
     replyTo: null,
     createdAt: new Date(0),
     readAt: null,
+    editedAt: null,
   };
 }
 
@@ -294,5 +296,39 @@ describe("focusLocation", () => {
     expect(focusLocation({ ...base, failed: true, focusRef: undefined })).toBe(
       "notFound",
     );
+  });
+});
+
+describe("updateMessage", () => {
+  it("replaces the message and the excerpt of quotes of it", () => {
+    const data = thread(["3", "2"], ["1"]);
+    const quoting = data.pages[0]?.messages[0];
+    if (quoting === undefined) throw new Error("no message");
+    quoting.replyTo = {
+      id: "1",
+      author: "assistant",
+      excerpt: "1",
+      threadId: null,
+      file: null,
+    };
+    const edited = {
+      ...message("1"),
+      text: "One\nedited",
+      editedAt: new Date(1),
+    };
+
+    const result = updateMessage(data, edited);
+
+    const messages = threadMessages(result);
+    expect(messages[0]).toBe(edited);
+    expect(messages[2]?.replyTo?.excerpt).toBe("One edited");
+    expect(messages[1]).toBe(data.pages[0]?.messages[1]);
+  });
+
+  it("keeps the data when the message is not loaded", () => {
+    const data = thread(["2"]);
+
+    expect(updateMessage(data, message("9"))).toBe(data);
+    expect(updateMessage(undefined, message("9"))).toBeUndefined();
   });
 });

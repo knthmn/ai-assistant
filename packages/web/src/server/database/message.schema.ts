@@ -22,12 +22,14 @@ export const messageTable = snakeCase.table(
     sourceId: text().unique(),
     replyToId: text().references((): AnySQLiteColumn => messageTable.id),
     readAt: integer({ mode: "timestamp_ms" }),
+    editedAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
   },
   (table) => [
     index("message_thread_id_id").on(table.threadId, table.id),
+    index("message_edited_at").on(table.editedAt),
     check(
       "message_author",
       sql`${table.author} in (${sql.raw(messageAuthors.map((author) => `'${author}'`).join(", "))})`,

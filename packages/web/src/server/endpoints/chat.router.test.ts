@@ -21,6 +21,7 @@ import {
 import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
+  MESSAGE_EDIT_WINDOW_MS,
   MESSAGE_SEARCH_LIMIT,
 } from "@/definitions/message.defn";
 import type { ChatSignal } from "@/server/cradle";
@@ -153,6 +154,7 @@ describe("chatRouter", () => {
       "author",
       "clientKey",
       "createdAt",
+      "editedAt",
       "files",
       "id",
       "level",
@@ -325,6 +327,71 @@ describe("chatRouter.stream", () => {
       type: "replyFailed",
       messageId: live.id,
     });
+  });
+
+  it("sends an edited message as an update", async () => {
+    const { message } = getContainer().cradle;
+    const next = await open();
+    await next();
+    const sent = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Teh plan",
+    });
+    await expect(next()).resolves.toEqual({ type: "message", message: sent });
+    await expect(next()).resolves.toMatchObject({ type: "threads" });
+
+    message.editAssistantText({ id: sent.id, text: "The plan" });
+    const [edited] = message.listByIds([sent.id]);
+
+    await expect(next()).resolves.toEqual({
+      type: "updated",
+      message: edited,
+    });
+    expect(edited?.editedAt).toBeInstanceOf(Date);
+  });
+
+  it("sends recently edited messages as updates on connect", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const { message } = getContainer().cradle;
+      const old = message.append({
+        author: "assistant",
+        level: "normal",
+        text: "Old",
+      });
+      message.editAssistantText({ id: old.id, text: "Old!" });
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS + 1);
+      const recent = message.append({
+        author: "assistant",
+        level: "normal",
+        text: "New",
+      });
+      message.editAssistantText({ id: recent.id, text: "New!" });
+      const events = await call(
+        chatRouter.stream,
+        { after: recent.id },
+        {
+          context: {
+            headers: signedInHeaders(),
+            cradle: getContainer().cradle,
+          },
+          signal: controller.signal,
+        },
+      );
+      opened.push(events);
+
+      const received: unknown[] = [];
+      for (let index = 0; index < 3; index++) {
+        received.push((await events.next()).value);
+      }
+
+      expect(received.slice(2)).toEqual([
+        { type: "updated", message: message.listByIds([recent.id])[0] },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends ready link previews", async () => {

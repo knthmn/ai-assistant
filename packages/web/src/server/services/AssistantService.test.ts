@@ -423,6 +423,55 @@ describe("AssistantService", () => {
     expect(faux.getPendingResponseCount()).toBe(0);
   });
 
+  it("edits its sent message through edit_message", async () => {
+    faux.setResponses([
+      addMessage("Teh plan"),
+      (context) => {
+        const sent = JSON.stringify(context.messages.at(-1)?.content);
+        const id = /Message ([0-9a-f-]{36}) sent/u.exec(sent)?.[1] ?? "";
+        return fauxAssistantMessage(
+          fauxToolCall("edit_message", { messageId: id, text: "The plan" }),
+          { stopReason: "toolUse" },
+        );
+      },
+      endTurn(),
+    ]);
+
+    await sendUserMessage("Plan?");
+
+    expect(chat()).toEqual(["user: Plan?", "assistant: The plan"]);
+    expect(
+      getContainer().cradle.message.list({ limit: 1 }).messages[0]?.editedAt,
+    ).toBeInstanceOf(Date);
+  });
+
+  it("redacts secret values in an edited text", () => {
+    const { secret, message, assistant } = getContainer().cradle;
+    secret.declare({ key: "token", mode: "reveal", hosts: [] })._unsafeUnwrap();
+    const declared = secret.list().find((entry) => entry.key === "token");
+    if (declared === undefined) throw new Error("no secret");
+    const value = "hunter2-very-secret";
+    secret
+      .setValue({ id: declared.id, revision: declared.revision, value })
+      ._unsafeUnwrap();
+    const sent = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Draft",
+      sourceId: "s:tool:1",
+    });
+
+    const result = assistant.editReply({
+      messageId: sent.id,
+      text: `The token is ${value}`,
+    });
+
+    expect(result._unsafeUnwrap()).toEqual({ changed: true });
+    const stored = message.list({ limit: 1 }).messages[0]?.text ?? "";
+    expect(stored).not.toContain(value);
+    expect(stored).toMatch(/^The token is \S+/u);
+  });
+
   it("runs bash on the agent's machine and sees the output", async () => {
     let transcript = "";
     faux.setResponses([

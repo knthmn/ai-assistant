@@ -522,6 +522,7 @@ describe("Composer reply", () => {
     replyTo: null,
     createdAt: new Date(0),
     readAt: null,
+    editedAt: null,
   };
 
   afterEach(() => {

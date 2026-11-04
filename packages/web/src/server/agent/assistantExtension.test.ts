@@ -1,9 +1,17 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { ok } from "neverthrow";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import {
+  MESSAGE_EDIT_WINDOW_MS,
   type MessageDto,
   QUOTE_EXCERPT_MAX_LENGTH,
   quoteExcerpt,
@@ -46,6 +54,7 @@ describe("formatUserInput", () => {
         replyTo: null,
         createdAt: new Date("2026-10-18T03:02:00Z"),
         readAt: null,
+        editedAt: null,
       },
       null,
     );
@@ -71,6 +80,7 @@ describe("formatUserInput", () => {
         replyTo: null,
         createdAt: new Date("2026-01-05T15:07:00Z"),
         readAt: null,
+        editedAt: null,
       },
       { id: "01900001-0000-7000-8000-000000000051", title: "Trip" },
     );
@@ -105,6 +115,7 @@ describe("formatUserInput", () => {
         replyTo: null,
         createdAt: new Date("2026-01-05T15:07:00Z"),
         readAt: null,
+        editedAt: null,
       },
       { id: "01900001-0000-7000-8000-000000000051", title: "" },
     );
@@ -127,6 +138,7 @@ describe("formatUserInput replies", () => {
     linkCard: null,
     createdAt: new Date("2026-01-05T15:07:00Z"),
     readAt: null,
+    editedAt: null,
   };
   let timeZone: string | undefined;
 
@@ -226,11 +238,23 @@ describe("assistant replies", () => {
         });
         return Promise.resolve(ok({ id: sent.id }));
       },
+      editMessage: (edit) =>
+        message.editAssistantText({ id: edit.messageId, text: edit.text }),
     });
     const tool = extension.tools?.find((entry) => entry.name === "add_message");
-    if (tool === undefined) throw new Error("assistant extension incomplete");
+    const edit = extension.tools?.find(
+      (entry) => entry.name === "edit_message",
+    );
+    if (tool === undefined || edit === undefined) {
+      throw new Error("assistant extension incomplete");
+    }
     const replies = () => message.list({ limit: 10 }).messages;
-    return { extension, tool, replies };
+    return { extension, tool, edit, replies };
+  }
+
+  function outputText(result: unknown): string {
+    const { output } = result as { output: { type: string; text: string }[] };
+    return output.map((part) => part.text).join("");
   }
 
   function api(sessionId: string, taskId = 7) {
@@ -297,6 +321,7 @@ describe("assistant replies", () => {
     const extension = createAssistantExtension({
       needsReplyReminder: () => remind,
       sendMessage: () => Promise.resolve(ok({ id: "x" })),
+      editMessage: () => ok({ changed: false }),
     });
     const onYield = (
       extension.hooks?.[0] as
@@ -307,5 +332,69 @@ describe("assistant replies", () => {
     expect(onYield?.()).toEqual({ continue: REPLY_REMINDER });
     remind = false;
     expect(onYield?.()).toBeUndefined();
+  });
+
+  describe("edit_message", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function sent(text: string) {
+      return getContainer().cradle.message.append({
+        author: "assistant",
+        level: "normal",
+        text,
+        sourceId: `s:${text}`,
+      });
+    }
+
+    it("edits a message and is safe to replay after the window", async () => {
+      const { edit, replies } = setup();
+      const message = sent("Teh answer");
+      const args = { messageId: message.id.toUpperCase(), text: "The answer" };
+
+      const first = await edit.execute(args, api("s"), BACKGROUND_CONTEXT);
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS + 1);
+      const replay = await edit.execute(args, api("s"), BACKGROUND_CONTEXT);
+
+      expect(edit.replay).toBe("safe");
+      expect(outputText(first)).toBe(`Message ${message.id} edited.`);
+      expect(outputText(replay)).toContain("already has this text");
+      expect(replay).not.toHaveProperty("isError");
+      expect(replies().map((reply) => reply.text)).toEqual(["The answer"]);
+      expect(replies()[0]?.editedAt).toBeInstanceOf(Date);
+    });
+
+    it("says why an edit fails", async () => {
+      const { edit } = setup();
+      const late = sent("Old");
+      vi.advanceTimersByTime(MESSAGE_EDIT_WINDOW_MS + 1);
+      const user = getContainer().cradle.message.append({
+        author: "user",
+        level: "normal",
+        text: "Mine",
+      });
+
+      const results = await Promise.all(
+        [late.id, user.id, "0198c3f1-0000-7000-8000-000000000000"].map((id) =>
+          edit.execute(
+            { messageId: id, text: "New" },
+            api("s"),
+            BACKGROUND_CONTEXT,
+          ),
+        ),
+      );
+
+      expect(
+        results.map((result) => (result as { isError?: boolean }).isError),
+      ).toEqual([true, true, true]);
+      expect(outputText(results[0])).toContain("more than 5 minutes ago");
+      expect(outputText(results[1])).toContain("is from the user");
+      expect(outputText(results[2])).toContain("No message has the ID");
+    });
   });
 });

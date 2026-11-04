@@ -40,6 +40,7 @@ function message(
     replyTo: null,
     createdAt: new Date(createdAt),
     readAt: null,
+    editedAt: null,
   };
 }
 

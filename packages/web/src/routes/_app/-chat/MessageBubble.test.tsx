@@ -58,6 +58,7 @@ function message(files: AttachmentDto[]): MessageDto {
     replyTo: null,
     createdAt: new Date(0),
     readAt: null,
+    editedAt: null,
   };
 }
 
@@ -460,5 +461,48 @@ describe("MessageBubble actions", () => {
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+});
+
+describe("MessageBubble edited tag", () => {
+  const editedAt = new Date("2026-01-05T15:09:00Z");
+
+  function renderAssistant(edited: Date | null, showTime = true) {
+    return render(
+      <MessageBubble
+        message={{
+          ...message([]),
+          author: "assistant",
+          text: "Fixed",
+          editedAt: edited,
+        }}
+        showTime={showTime}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+  }
+
+  it("shows the tag next to the time with the edit time", () => {
+    const { container } = renderAssistant(editedAt);
+
+    expect(screen.getByText("Edited")).toBeVisible();
+    expect(
+      [...container.querySelectorAll("time")].map((time) =>
+        time.getAttribute("datetime"),
+      ),
+    ).toEqual([new Date(0).toISOString(), editedAt.toISOString()]);
+  });
+
+  it("shows the tag when the time of a grouped message is hidden", () => {
+    const { container } = renderAssistant(editedAt, false);
+
+    expect(screen.getByText("Edited")).toBeVisible();
+    expect(container.querySelectorAll("time")).toHaveLength(1);
+  });
+
+  it("shows no tag for a message that was not edited", () => {
+    renderAssistant(null);
+
+    expect(screen.queryByText("Edited")).toBeNull();
   });
 });
