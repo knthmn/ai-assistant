@@ -36,6 +36,7 @@ describe("getPaths", () => {
     expect(paths.sandboxTemp).toBe("/srv/data/local/tmp");
     expect(paths.docs).toBe("/srv/data/local/docs");
     expect(paths.appBin).toBe("/srv/data/local/bin");
+    expect(paths.thumbnails).toBe("/srv/data/local/thumbnails");
   });
 
   it("keeps every path inside the data directory", () => {

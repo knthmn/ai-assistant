@@ -15,6 +15,7 @@ import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
 import { SecretService } from "@/server/services/SecretService";
 import { SkillService } from "@/server/services/SkillService";
 import { ThreadService } from "@/server/services/ThreadService";
+import { ThumbnailService } from "@/server/services/ThumbnailService";
 import { TimerService } from "@/server/services/TimerService";
 import { UploadService } from "@/server/services/UploadService";
 import { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
@@ -34,6 +35,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   webhook: asClass(WebhookService).singleton(),
   webhookDelivery: asClass(WebhookDeliveryService).singleton(),
   upload: asClass(UploadService).singleton(),
+  thumbnail: asClass(ThumbnailService).singleton(),
   assistant: asClass(AssistantService).singleton(),
   auth: asClass(AuthService).singleton(),
   modelSettings: asClass(ModelSettingsService).singleton(),

@@ -88,6 +88,8 @@ describe("formatUserInput", () => {
             name: "photo.png",
             size: 2.5 * 1024 * 1024,
             mediaType: "image/png",
+            width: null,
+            height: null,
           },
         ],
         createdAt: new Date("2026-01-05T15:07:00Z"),

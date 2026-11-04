@@ -54,6 +54,8 @@ const attachmentColumns = {
   name: attachmentTable.name,
   size: attachmentTable.size,
   mediaType: attachmentTable.mediaType,
+  width: attachmentTable.width,
+  height: attachmentTable.height,
 };
 
 type MessageRow = Pick<
@@ -126,6 +128,8 @@ export class MessageService {
               name: file.name,
               mediaType: file.mediaType,
               size: file.size,
+              width: file.width,
+              height: file.height,
             })),
           )
           .run();
@@ -218,6 +222,17 @@ export class MessageService {
       .from(attachmentTable)
       .where(eq(attachmentTable.id, id))
       .get();
+  }
+
+  public setAttachmentSize(
+    id: string,
+    size: { width: number; height: number },
+  ): void {
+    this.deps.database
+      .update(attachmentTable)
+      .set(size)
+      .where(eq(attachmentTable.id, id))
+      .run();
   }
 
   public list(

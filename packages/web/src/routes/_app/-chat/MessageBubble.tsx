@@ -422,7 +422,7 @@ function StoredAttachments({
         <li key={file.id} className="max-w-full min-w-0">
           {isInlineImage(file.mediaType) ? (
             <AttachmentImageLink
-              fileId={file.id}
+              file={file}
               alt={file.name}
               variant="attachment"
               onOpen={

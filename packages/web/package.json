@@ -70,6 +70,7 @@
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
+    "sharp": "0.35.4",
     "sonner": "2.0.8",
     "tldts": "7.4.15",
     "turndown": "7.2.4",

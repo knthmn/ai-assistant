@@ -1,41 +1,41 @@
 import { cn } from "cn";
 
-import { attachmentUrl } from "@/definitions/attachment.defn";
+import { AttachmentImage } from "@/components/AttachmentImage";
+import {
+  type AttachmentDto,
+  attachmentUrl,
+} from "@/definitions/attachment.defn";
 import { openOnPlainClick } from "@/lib/plainClick";
 
 const variants = {
-  attachment: { link: "block", image: "max-h-80" },
-  inline: { link: "inline-block max-w-full", image: "max-h-96" },
+  attachment: { link: "block", maxHeight: 320 },
+  inline: { link: "inline-block max-w-full", maxHeight: 384 },
 };
 
 export function AttachmentImageLink({
-  fileId,
+  file,
   alt,
   variant,
   linked = true,
   onOpen,
 }: {
-  fileId: string;
+  file: AttachmentDto;
   alt: string;
   variant: keyof typeof variants;
   linked?: boolean;
   onOpen?: (() => void) | undefined;
 }) {
   const image = (
-    <img
-      src={attachmentUrl(fileId)}
+    <AttachmentImage
+      file={file}
       alt={alt}
-      loading="lazy"
-      className={cn(
-        "max-w-full rounded-xl outline-1 -outline-offset-1 outline-media-edge",
-        variants[variant].image,
-      )}
+      maxHeight={variants[variant].maxHeight}
     />
   );
   if (!linked) return image;
   return (
     <a
-      href={attachmentUrl(fileId)}
+      href={attachmentUrl(file.id)}
       target="_blank"
       rel="noopener"
       onClick={openOnPlainClick(onOpen)}

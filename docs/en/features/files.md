@@ -33,7 +33,9 @@ The assistant attaches files with the `files` field of `add_message`: absolute p
 
 The server serves files at `/api/files/<attachmentId>` to signed-in users only. It detects PNG, JPEG, GIF and WebP images from the first bytes of the file and shows only these inline. For other files, the media type comes from the browser or the file name, and the file is always a download. With `?download=1`, the server sends every file as a download, also images.
 
-Chat files are never deleted automatically. They are backed up with `persist/`.
+The chat shows images through thumbnails, so it loads fast on mobile. The server makes a WebP thumbnail of at most {{files.thumbnailMaxSide}} on the long side when a file is stored, and keeps it in `local/thumbnails/<attachmentId>.webp`. It applies the EXIF orientation, uses the first frame of an animated GIF or WebP, and stores the size of the original, so the chat keeps space for the image before it loads. For files sent before thumbnails existed, the server makes the thumbnail on the first request. When an image does not decode, or has more than {{files.thumbnailMaxPixels}} pixels, the server stores no thumbnail and sends the original instead. Thumbnails are served at `/api/files/<attachmentId>/thumbnail` to signed-in users only. The media viewer shows the thumbnail first, then the original.
+
+Chat files are never deleted automatically. They are backed up with `persist/`. Thumbnails are not backed up: the server makes them again after `local/` is deleted.
 
 ## Security
 
@@ -44,6 +46,7 @@ Chat files are never deleted automatically. They are backed up with `persist/`.
 - File names that try to leave the upload folder.
 - Changes to chat files by the assistant. `/app/uploads` is read-only.
 - Access to files without a sign-in.
+- Decompression bombs: images with more than {{files.thumbnailMaxPixels}} pixels get no thumbnail.
 
 ### What it does not protect against
 

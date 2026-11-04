@@ -282,11 +282,13 @@ describe("MessageService", () => {
     });
 
     expect(message.files).toEqual(
-      files.map(({ id, name, size, mediaType }) => ({
+      files.map(({ id, name, size, mediaType, width, height }) => ({
         id,
         name,
         size,
         mediaType,
+        width,
+        height,
       })),
     );
     expect(message.files.map((file) => file.name)).toEqual(["b.txt", "a.txt"]);

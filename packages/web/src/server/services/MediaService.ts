@@ -42,6 +42,8 @@ const itemColumns = {
   name: attachmentTable.name,
   size: attachmentTable.size,
   mediaType: attachmentTable.mediaType,
+  width: attachmentTable.width,
+  height: attachmentTable.height,
   position: attachmentTable.position,
   messageId: attachmentTable.messageId,
   threadId: messageTable.threadId,

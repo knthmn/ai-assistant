@@ -109,8 +109,22 @@ describe("Markdown", () => {
 
   it("shows an attached image by its file name", () => {
     const files = [
-      { id: IMAGE_ID, name: "route map.png", size: 1, mediaType: "image/png" },
-      { id: TEXT_ID, name: "notes.txt", size: 1, mediaType: "text/plain" },
+      {
+        id: IMAGE_ID,
+        name: "route map.png",
+        size: 1,
+        mediaType: "image/png",
+        width: 1600,
+        height: 1200,
+      },
+      {
+        id: TEXT_ID,
+        name: "notes.txt",
+        size: 1,
+        mediaType: "text/plain",
+        width: null,
+        height: null,
+      },
     ];
     const container = render(
       <Markdown
@@ -123,8 +137,14 @@ describe("Markdown", () => {
 
     const images = container.querySelectorAll("img");
     expect(images).toHaveLength(1);
-    expect(images[0]).toHaveAttribute("src", `/api/files/${IMAGE_ID}`);
+    expect(images[0]).toHaveAttribute(
+      "src",
+      `/api/files/${IMAGE_ID}/thumbnail`,
+    );
     expect(images[0]).toHaveAttribute("alt", "Route");
+    expect(images[0]).toHaveAttribute("width", "1600");
+    expect(images[0]).toHaveAttribute("height", "1200");
+    expect(images[0]).toHaveStyle({ width: "512px" });
     expect(container).toHaveTextContent("Notes");
     expect(container).toHaveTextContent("Other");
   });
@@ -135,6 +155,8 @@ describe("Markdown", () => {
       name: "map.png",
       size: 1,
       mediaType: "image/png",
+      width: null,
+      height: null,
     };
     const onOpenFile = vi.fn();
     render(
@@ -161,6 +183,8 @@ describe("Markdown", () => {
         name: "chart 12:30.png",
         size: 1,
         mediaType: "image/png",
+        width: null,
+        height: null,
       },
     ];
     const container = render(
@@ -174,13 +198,20 @@ describe("Markdown", () => {
 
     expect(container.querySelector("img")).toHaveAttribute(
       "src",
-      `/api/files/${IMAGE_ID}`,
+      `/api/files/${IMAGE_ID}/thumbnail`,
     );
   });
 
   it("names an image link by the file name when the alt text is empty", () => {
     const files = [
-      { id: IMAGE_ID, name: "map.png", size: 1, mediaType: "image/png" },
+      {
+        id: IMAGE_ID,
+        name: "map.png",
+        size: 1,
+        mediaType: "image/png",
+        width: null,
+        height: null,
+      },
     ];
     const container = render(
       <Markdown id="message" text="![](map.png)" files={files} />,
@@ -192,7 +223,14 @@ describe("Markdown", () => {
 
   it("does not nest a link in an image inside a link", () => {
     const files = [
-      { id: IMAGE_ID, name: "map.png", size: 1, mediaType: "image/png" },
+      {
+        id: IMAGE_ID,
+        name: "map.png",
+        size: 1,
+        mediaType: "image/png",
+        width: null,
+        height: null,
+      },
     ];
     const container = render(
       <Markdown

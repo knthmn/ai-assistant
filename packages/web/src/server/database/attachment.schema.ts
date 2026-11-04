@@ -13,6 +13,8 @@ export const attachmentTable = snakeCase.table(
     name: text().notNull(),
     mediaType: text().notNull(),
     size: integer().notNull(),
+    width: integer(),
+    height: integer(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),

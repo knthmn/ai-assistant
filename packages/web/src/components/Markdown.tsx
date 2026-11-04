@@ -45,7 +45,7 @@ function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
   }
   return (
     <AttachmentImageLink
-      fileId={file.id}
+      file={file}
       alt={alt || file.name}
       variant="inline"
       linked={!inLink}

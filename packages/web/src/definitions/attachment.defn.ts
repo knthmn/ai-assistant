@@ -19,11 +19,17 @@ export const AttachmentDto = z.object({
   name: z.string(),
   size: z.number().int().nonnegative(),
   mediaType: z.string(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
 });
 export type AttachmentDto = z.infer<typeof AttachmentDto>;
 
 export function attachmentUrl(id: string): string {
   return `/api/files/${id}`;
+}
+
+export function attachmentThumbnailUrl(id: string): string {
+  return `${attachmentUrl(id)}/thumbnail`;
 }
 
 export function attachmentDownloadUrl(id: string): string {

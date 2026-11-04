@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { type FileHandle, open } from "node:fs/promises";
 import { Readable } from "node:stream";
 
 import * as z from "zod";
@@ -6,18 +6,86 @@ import * as z from "zod";
 import { isInlineImage } from "@/definitions/attachment.defn";
 import type { Cradle } from "@/server/cradle";
 import { resolveSession } from "@/server/endpoints/procedure";
+import type { StoredAttachment } from "@/server/services/MessageService";
+import { THUMBNAIL_MEDIA_TYPE } from "@/server/uploads/thumbnail";
 
 const AttachmentId = z.uuid().toLowerCase();
+
+const SANDBOX_CSP = "default-src 'none'; sandbox";
+const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+const FALLBACK_CACHE = "private, max-age=3600";
+
+type AttachmentRequest = {
+  request: Request;
+  cradle: Cradle;
+  attachmentId: string;
+};
+
+type OpenFile = { handle: FileHandle; size: number };
 
 export async function downloadResponse({
   request,
   cradle,
   attachmentId,
-}: {
-  request: Request;
-  cradle: Cradle;
-  attachmentId: string;
-}): Promise<Response> {
+}: AttachmentRequest): Promise<Response> {
+  const found = findAttachment({ request, cradle, attachmentId });
+  if (found instanceof Response) return found;
+  const { attachment, headers } = found;
+
+  const file = await openFile(cradle.upload.filePath(attachment));
+  if (file === undefined) {
+    return new Response("Not found", { status: 404, headers });
+  }
+
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  setOriginalHeaders(headers, attachment, download ? "attachment" : "inline");
+  headers.set("Cache-Control", "no-store");
+  return fileResponse(request, file, headers);
+}
+
+export async function thumbnailResponse({
+  request,
+  cradle,
+  attachmentId,
+}: AttachmentRequest): Promise<Response> {
+  const found = findAttachment({ request, cradle, attachmentId });
+  if (found instanceof Response) return found;
+  const { attachment, headers } = found;
+  if (!isInlineImage(attachment.mediaType)) {
+    return new Response("Not found", { status: 404, headers });
+  }
+
+  const thumbnail = await cradle.thumbnail.ensure(
+    attachment,
+    cradle.upload.filePath(attachment),
+  );
+  const file = thumbnail === undefined ? undefined : await openFile(thumbnail);
+  if (file === undefined) {
+    const original = await openFile(cradle.upload.filePath(attachment));
+    if (original === undefined) {
+      return new Response("Not found", { status: 404, headers });
+    }
+    setOriginalHeaders(headers, attachment, "inline");
+    headers.set("Cache-Control", FALLBACK_CACHE);
+    return fileResponse(request, original, headers);
+  }
+  headers.set("Content-Type", THUMBNAIL_MEDIA_TYPE);
+  headers.set(
+    "Content-Disposition",
+    contentDisposition("inline", thumbnailName(attachment.name)),
+  );
+  setSafetyHeaders(headers);
+  headers.set("Cache-Control", IMMUTABLE_CACHE);
+  return fileResponse(request, file, headers);
+}
+
+function findAttachment({
+  request,
+  cradle,
+  attachmentId,
+}: AttachmentRequest):
+  | { attachment: StoredAttachment; headers: Headers }
+  | Response {
   const headers = new Headers();
   const session = resolveSession({
     headers: request.headers,
@@ -35,34 +103,47 @@ export async function downloadResponse({
   if (attachment === undefined) {
     return new Response("Not found", { status: 404, headers });
   }
+  return { attachment, headers };
+}
 
-  const handle = await open(cradle.upload.filePath(attachment), "r").catch(
-    () => undefined,
-  );
+async function openFile(path: string): Promise<OpenFile | undefined> {
+  const handle = await open(path, "r").catch(() => undefined);
   const info = await handle?.stat().catch(() => undefined);
   if (handle === undefined || info === undefined || !info.isFile()) {
     await handle?.close();
-    return new Response("Not found", { status: 404, headers });
+    return undefined;
   }
+  return { handle, size: info.size };
+}
 
+function setOriginalHeaders(
+  headers: Headers,
+  attachment: StoredAttachment,
+  disposition: "inline" | "attachment",
+): void {
   const image = isInlineImage(attachment.mediaType);
-  const download = new URL(request.url).searchParams.get("download") === "1";
   headers.set(
     "Content-Type",
     image ? attachment.mediaType : "application/octet-stream",
   );
   headers.set(
     "Content-Disposition",
-    contentDisposition(
-      image && !download ? "inline" : "attachment",
-      attachment.name,
-    ),
+    contentDisposition(image ? disposition : "attachment", attachment.name),
   );
-  headers.set("Content-Length", String(info.size));
-  headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
-  headers.set("Cache-Control", "no-store");
+  setSafetyHeaders(headers);
+}
 
+function setSafetyHeaders(headers: Headers): void {
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", SANDBOX_CSP);
+}
+
+async function fileResponse(
+  request: Request,
+  { handle, size }: OpenFile,
+  headers: Headers,
+): Promise<Response> {
+  headers.set("Content-Length", String(size));
   if (request.method === "HEAD") {
     await handle.close();
     return new Response(null, { status: 200, headers });
@@ -71,6 +152,11 @@ export async function downloadResponse({
     handle.createReadStream(),
   ) as ReadableStream<Uint8Array>;
   return new Response(body, { status: 200, headers });
+}
+
+function thumbnailName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return `${dot > 0 ? name.slice(0, dot) : name}.webp`;
 }
 
 export function contentDisposition(

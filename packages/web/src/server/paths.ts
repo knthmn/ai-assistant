@@ -36,6 +36,7 @@ export function getPaths(dataDir: string) {
     claudeConfig: join(local, "claude"),
     docs: join(local, "docs"),
     appBin: join(local, "bin"),
+    thumbnails: join(local, "thumbnails"),
     sandboxLocal,
     sandboxImages,
     sandboxCurrentImageFile: join(sandboxImages, "current"),
@@ -63,6 +64,7 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.claudeConfig,
     paths.docs,
     paths.appBin,
+    paths.thumbnails,
     paths.sandboxLocal,
     paths.sandboxTemp,
   ];

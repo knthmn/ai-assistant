@@ -71,6 +71,10 @@ import {
 } from "@/server/services/WebhookService";
 import { SKILLS_SCANNED_MAX } from "@/server/skills/skillFiles";
 import { TIMER_MIN_INTERVAL_MS } from "@/server/timers/schedule";
+import {
+  THUMBNAIL_MAX_INPUT_PIXELS,
+  THUMBNAIL_MAX_SIDE,
+} from "@/server/uploads/thumbnail";
 import { MAX_CONTENT_BYTES } from "@/server/web/extractPage";
 import { FETCH_TIMEOUT_MS, MAX_BODY_BYTES } from "@/server/web/publicHttp";
 import {
@@ -129,6 +133,8 @@ export const docValues: Readonly<Record<string, string>> = {
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
+  "files.thumbnailMaxSide": `${formatCount(THUMBNAIL_MAX_SIDE)} px`,
+  "files.thumbnailMaxPixels": `${formatCount(THUMBNAIL_MAX_INPUT_PIXELS / 1_000_000)} million`,
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "models.contextBudget": formatCount(CONTEXT_BUDGET_TOKENS),

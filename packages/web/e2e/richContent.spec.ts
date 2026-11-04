@@ -57,7 +57,10 @@ test("shows math and an attached image in the text of a message", async ({
   const message = page.locator(`[data-markdown-id="${messageId}"]`);
   await expect(message.locator(".katex")).toBeVisible();
   const image = message.getByRole("img", { name: "Dot" });
-  await expect(image).toHaveAttribute("src", `/api/files/${attachmentId}`);
+  await expect(image).toHaveAttribute(
+    "src",
+    `/api/files/${attachmentId}/thumbnail`,
+  );
   await expect
     .poll(() =>
       image.evaluate((element: HTMLImageElement) => element.naturalWidth),

@@ -1,12 +1,21 @@
 import { rm } from "node:fs/promises";
 
 // @vitest-environment node
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import sharp from "sharp";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { useTestDependencies } from "@/server/testUtils";
 import {
   contentDisposition,
   downloadResponse,
+  thumbnailResponse,
 } from "@/server/uploads/downloadResponse";
 
 const PNG = Uint8Array.from([
@@ -21,7 +30,14 @@ async function* chunks(bytes: Uint8Array) {
 describe("downloadResponse", () => {
   const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
 
+  beforeEach(() => {
+    vi.spyOn(getContainer().cradle.logger, "warn").mockImplementation(
+      () => undefined,
+    );
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     nukeAppState();
   });
 
@@ -147,6 +163,116 @@ describe("downloadResponse", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-length")).toBe("5");
+    expect(response.body).toBeNull();
+  });
+});
+
+describe("thumbnailResponse", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+
+  beforeEach(() => {
+    vi.spyOn(getContainer().cradle.logger, "warn").mockImplementation(
+      () => undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    nukeAppState();
+  });
+
+  async function store(name: string, bytes: Uint8Array) {
+    const { upload, message } = getContainer().cradle;
+    const files = (
+      await upload.stage([{ name, chunks: chunks(bytes) }])
+    )._unsafeUnwrap();
+    const [file] = message.append({
+      author: "user",
+      level: "normal",
+      text: "",
+      files,
+    }).files;
+    if (file === undefined) throw new Error("not stored");
+    return file;
+  }
+
+  function thumbnail(
+    attachmentId: string,
+    options: { signedIn?: boolean; method?: string } = {},
+  ) {
+    return thumbnailResponse({
+      request: new Request(
+        `https://test.local/api/files/${attachmentId}/thumbnail`,
+        {
+          method: options.method ?? "GET",
+          headers: options.signedIn === false ? {} : signedInHeaders(),
+        },
+      ),
+      cradle: getContainer().cradle,
+      attachmentId,
+    });
+  }
+
+  const photo = () =>
+    sharp({
+      create: { width: 1000, height: 500, channels: 3, background: "#208040" },
+    })
+      .jpeg()
+      .toBuffer();
+
+  it("needs a session", async () => {
+    const file = await store("photo.jpg", await photo());
+
+    expect((await thumbnail(file.id, { signedIn: false })).status).toBe(401);
+  });
+
+  it("sends the WebP thumbnail with a long private cache", async () => {
+    const file = await store("photo.jpg", await photo());
+
+    const response = await thumbnail(file.id);
+
+    expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": "image/webp",
+      "content-disposition": `inline; filename="photo.webp"; filename*=UTF-8''photo.webp`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cache-control": "private, max-age=31536000, immutable",
+    });
+    const meta = await sharp(
+      Buffer.from(await response.arrayBuffer()),
+    ).metadata();
+    expect(meta).toMatchObject({ format: "webp", width: 640, height: 320 });
+  });
+
+  it("sends the original when the image does not decode", async () => {
+    const file = await store("broken.png", PNG);
+
+    const response = await thumbnail(file.id);
+
+    expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": "image/png",
+      "content-disposition": `inline; filename="broken.png"; filename*=UTF-8''broken.png`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, max-age=3600",
+    });
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("answers 404 for a file that is not an image", async () => {
+    const file = await store("a.txt", new TextEncoder().encode("hi"));
+
+    expect((await thumbnail(file.id)).status).toBe(404);
+  });
+
+  it("answers HEAD without a body", async () => {
+    const file = await store("photo.jpg", await photo());
+
+    const response = await thumbnail(file.id, { method: "HEAD" });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
     expect(response.body).toBeNull();
   });
 });

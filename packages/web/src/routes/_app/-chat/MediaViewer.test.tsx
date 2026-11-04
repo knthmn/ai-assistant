@@ -46,6 +46,8 @@ function item(id: string, index: number): MediaItemDto {
     name: `photo-${String(index + 1)}.png`,
     size: 100,
     mediaType: "image/png",
+    width: null,
+    height: null,
     messageId: id,
     threadId: null,
     author: "user",
@@ -155,6 +157,81 @@ describe("MediaViewer", () => {
     expect(
       screen.getByRole("link", { name: "Download" }).getAttribute("href"),
     ).toBe(`/api/files/${ids[1]}?download=1`);
+  });
+
+  it("shows the thumbnail until the original loads", async () => {
+    mocks.media.mockImplementation(() =>
+      Promise.resolve({
+        scope: "main",
+        items: items.map((entry) => ({ ...entry, width: 1200, height: 800 })),
+        offset: 0,
+        total: items.length,
+      }),
+    );
+    renderViewer(`/?media=${ids[1]}`);
+
+    const dialog = await screen.findByRole("dialog", { name: "Media viewer" });
+    const thumbnail = await vi.waitFor(() => {
+      const found = dialog.querySelector(
+        `img[src="/api/files/${ids[1]}/thumbnail"]`,
+      );
+      if (found === null) throw new Error("no thumbnail");
+      return found;
+    });
+    const original = dialog.querySelector<HTMLImageElement>(
+      `img[src="/api/files/${ids[1]}"]`,
+    );
+    if (original === null) throw new Error("no original");
+
+    fireEvent.load(original);
+
+    await vi.waitFor(() => {
+      expect(thumbnail).not.toBeInTheDocument();
+    });
+  });
+
+  it("removes the thumbnail when the original fails", async () => {
+    mocks.media.mockImplementation(() =>
+      Promise.resolve({
+        scope: "main",
+        items: items.map((entry) => ({ ...entry, width: 1200, height: 800 })),
+        offset: 0,
+        total: items.length,
+      }),
+    );
+    renderViewer(`/?media=${ids[1]}`);
+
+    const dialog = await screen.findByRole("dialog", { name: "Media viewer" });
+    const original = await vi.waitFor(() => {
+      const found = dialog.querySelector<HTMLImageElement>(
+        `img[src="/api/files/${ids[1]}"]`,
+      );
+      if (found === null) throw new Error("no original");
+      return found;
+    });
+    expect(
+      dialog.querySelector(`img[src="/api/files/${ids[1]}/thumbnail"]`),
+    ).not.toBeNull();
+
+    fireEvent.error(original);
+
+    await vi.waitFor(() => {
+      expect(
+        dialog.querySelector(`img[src="/api/files/${ids[1]}/thumbnail"]`),
+      ).toBeNull();
+    });
+  });
+
+  it("loads the original directly when the size is unknown", async () => {
+    renderViewer(`/?media=${ids[1]}`);
+
+    const dialog = await screen.findByRole("dialog", { name: "Media viewer" });
+    await vi.waitFor(() => {
+      expect(
+        dialog.querySelector(`img[src="/api/files/${ids[1]}"]`),
+      ).not.toBeNull();
+    });
+    expect(dialog.querySelector('img[src$="/thumbnail"]')).toBeNull();
   });
 
   it("announces the position only once", async () => {

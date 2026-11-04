@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
-import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
+import { FILE_MAX_BYTES, isInlineImage } from "@/definitions/attachment.defn";
 import type { Cradle } from "@/server/cradle";
 import { formatSize } from "@/server/uploads/formatSize";
 import { detectMediaType, SNIFF_BYTES } from "@/server/uploads/mediaType";
@@ -21,6 +21,8 @@ export type StagedFile = {
   name: string;
   mediaType: string;
   size: number;
+  width: number | null;
+  height: number | null;
 };
 
 export type UploadError = { type: "FILE_TOO_LARGE"; data: { name: string } };
@@ -35,7 +37,7 @@ class FileTooLargeError extends Error {
 }
 
 export class UploadService {
-  constructor(private deps: Pick<Cradle, "paths">) {}
+  constructor(private deps: Pick<Cradle, "paths" | "thumbnail">) {}
 
   public async stage(
     sources: readonly UploadSource[],
@@ -56,11 +58,12 @@ export class UploadService {
   }
 
   public async discard(files: readonly Pick<StagedFile, "id">[]) {
-    await Promise.all(
-      files.map((file) =>
+    await Promise.all([
+      ...files.map((file) =>
         rm(this.#directory(file.id), { recursive: true, force: true }),
       ),
-    );
+      this.deps.thumbnail.remove(files.map((file) => file.id)),
+    ]);
   }
 
   public filePath(file: Pick<StagedFile, "id" | "name">): string {
@@ -99,14 +102,20 @@ export class UploadService {
       } finally {
         await handle.close();
       }
+      const mediaType = detectMediaType({
+        head: head.subarray(0, headLength),
+        name: file.name,
+        declaredType: source.type,
+      });
+      const dimensions = isInlineImage(mediaType)
+        ? await this.deps.thumbnail.create(file.id, this.filePath(file))
+        : undefined;
       return {
         ...file,
         size,
-        mediaType: detectMediaType({
-          head: head.subarray(0, headLength),
-          name: file.name,
-          declaredType: source.type,
-        }),
+        mediaType,
+        width: dimensions?.width ?? null,
+        height: dimensions?.height ?? null,
       };
     } catch (error) {
       await rm(this.#directory(file.id), { recursive: true, force: true });

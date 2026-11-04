@@ -23,7 +23,11 @@ import {
   useState,
 } from "react";
 import {
+  type ContainerRect,
+  ImageSlide,
+  isImageSlide,
   Lightbox,
+  type SlideImage,
   type SlotStyles,
   useController,
   type ZoomRef,
@@ -33,6 +37,7 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   attachmentDownloadUrl,
+  attachmentThumbnailUrl,
   attachmentUrl,
 } from "@/definitions/attachment.defn";
 import type { MediaItemDto, MediaPageDto } from "@/definitions/media.defn";
@@ -205,11 +210,34 @@ export function MediaLightbox({
           },
         };
 
-  const slides =
+  const sizedSlides = new Map<string, SizedSlide>(
+    items.flatMap((item) =>
+      item.width === null || item.height === null
+        ? []
+        : [
+            [
+              attachmentUrl(item.id),
+              {
+                src: attachmentUrl(item.id),
+                alt: item.name,
+                width: item.width,
+                height: item.height,
+                thumbnail: attachmentThumbnailUrl(item.id),
+              },
+            ] as const,
+          ],
+    ),
+  );
+  const slides: SlideImage[] =
     found === -1
       ? [{ src: attachmentUrl(mediaId), alt: "" }]
-      : items.map((item) => ({ src: attachmentUrl(item.id), alt: item.name }));
-
+      : items.map(
+          (item) =>
+            sizedSlides.get(attachmentUrl(item.id)) ?? {
+              src: attachmentUrl(item.id),
+              alt: item.name,
+            },
+        );
   function close() {
     if (closing.current) return;
     closing.current = true;
@@ -257,6 +285,13 @@ export function MediaLightbox({
           },
         }}
         render={{
+          slide: ({ slide, offset, rect }) => {
+            if (!isImageSlide(slide)) return undefined;
+            const sized = sizedSlides.get(slide.src);
+            return sized === undefined ? undefined : (
+              <ProgressiveSlide slide={sized} offset={offset} rect={rect} />
+            );
+          },
           controls: () => (
             <ViewerControls
               item={current}
@@ -283,6 +318,53 @@ export function MediaLightbox({
         onClose={() => {
           setInfoOpen(false);
         }}
+      />
+    </>
+  );
+}
+
+const NO_LOADING_ICON = { iconLoading: () => null };
+
+type SizedSlide = SlideImage & {
+  width: number;
+  height: number;
+  thumbnail: string;
+};
+
+function ProgressiveSlide({
+  slide,
+  offset,
+  rect,
+}: {
+  slide: SizedSlide;
+  offset: number;
+  rect: ContainerRect;
+}) {
+  const [settled, setSettled] = useState(false);
+  const { width, height } = slide;
+  const scale = Math.min(rect.width / width, rect.height / height, 1);
+  const settle = () => {
+    setSettled(true);
+  };
+  return (
+    <>
+      {!settled && (
+        <img
+          src={slide.thumbnail}
+          alt=""
+          aria-hidden
+          draggable={false}
+          className="absolute"
+          style={{ width: width * scale, height: height * scale }}
+        />
+      )}
+      <ImageSlide
+        slide={slide}
+        offset={offset}
+        rect={rect}
+        render={NO_LOADING_ICON}
+        onLoad={settle}
+        onError={settle}
       />
     </>
   );

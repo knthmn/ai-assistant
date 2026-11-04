@@ -92,6 +92,8 @@ describe("chatRouter", () => {
         name: "notes.txt",
         size: 5,
         mediaType: "text/plain",
+        width: null,
+        height: null,
       },
     ]);
     const [file] = message.files;

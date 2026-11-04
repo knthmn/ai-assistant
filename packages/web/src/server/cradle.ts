@@ -32,6 +32,7 @@ import type { SandboxBrowserService } from "@/server/services/SandboxBrowserServ
 import type { SecretService } from "@/server/services/SecretService";
 import type { SkillService } from "@/server/services/SkillService";
 import type { ThreadService } from "@/server/services/ThreadService";
+import type { ThumbnailService } from "@/server/services/ThumbnailService";
 import type { TimerService } from "@/server/services/TimerService";
 import type { UploadService } from "@/server/services/UploadService";
 import type { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
@@ -87,6 +88,7 @@ export type Cradle = {
   webhook: WebhookService;
   webhookDelivery: WebhookDeliveryService;
   upload: UploadService;
+  thumbnail: ThumbnailService;
   assistant: AssistantService;
   auth: AuthService;
   webSettings: WebSettingsService;
