@@ -2,6 +2,7 @@ import * as z from "zod";
 
 export const FILE_MAX_BYTES = 100 * 1024 * 1024;
 export const FILES_PER_MESSAGE_MAX = 10;
+export const TEXT_PREVIEW_MAX_BYTES = 1024 * 1024;
 
 export const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/png",
@@ -12,6 +13,24 @@ export const INLINE_IMAGE_TYPES: ReadonlySet<string> = new Set([
 
 export function isInlineImage(mediaType: string): boolean {
   return INLINE_IMAGE_TYPES.has(mediaType);
+}
+
+export const INLINE_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "video/mp4",
+  "video/webm",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/wav",
+  "audio/webm",
+]);
+
+export function isInlineMedia(mediaType: string): boolean {
+  return INLINE_MEDIA_TYPES.has(mediaType);
+}
+
+export function isServedInline(mediaType: string): boolean {
+  return isInlineImage(mediaType) || isInlineMedia(mediaType);
 }
 
 export const AttachmentDto = z.object({

@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 
 import * as z from "zod";
 
-import { isInlineImage } from "@/definitions/attachment.defn";
+import { isInlineImage, isServedInline } from "@/definitions/attachment.defn";
 import type { Cradle } from "@/server/cradle";
 import { resolveSession } from "@/server/endpoints/procedure";
 import type { StoredAttachment } from "@/server/services/MessageService";
@@ -121,14 +121,14 @@ function setOriginalHeaders(
   attachment: StoredAttachment,
   disposition: "inline" | "attachment",
 ): void {
-  const image = isInlineImage(attachment.mediaType);
+  const inline = isServedInline(attachment.mediaType);
   headers.set(
     "Content-Type",
-    image ? attachment.mediaType : "application/octet-stream",
+    inline ? attachment.mediaType : "application/octet-stream",
   );
   headers.set(
     "Content-Disposition",
-    contentDisposition(image ? disposition : "attachment", attachment.name),
+    contentDisposition(inline ? disposition : "attachment", attachment.name),
   );
   setSafetyHeaders(headers);
 }
@@ -138,20 +138,74 @@ function setSafetyHeaders(headers: Headers): void {
   headers.set("Content-Security-Policy", SANDBOX_CSP);
 }
 
+export type ByteRange = { start: number; end: number };
+
+const RANGE_PATTERN = /^bytes=(\d*)-(\d*)$/;
+
+export function parseRange(
+  header: string | null,
+  size: number,
+): ByteRange | "unsatisfiable" | undefined {
+  const match = header === null ? null : RANGE_PATTERN.exec(header.trim());
+  if (match === null) return undefined;
+  const [, first = "", last = ""] = match;
+  if (first === "" && last === "") return undefined;
+  const start = first === "" ? undefined : Number(first);
+  const end = last === "" ? undefined : Number(last);
+  if (
+    (start !== undefined && !Number.isSafeInteger(start)) ||
+    (end !== undefined && !Number.isSafeInteger(end))
+  ) {
+    return undefined;
+  }
+  if (start === undefined) {
+    if (end === undefined || end === 0 || size === 0) return "unsatisfiable";
+    return { start: Math.max(0, size - end), end: size - 1 };
+  }
+  if (end !== undefined && end < start) return undefined;
+  if (start >= size) return "unsatisfiable";
+  return { start, end: Math.min(end ?? size - 1, size - 1) };
+}
+
+function requestedRange(
+  request: Request,
+  size: number,
+): ByteRange | "unsatisfiable" | undefined {
+  if (request.headers.has("If-Range")) return undefined;
+  return parseRange(request.headers.get("Range"), size);
+}
+
 async function fileResponse(
   request: Request,
   { handle, size }: OpenFile,
   headers: Headers,
 ): Promise<Response> {
-  headers.set("Content-Length", String(size));
+  headers.set("Accept-Ranges", "bytes");
+  const range = requestedRange(request, size);
+  if (range === "unsatisfiable") {
+    await handle.close();
+    headers.set("Content-Range", `bytes */${String(size)}`);
+    return new Response(null, { status: 416, headers });
+  }
+  const status = range === undefined ? 200 : 206;
+  if (range !== undefined) {
+    headers.set(
+      "Content-Range",
+      `bytes ${String(range.start)}-${String(range.end)}/${String(size)}`,
+    );
+  }
+  headers.set(
+    "Content-Length",
+    String(range === undefined ? size : range.end - range.start + 1),
+  );
   if (request.method === "HEAD") {
     await handle.close();
-    return new Response(null, { status: 200, headers });
+    return new Response(null, { status, headers });
   }
   const body = Readable.toWeb(
-    handle.createReadStream(),
+    handle.createReadStream(range ?? {}),
   ) as ReadableStream<Uint8Array>;
-  return new Response(body, { status: 200, headers });
+  return new Response(body, { status, headers });
 }
 
 function thumbnailName(name: string): string {

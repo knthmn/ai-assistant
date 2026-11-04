@@ -15,6 +15,7 @@ import { useTestDependencies } from "@/server/testUtils";
 import {
   contentDisposition,
   downloadResponse,
+  parseRange,
   thumbnailResponse,
 } from "@/server/uploads/downloadResponse";
 
@@ -25,6 +26,15 @@ const PNG = Uint8Array.from([
 async function* chunks(bytes: Uint8Array) {
   await Promise.resolve();
   yield bytes;
+}
+
+function withHeaders(
+  base: HeadersInit,
+  extra: Record<string, string> = {},
+): Headers {
+  const headers = new Headers(base);
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+  return headers;
 }
 
 describe("downloadResponse", () => {
@@ -58,14 +68,22 @@ describe("downloadResponse", () => {
 
   function download(
     attachmentId: string,
-    options: { signedIn?: boolean; method?: string; query?: string } = {},
+    options: {
+      signedIn?: boolean;
+      method?: string;
+      query?: string;
+      headers?: Record<string, string>;
+    } = {},
   ) {
     return downloadResponse({
       request: new Request(
         `https://test.local/api/files/${attachmentId}${options.query ?? ""}`,
         {
           method: options.method ?? "GET",
-          headers: options.signedIn === false ? {} : signedInHeaders(),
+          headers: withHeaders(
+            options.signedIn === false ? {} : signedInHeaders(),
+            options.headers,
+          ),
         },
       ),
       cradle: getContainer().cradle,
@@ -154,6 +172,140 @@ describe("downloadResponse", () => {
     expect(response.headers.get("content-disposition")).toMatch(
       /^attachment; /,
     );
+  });
+
+  it.each([
+    ["song.mp3", "audio/mpeg"],
+    ["clip.mp4", "video/mp4"],
+    ["clip.webm", "video/webm"],
+    ["voice.ogg", "audio/ogg"],
+  ])("plays %s inline with its type", async (name, type) => {
+    const file = await store(name, new TextEncoder().encode("media"), type);
+
+    const response = await download(file.id);
+
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": type,
+      "content-disposition": `inline; filename="${name}"; filename*=UTF-8''${name}`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "accept-ranges": "bytes",
+    });
+  });
+
+  it.each([
+    ["clip.mov", "video/quicktime"],
+    ["song.flac", "audio/flac"],
+    ["doc.pdf", "application/pdf"],
+  ])("keeps %s outside the allow-list as a download", async (name, type) => {
+    const file = await store(name, new TextEncoder().encode("data"), type);
+
+    const response = await download(file.id);
+
+    expect(response.headers.get("content-type")).toBe(
+      "application/octet-stream",
+    );
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; /,
+    );
+  });
+
+  it("sends inline media as an attachment with its type for download=1", async () => {
+    const file = await store(
+      "clip.mp4",
+      new TextEncoder().encode("media"),
+      "video/mp4",
+    );
+
+    const response = await download(file.id, { query: "?download=1" });
+
+    expect(response.headers.get("content-type")).toBe("video/mp4");
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; /,
+    );
+  });
+
+  it.each([
+    ["bytes=1-3", "1-3", "ell"],
+    ["bytes=2-", "2-4", "llo"],
+    ["bytes=-2", "3-4", "lo"],
+    ["bytes=0-99", "0-4", "hello"],
+    ["bytes=-99", "0-4", "hello"],
+  ])("answers the range %s with 206", async (range, served, body) => {
+    const file = await store("a.txt", new TextEncoder().encode("hello"));
+
+    const response = await download(file.id, { headers: { Range: range } });
+
+    expect(response.status).toBe(206);
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-range": `bytes ${served}/5`,
+      "content-length": String(body.length),
+      "accept-ranges": "bytes",
+      "x-content-type-options": "nosniff",
+    });
+    await expect(response.text()).resolves.toBe(body);
+  });
+
+  it.each(["bytes=5-", "bytes=9-12", "bytes=-0"])(
+    "answers the unsatisfiable range %s with 416",
+    async (range) => {
+      const file = await store("a.txt", new TextEncoder().encode("hello"));
+
+      const response = await download(file.id, { headers: { Range: range } });
+
+      expect(response.status).toBe(416);
+      expect(response.headers.get("content-range")).toBe("bytes */5");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      await expect(response.text()).resolves.toBe("");
+    },
+  );
+
+  it.each(["bytes=3-1", "items=0-1", "bytes=0-1,3-4", "bytes=-", "bytes=x-"])(
+    "ignores the invalid range %s",
+    async (range) => {
+      const file = await store("a.txt", new TextEncoder().encode("hello"));
+
+      const response = await download(file.id, { headers: { Range: range } });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-range")).toBeNull();
+      await expect(response.text()).resolves.toBe("hello");
+    },
+  );
+
+  it("ignores the range when If-Range is set", async () => {
+    const file = await store("a.txt", new TextEncoder().encode("hello"));
+
+    const response = await download(file.id, {
+      headers: { Range: "bytes=1-2", "If-Range": '"tag"' },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe("hello");
+  });
+
+  it("answers a HEAD range without a body", async () => {
+    const file = await store("a.txt", new TextEncoder().encode("hello"));
+
+    const response = await download(file.id, {
+      method: "HEAD",
+      headers: { Range: "bytes=1-2" },
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-length")).toBe("2");
+    expect(response.body).toBeNull();
+  });
+
+  it("answers any range of an empty file with 416", async () => {
+    const file = await store("empty.txt", new Uint8Array());
+
+    const response = await download(file.id, {
+      headers: { Range: "bytes=0-" },
+    });
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe("bytes */0");
   });
 
   it("answers HEAD without a body", async () => {
@@ -274,6 +426,22 @@ describe("thumbnailResponse", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/webp");
     expect(response.body).toBeNull();
+  });
+});
+
+describe("parseRange", () => {
+  it.each([
+    [null, 10, undefined],
+    ["bytes=0-0", 10, { start: 0, end: 0 }],
+    [" bytes=4-6 ", 10, { start: 4, end: 6 }],
+    ["bytes=9-", 10, { start: 9, end: 9 }],
+    ["bytes=-10", 10, { start: 0, end: 9 }],
+    ["bytes=10-", 10, "unsatisfiable"],
+    ["bytes=-1", 0, "unsatisfiable"],
+    ["bytes=99999999999999999999-", 10, undefined],
+    ["bytes=1-2, 4-5", 10, undefined],
+  ] as const)("parses %s for size %i", (header, size, expected) => {
+    expect(parseRange(header, size)).toEqual(expected);
   });
 });
 

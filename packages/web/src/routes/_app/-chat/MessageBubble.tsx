@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
+import { AudioPlayer, VideoPlayer } from "@/components/MediaPlayer";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -16,6 +17,7 @@ import {
   type AttachmentDto,
   attachmentUrl,
   isInlineImage,
+  isInlineMedia,
 } from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 import { filesOutsideText } from "@/lib/markdownImages";
@@ -434,12 +436,40 @@ function StoredAttachments({
               }
             />
           ) : (
-            <FileChip
-              name={file.name}
-              size={file.size}
-              mediaType={file.mediaType}
-              href={attachmentUrl(file.id)}
-            />
+            <div
+              className={cn(
+                "flex flex-col gap-1",
+                align === "end" ? "items-end" : "items-start",
+              )}
+            >
+              {isInlineMedia(file.mediaType) &&
+                (file.mediaType.startsWith("video/") ? (
+                  <VideoPlayer
+                    src={attachmentUrl(file.id)}
+                    label={file.name}
+                    className="aspect-video w-80 max-w-full rounded-xl bg-muted outline-1 -outline-offset-1 outline-media-edge"
+                  />
+                ) : (
+                  <AudioPlayer
+                    src={attachmentUrl(file.id)}
+                    label={file.name}
+                    className="w-72 max-w-full"
+                  />
+                ))}
+              <FileChip
+                name={file.name}
+                size={file.size}
+                mediaType={file.mediaType}
+                href={attachmentUrl(file.id)}
+                onOpen={
+                  openMedia === undefined
+                    ? undefined
+                    : () => {
+                        openMedia(file.id);
+                      }
+                }
+              />
+            </div>
           )}
         </li>
       ))}

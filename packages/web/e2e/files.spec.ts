@@ -50,15 +50,18 @@ test.describe("Files in the chat", () => {
     await expect(link).toContainText("19 bytes");
     await expect(attached).toBeHidden();
 
-    const download = page.waitForEvent("download");
+    const href = await link.getAttribute("href");
+    expect(href).toMatch(/^\/api\/files\//);
     await link.click();
+    const viewer = page.getByRole("dialog", { name: "Media viewer" });
+    await expect(viewer.locator("pre")).toHaveText("hello from the test");
+    const download = page.waitForEvent("download");
+    await viewer.getByRole("link", { name: "Download", exact: true }).click();
     const saved = await (await download).createReadStream();
     const chunks: Buffer[] = [];
     for await (const chunk of saved) chunks.push(chunk as Buffer);
     expect(Buffer.concat(chunks).toString()).toBe("hello from the test");
 
-    const href = await link.getAttribute("href");
-    expect(href).toMatch(/^\/api\/files\//);
     const anonymous = await browser.newContext({
       storageState: signedOut,
       baseURL: SERVER_URL,

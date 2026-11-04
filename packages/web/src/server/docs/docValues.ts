@@ -1,6 +1,7 @@
 import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
+  TEXT_PREVIEW_MAX_BYTES,
 } from "@/definitions/attachment.defn";
 import { INSTRUCTIONS_MAX_LENGTH } from "@/definitions/instructions.defn";
 import { NOTE_CONTENT_MAX_LENGTH } from "@/definitions/memory.defn";
@@ -133,6 +134,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
+  "files.textPreviewMax": formatBytes(TEXT_PREVIEW_MAX_BYTES),
   "files.thumbnailMaxSide": `${formatCount(THUMBNAIL_MAX_SIDE)} px`,
   "files.thumbnailMaxPixels": `${formatCount(THUMBNAIL_MAX_INPUT_PIXELS / 1_000_000)} million`,
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),

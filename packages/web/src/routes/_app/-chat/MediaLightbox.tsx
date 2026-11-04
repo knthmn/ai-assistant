@@ -24,9 +24,11 @@ import {
 } from "react";
 import {
   type ContainerRect,
+  type GenericSlide,
   ImageSlide,
   isImageSlide,
   Lightbox,
+  type Slide,
   type SlideImage,
   type SlotStyles,
   useController,
@@ -39,6 +41,7 @@ import {
   attachmentDownloadUrl,
   attachmentThumbnailUrl,
   attachmentUrl,
+  isServedInline,
 } from "@/definitions/attachment.defn";
 import type { MediaItemDto, MediaPageDto } from "@/definitions/media.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
@@ -55,12 +58,47 @@ import {
 import { useIsNativeApp } from "@/lib/nativeApp";
 import { client } from "@/lib/orpc";
 
+import { FileSlide } from "./FileSlide";
 import { MediaInfoDialog } from "./MediaInfoDialog";
+import type { MediaViewerControls } from "./mediaViewerControls";
 import {
-  MEDIA_VIEWER_KINDS,
-  type MediaViewerControls,
-} from "./mediaViewerControls";
+  clampPdfZoom,
+  PDF_ZOOM_MAX,
+  PDF_ZOOM_MIN,
+  PDF_ZOOM_STEP,
+} from "./PdfSlide";
+import { type PreviewKind, previewKind } from "./previewKind";
 import { useMediaQuery } from "./useMediaQuery";
+
+declare module "yet-another-react-lightbox" {
+  interface SlideTypes {
+    "chat-file": ChatFileSlide;
+    "chat-loading": ChatLoadingSlide;
+  }
+}
+
+interface ChatFileSlide extends GenericSlide {
+  type: "chat-file";
+  item: MediaItemDto;
+  kind: Exclude<PreviewKind, "image">;
+}
+
+interface ChatLoadingSlide extends GenericSlide {
+  type: "chat-loading";
+}
+
+interface ZoomControl {
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  zoomIn: () => void;
+  zoomOut: () => void;
+}
+
+interface PdfPosition {
+  id: string;
+  page: number;
+  pages: number;
+}
 
 export const MEDIA_VIEWER_PAGE_SIZE = 30;
 const EDGE_DISTANCE = 3;
@@ -96,7 +134,6 @@ function useMediaPages(anchor: string) {
     queryKey: ["chat", "media", "viewer", anchor],
     queryFn: ({ pageParam }: { pageParam: PageParam }) =>
       client.chat.media({
-        kinds: [...MEDIA_VIEWER_KINDS],
         limit: MEDIA_VIEWER_PAGE_SIZE,
         ...pageParam,
       }),
@@ -148,8 +185,13 @@ export function MediaLightbox({
   const total = pages.data?.pages.at(-1)?.total ?? 0;
   const [infoOpen, setInfoOpen] = useState(false);
   const [zoom, setZoom] = useState({ level: 1, max: Number.POSITIVE_INFINITY });
+  const [pdfZoom, setPdfZoom] = useState<{ id: string; scale: number }>();
+  const [pdfPosition, setPdfPosition] = useState<PdfPosition>();
   const zoomRef = useRef<ZoomRef>(null);
   const closing = useRef(false);
+  const actions = useFileActions(current);
+  const currentKind = current === undefined ? undefined : previewKind(current);
+  const pdfScale = (id: string) => (pdfZoom?.id === id ? pdfZoom.scale : 1);
 
   if (pages.data !== undefined && found === -1 && anchor !== mediaId) {
     setAnchor(mediaId);
@@ -228,16 +270,55 @@ export function MediaLightbox({
           ],
     ),
   );
-  const slides: SlideImage[] =
+  const slides: Slide[] =
     found === -1
-      ? [{ src: attachmentUrl(mediaId), alt: "" }]
-      : items.map(
-          (item) =>
+      ? [{ type: "chat-loading" }]
+      : items.map((item): Slide => {
+          const kind = previewKind(item);
+          if (kind !== "image") return { type: "chat-file", item, kind };
+          return (
             sizedSlides.get(attachmentUrl(item.id)) ?? {
               src: attachmentUrl(item.id),
               alt: item.name,
+            }
+          );
+        });
+  const zoomControl: ZoomControl | undefined =
+    currentKind === "image"
+      ? {
+          canZoomIn: zoom.level < zoom.max,
+          canZoomOut: zoom.level > 1,
+          zoomIn: () => {
+            zoomRef.current?.zoomIn();
+          },
+          zoomOut: () => {
+            zoomRef.current?.zoomOut();
+          },
+        }
+      : currentKind === "pdf" && current !== undefined
+        ? {
+            canZoomIn: pdfScale(current.id) < PDF_ZOOM_MAX,
+            canZoomOut: pdfScale(current.id) > PDF_ZOOM_MIN,
+            zoomIn: () => {
+              setPdfZoom({
+                id: current.id,
+                scale: clampPdfZoom(pdfScale(current.id) * PDF_ZOOM_STEP),
+              });
             },
-        );
+            zoomOut: () => {
+              setPdfZoom({
+                id: current.id,
+                scale: clampPdfZoom(pdfScale(current.id) / PDF_ZOOM_STEP),
+              });
+            },
+          }
+        : undefined;
+  const pdfPage = pdfPosition?.page ?? 1;
+  const pdfPages = pdfPosition?.pages ?? 1;
+  const pageLabel =
+    currentKind === "pdf" && pdfPosition?.id === current?.id
+      ? t`Page ${pdfPage} of ${pdfPages}`
+      : undefined;
   function close() {
     if (closing.current) return;
     closing.current = true;
@@ -285,7 +366,34 @@ export function MediaLightbox({
           },
         }}
         render={{
+          buttonZoom: () => null,
           slide: ({ slide, offset, rect }) => {
+            if (slide.type === "chat-loading") return null;
+            if (slide.type === "chat-file") {
+              const { item } = slide;
+              return (
+                <FileSlide
+                  key={item.id}
+                  item={item}
+                  kind={slide.kind}
+                  active={offset === 0}
+                  shareable={canShareFile(item)}
+                  shareBusy={actions.busy !== undefined}
+                  onShare={(file) => {
+                    void actions.share(file);
+                  }}
+                  pdf={{
+                    scale: pdfScale(item.id),
+                    onScale: (scale) => {
+                      setPdfZoom({ id: item.id, scale });
+                    },
+                    onPage: (page, pages) => {
+                      setPdfPosition({ id: item.id, page, pages });
+                    },
+                  }}
+                />
+              );
+            }
             if (!isImageSlide(slide)) return undefined;
             const sized = sizedSlides.get(slide.src);
             return sized === undefined ? undefined : (
@@ -295,10 +403,12 @@ export function MediaLightbox({
           controls: () => (
             <ViewerControls
               item={current}
+              kind={currentKind}
               position={found === -1 ? undefined : offset + found + 1}
               total={total}
-              zoom={zoom}
-              zoomRef={zoomRef}
+              zoom={zoomControl}
+              pageLabel={pageLabel}
+              actions={actions}
               loadError={loadError}
               onInfo={() => {
                 setInfoOpen(true);
@@ -494,29 +604,16 @@ function useSilentCarousel(bar: RefObject<HTMLElement | null>) {
   }, [bar]);
 }
 
-function ViewerControls({
-  item,
-  position,
-  total,
-  zoom,
-  zoomRef,
-  loadError,
-  onInfo,
-  onShowInChat,
-}: {
-  item: MediaItemDto | undefined;
-  position: number | undefined;
-  total: number;
-  zoom: { level: number; max: number };
-  zoomRef: RefObject<ZoomRef | null>;
-  loadError: LoadError | undefined;
-  onInfo: () => void;
-  onShowInChat: (item: MediaItemDto) => void;
-}) {
+interface FileActions {
+  busy: "share" | "copy" | undefined;
+  notice: Notice | undefined;
+  share: (file: MediaItemDto) => Promise<void>;
+  copy: (file: MediaItemDto) => Promise<void>;
+}
+
+function useFileActions(item: MediaItemDto | undefined): FileActions {
   const { t } = useLingui();
-  const { close } = useController();
   const native = useIsNativeApp();
-  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
   const [busy, setBusy] = useState<"share" | "copy">();
   const [notice, setNotice] = useNotice();
   const shareable = item !== undefined && canShareFile(item);
@@ -524,8 +621,6 @@ function ViewerControls({
     item,
     shareable && !native,
   );
-  const barRef = useRef<HTMLDivElement>(null);
-  useSilentCarousel(barRef);
 
   async function share(file: MediaItemDto) {
     setBusy("share");
@@ -565,6 +660,41 @@ function ViewerControls({
     }
   }
 
+  return { busy, notice, share, copy };
+}
+
+function ViewerControls({
+  item,
+  kind,
+  position,
+  total,
+  zoom,
+  pageLabel,
+  actions,
+  loadError,
+  onInfo,
+  onShowInChat,
+}: {
+  item: MediaItemDto | undefined;
+  kind: PreviewKind | undefined;
+  position: number | undefined;
+  total: number;
+  zoom: ZoomControl | undefined;
+  pageLabel: string | undefined;
+  actions: FileActions;
+  loadError: LoadError | undefined;
+  onInfo: () => void;
+  onShowInChat: (item: MediaItemDto) => void;
+}) {
+  const { t } = useLingui();
+  const { close } = useController();
+  const native = useIsNativeApp();
+  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
+  const { busy, notice, share, copy } = actions;
+  const shareable = item !== undefined && canShareFile(item);
+  const barRef = useRef<HTMLDivElement>(null);
+  useSilentCarousel(barRef);
+
   return (
     <>
       <div
@@ -583,9 +713,10 @@ function ViewerControls({
                 : ""}
             </p>
             {item !== undefined && (
-              <p className="truncate text-xs text-muted-foreground">
-                {item.name}
-              </p>
+              <p className="truncate text-xs">{item.name}</p>
+            )}
+            {pageLabel !== undefined && (
+              <p className="text-xs tabular-nums">{pageLabel}</p>
             )}
           </div>
           <div
@@ -611,7 +742,7 @@ function ViewerControls({
                     }}
                   />
                 )}
-                {canCopyImage() && (
+                {kind === "image" && canCopyImage() && (
                   <ViewerButton
                     label={t`Copy image`}
                     icon={CopyIcon}
@@ -628,7 +759,7 @@ function ViewerControls({
                     onShowInChat(item);
                   }}
                 />
-                {!native && finePointer && (
+                {!native && finePointer && isServedInline(item.mediaType) && (
                   <ViewerLink
                     label={t`Open in new tab`}
                     icon={ExternalLinkIcon}
@@ -642,23 +773,19 @@ function ViewerControls({
                 />
               </>
             )}
-            {finePointer && (
+            {zoom !== undefined && (finePointer || kind === "pdf") && (
               <>
                 <ViewerButton
                   label={t`Zoom out`}
                   icon={ZoomOutIcon}
-                  disabled={zoom.level <= 1}
-                  onClick={() => {
-                    zoomRef.current?.zoomOut();
-                  }}
+                  disabled={!zoom.canZoomOut}
+                  onClick={zoom.zoomOut}
                 />
                 <ViewerButton
                   label={t`Zoom in`}
                   icon={ZoomInIcon}
-                  disabled={zoom.level >= zoom.max}
-                  onClick={() => {
-                    zoomRef.current?.zoomIn();
-                  }}
+                  disabled={!zoom.canZoomIn}
+                  onClick={zoom.zoomIn}
                 />
               </>
             )}

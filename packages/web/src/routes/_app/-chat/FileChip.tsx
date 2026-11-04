@@ -5,6 +5,7 @@ import { XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatFileSize } from "@/lib/formatFileSize";
+import { openOnPlainClick } from "@/lib/plainClick";
 
 import { FileKindIcon } from "./FileKindIcon";
 
@@ -17,6 +18,7 @@ export function FileChip({
   mediaType,
   previewUrl,
   href,
+  onOpen,
   onRemove,
   className,
 }: {
@@ -25,6 +27,7 @@ export function FileChip({
   mediaType: string;
   previewUrl?: string | undefined;
   href?: string;
+  onOpen?: (() => void) | undefined;
   onRemove?: () => void;
   className?: string;
 }) {
@@ -59,6 +62,7 @@ export function FileChip({
       <a
         href={href}
         download={name}
+        onClick={openOnPlainClick(onOpen)}
         className={cn(
           chipClass,
           "transition-[background-color] duration-100 outline-none hover:bg-muted focus-ring",

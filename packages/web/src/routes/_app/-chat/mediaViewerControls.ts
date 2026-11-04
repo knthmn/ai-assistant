@@ -5,12 +5,9 @@ import {
 } from "@tanstack/react-router";
 import { createContext, use, useMemo } from "react";
 
-import type { AttachmentKind } from "@/definitions/attachment.defn";
 import { threadRefOf } from "@/definitions/thread.defn";
 
 import { threadLocation } from "./chatView";
-
-export const MEDIA_VIEWER_KINDS: readonly AttachmentKind[] = ["image"];
 
 const OPENED_KEY = "mediaViewer";
 

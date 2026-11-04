@@ -56,4 +56,24 @@ describe("detectMediaType", () => {
       "image/svg+xml",
     );
   });
+
+  it.each([
+    ["audio/x-m4a", "audio/mp4"],
+    ["audio/m4a", "audio/mp4"],
+    ["audio/mp3", "audio/mpeg"],
+    ["audio/x-wav", "audio/wav"],
+    ["audio/wave", "audio/wav"],
+    ["audio/vnd.wave", "audio/wav"],
+  ])("stores the declared alias %s as %s", (declaredType, expected) => {
+    expect(detectMediaType({ head: TEXT, name: "x", declaredType })).toBe(
+      expected,
+    );
+  });
+
+  it.each([
+    ["voice.m4a", "audio/mp4"],
+    ["voice.wav", "audio/wav"],
+  ])("guesses %s as %s", (name, expected) => {
+    expect(detectMediaType({ head: TEXT, name })).toBe(expected);
+  });
 });

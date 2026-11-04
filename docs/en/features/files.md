@@ -10,15 +10,23 @@ You can attach files to your chat messages, and the assistant can attach files f
 
 ## How to use it
 
-Attach files to a message in the chat, drop them on the chat, or paste them. A message has at most {{files.perMessage}} files of at most {{files.maxSize}} each. The chat shows PNG, JPEG, GIF and WebP images in the message. Other files show as downloads.
+Attach files to a message in the chat, drop them on the chat, or paste them. A message has at most {{files.perMessage}} files of at most {{files.maxSize}} each. The chat shows PNG, JPEG, GIF and WebP images in the message. MP4 and WebM videos and MP3, M4A, Ogg, WAV and WebM audio get a player in the message. Other files show as file chips.
 
-Tap an image in the chat to open it in the media viewer. The viewer steps through the images of the same thread: swipe or use the arrow keys. Pinch, double-tap or press `+` and `-` to zoom. Pull down, press Esc or go back to close it. The toolbar has:
+Tap an image or a file chip in the chat to open it in the media viewer. The viewer steps through all the files of the same thread: swipe or use the arrow keys. Pull down, press Esc or go back to close it. Each kind of file has its own preview:
+
+- **Images**: pinch, double-tap or press `+` and `-` to zoom.
+- **PDF**: the pages scroll down. Use the zoom buttons, pinch, or press `+` and `-` to zoom. The toolbar shows the current page.
+- **Text and code**: the viewer shows the file as plain text, with colors for common code formats. It shows at most the first {{files.textPreviewMax}} of a file, with a note when the file is larger.
+- **Video and audio**: the browser's own player. Only the video and audio types above play; other types show as other files.
+- **Other files**: a card with the name, the size, **Download file** and **Share file**.
+
+The toolbar has:
 
 - **Download**: saves the file. In the Android app, the file goes to Downloads.
 - **Share**: opens the system share sheet, when the device supports it.
-- **Copy image**: copies the image to the clipboard, when the browser supports it.
+- **Copy image**: copies an image to the clipboard, when the browser supports it.
 - **Show in chat**: closes the viewer and shows the message with the file.
-- **Open in new tab**: on desktop browsers only.
+- **Open in new tab**: for images, videos and audio, on desktop browsers only.
 - **Info**: the name, size, type, date, sender and thread of the file.
 
 To get a file from the assistant, ask for it. For example: "Send me the report as a PDF."
@@ -31,7 +39,9 @@ The assistant sees the files read-only in `/app/uploads` on its machine. Each me
 
 The assistant attaches files with the `files` field of `add_message`: absolute paths on its machine, with the same limits as your files. It can show an attached image inside the text of the message (see [Chat](chat.md)). The server copies them into `persist/uploads/`. If one file fails, the whole message fails and the assistant can retry.
 
-The server serves files at `/api/files/<attachmentId>` to signed-in users only. It detects PNG, JPEG, GIF and WebP images from the first bytes of the file and shows only these inline. For other files, the media type comes from the browser or the file name, and the file is always a download. With `?download=1`, the server sends every file as a download, also images.
+The server serves files at `/api/files/<attachmentId>` to signed-in users only. It detects PNG, JPEG, GIF and WebP images from the first bytes of the file and shows them inline. For other files, the media type comes from the browser or the file name. The server stores common aliases with one name, for example `audio/x-m4a` as `audio/mp4` and `audio/x-wav` as `audio/wav`. The server also sends these video and audio types inline with their media type: `video/mp4`, `video/webm`, `audio/mpeg`, `audio/mp4`, `audio/ogg`, `audio/wav` and `audio/webm`. All other files are downloads with the type `application/octet-stream`. With `?download=1`, the server sends every file as a download, also images, videos and audio.
+
+The server answers HTTP range requests (`Range: bytes=…`) with `206 Partial Content`, so players can seek, and with `416` when the range starts at or after the end of the file, also for any range of an empty file. It ignores ranges with more than one part. The media viewer loads PDF files and text files with a request from the app (for a text file, a range request for the first part), so their download type does not matter. It shows text as text and never runs it as HTML. The PDF viewer runs in the app with its worker from the app's origin.
 
 The chat shows images through thumbnails, so it loads fast on mobile. The server makes a WebP thumbnail of at most {{files.thumbnailMaxSide}} on the long side when a file is stored, and keeps it in `local/thumbnails/<attachmentId>.webp`. It applies the EXIF orientation, uses the first frame of an animated GIF or WebP, and stores the size of the original, so the chat keeps space for the image before it loads. For files sent before thumbnails existed, the server makes the thumbnail on the first request. When an image does not decode, or has more than {{files.thumbnailMaxPixels}} pixels, the server stores no thumbnail and sends the original instead. Thumbnails are served at `/api/files/<attachmentId>/thumbnail` to signed-in users only. The media viewer shows the thumbnail first, then the original.
 
@@ -41,7 +51,7 @@ Chat files are never deleted automatically. They are backed up with `persist/`. 
 
 ### What it protects against
 
-- Uploaded HTML, SVG or scripts that run on the app's origin. Files that are not images are always downloads, and every file response has `X-Content-Type-Options: nosniff` and a `sandbox` Content Security Policy.
+- Uploaded HTML, SVG or scripts that run on the app's origin. Files that are not images or allowed video and audio types are always downloads, and every file response has `X-Content-Type-Options: nosniff` and a `sandbox` Content Security Policy. A file with a false video or audio type does not run as a page: the browser plays it as media or shows an error.
 - A false media type from the browser or the name. Only files whose first bytes are a PNG, JPEG, GIF or WebP image show inline.
 - File names that try to leave the upload folder.
 - Changes to chat files by the assistant. `/app/uploads` is read-only.
@@ -53,4 +63,5 @@ Chat files are never deleted automatically. They are backed up with `persist/`. 
 - Malware in files. The app does not scan files, and the assistant can open them on its machine.
 - Memory use on the server. The server holds a whole upload in memory while it receives it.
 - Disk use. The app does not delete chat files.
-- Formats that the chat and the model cannot show, such as HEIC photos from an iPhone.
+- Formats that the chat and the model cannot show, such as HEIC photos from an iPhone or QuickTime videos.
+- PDF features that need extra data files: some Asian fonts and some scanned images (JPEG 2000, JBIG2) can show wrong or empty in the PDF preview. Download the file to open it in another app.

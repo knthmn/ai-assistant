@@ -23,12 +23,13 @@ import type { MediaItemDto, MediaQuery } from "@/definitions/media.defn";
 import { MediaViewer } from "./MediaViewer";
 import { useMediaViewerControls } from "./mediaViewerControls";
 
-const mocks = vi.hoisted(() => ({ media: vi.fn() }));
+const mocks = vi.hoisted(() => ({ media: vi.fn(), openPdf: vi.fn() }));
 
 vi.mock("@/lib/orpc", () => ({
   client: { chat: { media: mocks.media } },
   orpc: { chat: { threads: { queryOptions: () => ({}) } } },
 }));
+vi.mock("./pdfDocument", () => ({ openPdf: mocks.openPdf }));
 vi.mock("@/lib/nativeApp", () => ({
   isNativeApp: () => false,
   useIsNativeApp: () => false,
@@ -141,6 +142,7 @@ describe("MediaViewer", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     mocks.media.mockReset();
+    mocks.openPdf.mockReset();
   });
 
   it("opens the file from the URL with its neighbors", async () => {
@@ -152,8 +154,9 @@ describe("MediaViewer", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("2 of 3");
     expect(screen.getByText("Caption 2")).toBeInTheDocument();
     expect(mocks.media).toHaveBeenCalledWith(
-      expect.objectContaining({ around: ids[1], kinds: ["image"] }),
+      expect.objectContaining({ around: ids[1] }),
     );
+    expect(mocks.media.mock.calls[0]?.[0]).not.toHaveProperty("kinds");
     expect(
       screen.getByRole("link", { name: "Download" }).getAttribute("href"),
     ).toBe(`/api/files/${ids[1]}?download=1`);
@@ -364,5 +367,240 @@ describe("MediaViewer", () => {
         Reflect.deleteProperty(navigator, "clipboard");
       });
     }
+  });
+
+  describe("file slides", () => {
+    const fileId = "0198f2a0-0000-7000-8000-000000000010";
+
+    function showFile(name: string, mediaType: string, size = 100) {
+      const file = { ...item(fileId, 0), name, mediaType, size };
+      mocks.media.mockImplementation(() =>
+        Promise.resolve({
+          scope: "main",
+          items: [file],
+          offset: 0,
+          total: 1,
+        }),
+      );
+      renderViewer(`/?media=${fileId}`);
+      return screen.findByRole("dialog", { name: "Media viewer" });
+    }
+
+    function findPre(dialog: HTMLElement) {
+      return vi.waitFor(() => {
+        const found = dialog.querySelector("pre");
+        if (found === null) throw new Error("no text");
+        return found;
+      });
+    }
+
+    function stubFetch(body: BodyInit) {
+      const fetch = vi.fn(() => Promise.resolve(new Response(body)));
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    it("plays a video with the native player", async () => {
+      const dialog = await showFile("clip.mp4", "video/mp4");
+
+      const video = await vi.waitFor(() => {
+        const found = dialog.querySelector("video");
+        if (found === null) throw new Error("no video");
+        return found;
+      });
+      expect(video).toHaveAttribute("src", `/api/files/${fileId}`);
+      expect(video).toHaveAttribute("controls");
+      expect(video).toHaveAccessibleName("clip.mp4");
+    });
+
+    it("plays audio with the native player", async () => {
+      const dialog = await showFile("song.mp3", "audio/mpeg");
+
+      const audio = await vi.waitFor(() => {
+        const found = dialog.querySelector("audio");
+        if (found === null) throw new Error("no audio");
+        return found;
+      });
+      expect(audio).toHaveAttribute("src", `/api/files/${fileId}`);
+      expect(
+        within(dialog).getByText("song.mp3", { selector: "p.font-medium" }),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a card with download for other files", async () => {
+      const dialog = await showFile("archive.zip", "application/zip");
+
+      expect(
+        await within(dialog).findByText("This file has no preview."),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("link", { name: "Download file" }),
+      ).toHaveAttribute("href", `/api/files/${fileId}?download=1`);
+      expect(
+        screen.queryByRole("link", { name: "Open in new tab" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Copy image" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows a video type outside the allow-list as a card", async () => {
+      const dialog = await showFile("clip.mov", "video/quicktime");
+
+      expect(
+        await within(dialog).findByText("This file has no preview."),
+      ).toBeInTheDocument();
+      expect(dialog.querySelector("video")).toBeNull();
+    });
+
+    it("shows text as text with a range request", async () => {
+      const fetch = stubFetch("<b>hello</b>\nworld");
+      const dialog = await showFile("notes.txt", "text/plain");
+
+      const pre = await findPre(dialog);
+      expect(
+        within(dialog).getByRole("region", { name: "notes.txt" }),
+      ).toHaveAttribute("tabindex", "0");
+      expect(pre.textContent).toBe("<b>hello</b>\nworld");
+      expect(pre.querySelector("b")).toBeNull();
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/files/${fileId}`,
+        expect.objectContaining({
+          headers: { Range: "bytes=0-1048575" },
+        }),
+      );
+      expect(
+        within(dialog).queryByText(/Only the first/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows an empty text file without a request", async () => {
+      const fetch = stubFetch("");
+      const dialog = await showFile("empty.txt", "text/plain", 0);
+
+      const pre = await findPre(dialog);
+      expect(pre.textContent).toBe("");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(
+        within(dialog).queryByText("Could not load the file."),
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows a 416 answer as an empty text", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(new Response(null, { status: 416 }))),
+      );
+      const dialog = await showFile("gone.txt", "text/plain", 10);
+
+      const pre = await findPre(dialog);
+      expect(pre.textContent).toBe("");
+    });
+
+    it("notes when the text is truncated", async () => {
+      stubFetch("a".repeat(10));
+      const dialog = await showFile("big.log", "text/plain", 5 * 1024 * 1024);
+
+      expect(
+        await within(dialog).findByText(
+          /Only the first 1 MB of this file is shown/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("highlights code by its extension", async () => {
+      stubFetch('{ "key": 1 }');
+      const dialog = await showFile("data.json", "application/json");
+
+      const pre = await findPre(dialog);
+      await vi.waitFor(
+        () => {
+          expect(
+            pre.querySelector("span[style*='--code-light']"),
+          ).not.toBeNull();
+        },
+        { timeout: 10000 },
+      );
+      expect(pre.textContent).toBe('{ "key": 1 }');
+    });
+
+    it("shows a binary file as not text", async () => {
+      stubFetch(new Uint8Array([0x41, 0, 0x42]));
+      const dialog = await showFile("data.txt", "text/plain");
+
+      expect(
+        await within(dialog).findByText(
+          "This file is not text. Download it to open it.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("renders PDF pages and zooms", async () => {
+      const bytes = new Uint8Array([1, 2, 3]);
+      stubFetch(bytes);
+      const render = vi.fn(() => ({
+        promise: Promise.resolve(),
+        cancel: vi.fn(),
+      }));
+      const destroy = vi.fn();
+      const pageSize = vi.fn(() =>
+        Promise.resolve({ width: 600, height: 800 }),
+      );
+      mocks.openPdf.mockResolvedValue({
+        pageCount: 2,
+        firstPage: { width: 600, height: 800 },
+        pageSize,
+        render,
+        destroy,
+      });
+      const dialog = await showFile("report.pdf", "application/pdf");
+
+      expect(
+        await within(dialog).findByRole("img", { name: "Page 1 of 2" }),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("img", { name: "Page 2 of 2" }),
+      ).toBeInTheDocument();
+      expect(
+        await within(dialog).findByText("Page 1 of 2", { selector: "p" }),
+      ).toBeInTheDocument();
+      const [data] = mocks.openPdf.mock.calls[0] as [ArrayBuffer];
+      expect(new Uint8Array(data)).toEqual(bytes);
+      await vi.waitFor(() => {
+        expect(render).toHaveBeenCalledTimes(2);
+      });
+      expect(pageSize.mock.calls).toEqual([[1]]);
+
+      const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+      fireEvent.click(zoomIn);
+
+      await vi.waitFor(() => {
+        expect(render).toHaveBeenCalledTimes(4);
+      });
+      const scales = render.mock.calls.map((call) => (call as unknown[])[2]);
+      expect(scales[2]).toBeCloseTo((scales[0] as number) * 1.25);
+    });
+
+    it("offers a retry when the PDF fails to open", async () => {
+      stubFetch(new Uint8Array([1]));
+      mocks.openPdf.mockRejectedValueOnce(new Error("broken"));
+      const dialog = await showFile("report.pdf", "application/pdf");
+
+      expect(
+        await within(dialog).findByText("Could not open the PDF."),
+      ).toBeInTheDocument();
+      mocks.openPdf.mockResolvedValue({
+        pageCount: 1,
+        firstPage: { width: 600, height: 800 },
+        pageSize: () => Promise.resolve({ width: 600, height: 800 }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+        destroy: vi.fn(),
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+
+      expect(
+        await within(dialog).findByRole("img", { name: "Page 1 of 1" }),
+      ).toBeInTheDocument();
+    });
   });
 });

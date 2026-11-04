@@ -8,6 +8,19 @@ const DECLARED_TYPE =
   /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
 const FALLBACK_TYPE = "application/octet-stream";
 
+const TYPE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/mp3", "audio/mpeg"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/wave", "audio/wav"],
+  ["audio/vnd.wave", "audio/wav"],
+]);
+
+function canonicalType(type: string): string {
+  return TYPE_ALIASES.get(type) ?? type;
+}
+
 function startsWith(bytes: Uint8Array, prefix: readonly number[], offset = 0) {
   return prefix.every((value, index) => bytes[offset + index] === value);
 }
@@ -44,9 +57,11 @@ export function detectMediaType(input: {
     DECLARED_TYPE.test(declared) &&
     !isInlineImage(declared)
   ) {
-    return declared;
+    return canonicalType(declared);
   }
   const guessed = lookup(input.name);
-  if (guessed !== false && !isInlineImage(guessed)) return guessed;
+  if (guessed !== false && !isInlineImage(guessed)) {
+    return canonicalType(guessed);
+  }
   return FALLBACK_TYPE;
 }
