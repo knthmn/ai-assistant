@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -348,5 +348,117 @@ describe("MessageBubble reply", () => {
     fireEvent.click(article);
 
     expect(clicked).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MessageBubble actions", () => {
+  function renderActionable() {
+    const handlers = {
+      onReply: vi.fn<(message: MessageDto) => void>(),
+      onMove: vi.fn<(message: MessageDto) => void>(),
+      onSelect: vi.fn<(message: MessageDto) => void>(),
+      onInfo: vi.fn<(message: MessageDto) => void>(),
+    };
+    const shown = { ...message([]), text: "Hello" };
+    const { container } = render(
+      <MessageBubble message={shown} {...handlers} />,
+      { wrapper: ComponentTestingProvider },
+    );
+    const article = container.querySelector("article");
+    if (article === null) throw new Error("no article");
+    return { ...handlers, article, shown };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows Reply, Copy and Move in the toolbar and Select and Info under More", async () => {
+    const { onSelect, onInfo, shown } = renderActionable();
+    const toolbar = screen.getByRole("toolbar", { name: "Message actions" });
+
+    expect(
+      within(toolbar)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Reply", "Copy", "Move to thread", "More actions"]);
+
+    fireEvent.click(
+      within(toolbar).getByRole("button", { name: "More actions" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Select", "Info"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Select" }));
+    expect(onSelect).toHaveBeenCalledWith(shown);
+    expect(onInfo).not.toHaveBeenCalled();
+  });
+
+  it("opens a menu with all actions on a touch long press", async () => {
+    vi.useFakeTimers();
+    const { onInfo, article, shown } = renderActionable();
+
+    fireEvent.pointerDown(article, {
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: 100,
+      clientY: 100,
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.pointerUp(article, { pointerId: 1, pointerType: "touch" });
+    vi.useRealTimers();
+
+    const menu = await screen.findByRole("menu", { name: "Message actions" });
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Reply", "Copy", "Move to thread", "Select", "Info"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Info" }));
+    expect(onInfo).toHaveBeenCalledWith(shown);
+  });
+
+  it("opens no menu on a mouse long press", () => {
+    vi.useFakeTimers();
+    const { article } = renderActionable();
+
+    fireEvent.pointerDown(article, {
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      clientX: 100,
+      clientY: 100,
+    });
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("copies the message text", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(() =>
+      Promise.resolve(),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      renderActionable();
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+
+      expect(writeText).toHaveBeenCalledWith("Hello");
+      await Promise.resolve();
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 });

@@ -160,13 +160,14 @@ export const chatRouter = {
     .output(MessageMoveResultDto)
     .handler(({ context, input, errors }) => {
       const { thread } = context.cradle;
+      const newest = input.messageIds.reduce((a, b) => (b > a ? b : a));
       const unreadBefore =
         typeof input.to === "string" &&
         input.to !== MAIN_THREAD &&
         thread.get(input.to)?.unread === true;
       const result = unwrapOrThrowORPC(
         thread
-          .move([input.messageId], input.to)
+          .move(input.messageIds, input.to)
           .mapErr((error) =>
             error.type === "MESSAGE_NOT_FOUND"
               ? { type: "MESSAGE_NOT_FOUND" as const }
@@ -175,7 +176,7 @@ export const chatRouter = {
         errors,
       );
       if (result.to !== null && !unreadBefore) {
-        thread.markRead(result.to, input.messageId);
+        thread.markRead(result.to, newest);
       }
       return { threadId: result.to };
     }),

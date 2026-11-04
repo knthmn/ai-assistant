@@ -3,11 +3,20 @@ import { useLingui } from "@lingui/react";
 import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
 import { ArrowDownIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { MessageDto } from "@/definitions/message.defn";
+import { Checkbox } from "@/components/ui/checkbox";
+import { type MessageDto, quoteExcerpt } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import { type ScrollPosition, scrollPositions } from "./chatSession";
@@ -53,11 +62,24 @@ export function MessageList({
   emptyText,
   onMove,
   onReply,
+  onSelect,
+  onInfo,
+  selection,
+  listRef,
   onLatestSeen,
   unreadAfter,
   label,
 }: {
   label?: string | undefined;
+  onSelect?: ((message: MessageDto) => void) | undefined;
+  onInfo?: ((message: MessageDto) => void) | undefined;
+  selection?:
+    | {
+        selected: ReadonlySet<string>;
+        onToggle: (messageId: string) => void;
+      }
+    | undefined;
+  listRef?: RefObject<HTMLElement | null> | undefined;
   messages: MessageDto[];
   pending: PendingMessage[];
   replyFailed: boolean;
@@ -82,6 +104,13 @@ export function MessageList({
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
   const scrollRef = useRef<HTMLElement>(null);
+  const setScroller = useCallback(
+    (node: HTMLElement | null) => {
+      scrollRef.current = node;
+      if (listRef !== undefined) listRef.current = node;
+    },
+    [listRef],
+  );
   const topRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const saveFrame = useRef<number | undefined>(undefined);
@@ -92,6 +121,20 @@ export function MessageList({
     messages.some((message) => message.id === toolbarChoice)
       ? toolbarChoice
       : messages.at(-1)?.id;
+
+  const selecting = selection !== undefined;
+  const focusSelected = useEffectEvent(() => {
+    const [first] = selection?.selected ?? [];
+    if (first === undefined) return;
+    scrollRef.current
+      ?.querySelector<HTMLElement>(
+        `[data-select-checkbox="${CSS.escape(first)}"]`,
+      )
+      ?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    if (selecting) focusSelected();
+  }, [selecting]);
 
   const pinnedAnchor = useRef<ScrollPosition | undefined>(undefined);
   const pinnedTop = useRef(0);
@@ -377,7 +420,7 @@ export function MessageList({
   return (
     <div className="relative min-h-0 flex-1">
       <section
-        ref={scrollRef}
+        ref={setScroller}
         onScroll={handleScroll}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
@@ -463,6 +506,26 @@ export function MessageList({
                   );
                 }
                 const { message } = entry;
+                if (selection !== undefined) {
+                  return (
+                    <SelectableMessage
+                      key={message.id}
+                      message={message}
+                      selected={selection.selected.has(message.id)}
+                      onToggle={selection.onToggle}
+                      className={spacing}
+                    >
+                      <MessageBubble
+                        message={message}
+                        showTime={entry.showTime}
+                        showRead={
+                          message.author === "user" && message.readAt !== null
+                        }
+                        highlighted={message.id === highlightedId}
+                      />
+                    </SelectableMessage>
+                  );
+                }
                 return (
                   <div key={message.id} className={spacing}>
                     <MessageBubble
@@ -476,6 +539,8 @@ export function MessageList({
                       onToolbarFocus={setToolbarChoice}
                       onMove={onMove}
                       onReply={onReply}
+                      onSelect={onSelect}
+                      onInfo={onInfo}
                     />
                   </div>
                 );
@@ -534,6 +599,62 @@ export function MessageList({
           {arrived > 0 && <Badge className="tabular-nums">{arrived}</Badge>}
         </Button>
       )}
+    </div>
+  );
+}
+
+function SelectableMessage({
+  message,
+  selected,
+  onToggle,
+  className,
+  children,
+}: {
+  message: MessageDto;
+  selected: boolean;
+  onToggle: (messageId: string) => void;
+  className: string | undefined;
+  children: React.ReactNode;
+}) {
+  const { t } = useLinguiMacro();
+  const summary =
+    message.text === ""
+      ? message.files.map((file) => file.name).join(", ")
+      : quoteExcerpt(message.text, 60);
+  return (
+    <div
+      data-selectable-message={message.id}
+      className={cn(
+        "-mx-2 flex items-center gap-3 rounded-lg px-2 py-1",
+        selected && "bg-primary/5",
+        className,
+      )}
+      onClickCapture={(event) => {
+        if ((event.target as Element).closest("[data-select-control]")) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        onToggle(message.id);
+      }}
+    >
+      <span data-select-control="" className="relative flex shrink-0">
+        <Checkbox
+          data-select-checkbox={message.id}
+          checked={selected}
+          onCheckedChange={() => {
+            onToggle(message.id);
+          }}
+          aria-label={
+            message.author === "user"
+              ? t`Select your message: ${summary}`
+              : t`Select the assistant's message: ${summary}`
+          }
+        />
+      </span>
+      <div inert className="min-w-0 flex-1">
+        {children}
+      </div>
     </div>
   );
 }

@@ -7,16 +7,19 @@ const MenuTrigger = MenuPrimitive.Trigger;
 
 function MenuPopup({
   align = "end",
+  anchor,
   children,
   ...props
 }: ComponentProps<typeof MenuPrimitive.Popup> & {
   align?: "start" | "center" | "end";
+  anchor?: MenuPrimitive.Positioner.Props["anchor"];
   children: ReactNode;
 }) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
         align={align}
+        {...(anchor === undefined ? {} : { anchor })}
         sideOffset={4}
         className="z-50 outline-none"
       >

@@ -13,7 +13,7 @@ The chat has a main thread and threads for separate topics. It is still one assi
 Main is the chat page. A thread opens in a panel next to main on wide screens, and full screen on small screens. The threads button at the top of the chat opens the thread list in the same place. It shows the open threads with the newest activity first, and the archived threads in a collapsed section.
 
 - **New thread** (the plus in the thread list) opens an empty thread. The thread exists after you send its first message. A thread without a title shows as "Unnamed thread", and the assistant gives it a title.
-- **Move to thread** in the toolbar of a message (hover it, or press and hold it on a touch screen) moves that one message to Main, to another thread or to a new thread. To move several messages, ask the assistant.
+- **Move to thread** in the actions of a message (hover it, or press and hold it on a touch screen) moves that message to Main, to another thread or to a new thread. To move several messages, select them first (see [Chat](chat.md)) or ask the assistant.
 - To rename a thread, select the pencil next to its title. **Archive** is in the menu of a thread. Archiving takes the thread off the list. A new message in an archived thread, from you or from the assistant, unarchives it.
 
 Main shows a card for each thread at the place of the thread's first message, with its title, message count, last activity and an unread dot. A thread without messages has no card. Archived threads keep their card.

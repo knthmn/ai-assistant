@@ -3,16 +3,22 @@ import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
 import {
   CircleCheckIcon,
+  CopyIcon,
+  EllipsisIcon,
+  InfoIcon,
   type LucideIcon,
   ReplyIcon,
   SpoolIcon,
+  SquareCheckIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
 import { AudioPlayer, VideoPlayer } from "@/components/MediaPlayer";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import {
   Tooltip,
   TooltipContent,
@@ -52,6 +58,8 @@ export function MessageBubble({
   onToolbarFocus,
   onMove,
   onReply,
+  onSelect,
+  onInfo,
 }: {
   onToolbarFocus?: ((messageId: string) => void) | undefined;
   message: MessageDto;
@@ -61,6 +69,8 @@ export function MessageBubble({
   toolbarTabbable?: boolean;
   onMove?: ((message: MessageDto) => void) | undefined;
   onReply?: ((message: MessageDto) => void) | undefined;
+  onSelect?: ((message: MessageDto) => void) | undefined;
+  onInfo?: ((message: MessageDto) => void) | undefined;
 }) {
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
@@ -81,36 +91,47 @@ export function MessageBubble({
       )}
     </time>
   );
-  const [pressed, setPressed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
   const longPress = useLongPress(() => {
-    setPressed(true);
+    setMenuOpen(true);
   });
-  useEffect(() => {
-    if (!pressed) return;
-    function dismiss(event: PointerEvent) {
-      if (!articleRef.current?.contains(event.target as Node)) {
-        setPressed(false);
-      }
-    }
-    document.addEventListener("pointerdown", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-    };
-  }, [pressed]);
   const swipeIconRef = useRef<HTMLSpanElement>(null);
   const reply =
     onReply === undefined
       ? undefined
       : () => {
-          setPressed(false);
           onReply(message);
         };
   const swipe = useSwipeReply(reply, swipeIconRef);
+  const canCopy =
+    message.text !== "" &&
+    (onReply !== undefined ||
+      onMove !== undefined ||
+      onSelect !== undefined ||
+      onInfo !== undefined);
   const actions: MessageAction[] = [
     ...(reply === undefined
       ? []
       : [{ label: t`Reply`, icon: ReplyIcon, onSelect: reply }]),
+    ...(canCopy
+      ? [
+          {
+            label: t`Copy`,
+            icon: CopyIcon,
+            onSelect: () => {
+              void navigator.clipboard.writeText(message.text).then(
+                () => {
+                  toast.success(t`Message copied.`);
+                },
+                () => {
+                  toast.error(t`Could not copy the message.`);
+                },
+              );
+            },
+          },
+        ]
+      : []),
     ...(onMove === undefined
       ? []
       : [
@@ -118,22 +139,61 @@ export function MessageBubble({
             label: t`Move to thread`,
             icon: SpoolIcon,
             onSelect: () => {
-              setPressed(false);
               onMove(message);
             },
           },
         ]),
   ];
-  const hasActions = actions.length > 0;
+  const moreActions: MessageAction[] = [
+    ...(onSelect === undefined
+      ? []
+      : [
+          {
+            label: t`Select`,
+            icon: SquareCheckIcon,
+            onSelect: () => {
+              onSelect(message);
+            },
+          },
+        ]),
+    ...(onInfo === undefined
+      ? []
+      : [
+          {
+            label: t`Info`,
+            icon: InfoIcon,
+            onSelect: () => {
+              onInfo(message);
+            },
+          },
+        ]),
+  ];
+  const hasActions = actions.length + moreActions.length > 0;
   const toolbar = hasActions && (
-    <MessageToolbar
-      shown={pressed}
-      tabbable={toolbarTabbable}
-      onFocus={() => {
-        onToolbarFocus?.(message.id);
-      }}
-      actions={actions}
-    />
+    <>
+      <MessageToolbar
+        tabbable={toolbarTabbable}
+        onFocus={() => {
+          onToolbarFocus?.(message.id);
+        }}
+        actions={actions}
+        moreActions={moreActions}
+      />
+      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+        <MenuPopup
+          anchor={articleRef}
+          align="center"
+          aria-label={t`Message actions`}
+        >
+          {[...actions, ...moreActions].map((action) => (
+            <MenuItem key={action.label} onClick={action.onSelect}>
+              <action.icon aria-hidden />
+              {action.label}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </>
   );
   const swipeIcon = swipe !== undefined && (
     <span
@@ -413,6 +473,9 @@ function useLongPress(
     },
     onPointerUp: cancel,
     onPointerCancel: cancel,
+    onTouchEnd: (event) => {
+      if (fired.current) event.preventDefault();
+    },
   };
 }
 
@@ -451,22 +514,22 @@ interface MessageAction {
 
 function MessageToolbar({
   actions,
-  shown,
+  moreActions,
   tabbable,
   onFocus,
 }: {
   actions: MessageAction[];
-  shown: boolean;
+  moreActions: MessageAction[];
   tabbable: boolean;
   onFocus: () => void;
 }) {
   const { t } = useLinguiMacro();
+  const moreLabel = t`More actions`;
   return (
     <div
       role="toolbar"
       tabIndex={-1}
       aria-label={t`Message actions`}
-      data-shown={shown || undefined}
       onFocus={onFocus}
       onKeyDown={(event) => {
         const step =
@@ -483,7 +546,7 @@ function MessageToolbar({
         event.preventDefault();
         button.focus();
       }}
-      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 data-shown:pointer-events-auto data-shown:opacity-100 motion-reduce:transition-none"
+      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 motion-reduce:transition-none"
     >
       {actions.map((action, index) => (
         <Tooltip key={action.label}>
@@ -504,6 +567,38 @@ function MessageToolbar({
           <TooltipContent>{action.label}</TooltipContent>
         </Tooltip>
       ))}
+      {moreActions.length > 0 && (
+        <Menu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-adaptive"
+                      tabIndex={tabbable && actions.length === 0 ? 0 : -1}
+                      aria-label={moreLabel}
+                    />
+                  }
+                />
+              }
+            >
+              <EllipsisIcon aria-hidden />
+            </TooltipTrigger>
+            <TooltipContent>{moreLabel}</TooltipContent>
+          </Tooltip>
+          <MenuPopup>
+            {moreActions.map((action) => (
+              <MenuItem key={action.label} onClick={action.onSelect}>
+                <action.icon aria-hidden />
+                {action.label}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      )}
     </div>
   );
 }

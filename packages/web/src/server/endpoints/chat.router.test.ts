@@ -765,7 +765,7 @@ describe("chatRouter threads", () => {
 
     const moved = await call(
       chatRouter.moveMessage,
-      { messageId: message.id, to: { new: {} } },
+      { messageIds: [message.id], to: { new: {} } },
       context(),
     );
 
@@ -777,7 +777,7 @@ describe("chatRouter threads", () => {
     });
     await call(
       chatRouter.moveMessage,
-      { messageId: reply.id, to: moved.threadId ?? "" },
+      { messageIds: [reply.id], to: moved.threadId ?? "" },
       context(),
     );
     await expect(
@@ -797,7 +797,7 @@ describe("chatRouter threads", () => {
     });
     await call(
       chatRouter.moveMessage,
-      { messageId: later.id, to: moved.threadId ?? "" },
+      { messageIds: [later.id], to: moved.threadId ?? "" },
       context(),
     );
     expect(unseen.id < later.id).toBe(true);
@@ -812,11 +812,48 @@ describe("chatRouter threads", () => {
     ).resolves.toEqual({ found: false, threadId: null });
   });
 
+  it("moves several messages and marks the newest one read", async () => {
+    const { message } = getContainer().cradle;
+    const first = message.append({
+      author: "user",
+      level: "normal",
+      text: "First",
+    });
+    const second = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Second",
+    });
+
+    const moved = await call(
+      chatRouter.moveMessage,
+      { messageIds: [second.id, first.id], to: { new: {} } },
+      context(),
+    );
+
+    await expect(
+      call(chatRouter.thread, { id: moved.threadId ?? "" }, context()),
+    ).resolves.toMatchObject({
+      unread: false,
+      messageCount: 2,
+      readUpToId: second.id,
+    });
+    await expect(
+      call(chatRouter.locate, { messageId: first.id }, context()),
+    ).resolves.toEqual({ found: true, threadId: moved.threadId });
+  });
+
+  it("rejects an empty move", async () => {
+    await expect(
+      call(chatRouter.moveMessage, { messageIds: [], to: "main" }, context()),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("reports a missing message to move", async () => {
     await expect(
       call(
         chatRouter.moveMessage,
-        { messageId: missing, to: "main" },
+        { messageIds: [missing], to: "main" },
         context(),
       ),
     ).rejects.toMatchObject({ code: "MESSAGE_NOT_FOUND" });

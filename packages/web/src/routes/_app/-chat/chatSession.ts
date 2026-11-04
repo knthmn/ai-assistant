@@ -234,6 +234,50 @@ export function useReplyTarget(key: string): MessageQuoteDto | undefined {
   return useKeyed(replyTargets, key);
 }
 
+const NO_SELECTION: ReadonlySet<string> = new Set();
+const selections = new KeyedStore(NO_SELECTION);
+
+const selectionTokens = new Map<string, string>();
+
+export function startSelection(key: string, messageId: string): string {
+  const token = crypto.randomUUID();
+  selectionTokens.set(key, token);
+  selections.set(key, new Set([messageId]));
+  return token;
+}
+
+export function selectionToken(key: string): string | undefined {
+  return selections.get(key).size === 0 ? undefined : selectionTokens.get(key);
+}
+
+export function selectMessages(key: string, messageIds: readonly string[]) {
+  selections.set(
+    key,
+    messageIds.length === 0 ? NO_SELECTION : new Set(messageIds),
+  );
+}
+
+export function toggleSelected(key: string, messageId: string) {
+  selections.update(key, (current) => {
+    const next = new Set(current);
+    if (!next.delete(messageId)) next.add(messageId);
+    return next.size === 0 ? NO_SELECTION : next;
+  });
+}
+
+export function clearSelection(key: string) {
+  selectionTokens.delete(key);
+  selections.set(key, NO_SELECTION);
+}
+
+export function selectedMessages(key: string): ReadonlySet<string> {
+  return selections.get(key);
+}
+
+export function useSelectedMessages(key: string): ReadonlySet<string> {
+  return useKeyed(selections, key);
+}
+
 const replyFailure = new ValueStore<string | undefined>(undefined);
 
 export function setReplyFailure(messageId: string | undefined) {
@@ -309,6 +353,8 @@ export function clearChatSession() {
   attachmentAnnouncements.clear();
   pendingMessages.clear();
   replyTargets.clear();
+  selections.clear();
+  selectionTokens.clear();
   setReplyFailure(undefined);
   streamEndedAt = undefined;
   scrollPositions.clear();

@@ -66,8 +66,10 @@ export const ThreadReadInput = z.object({
 });
 export type ThreadReadInput = z.infer<typeof ThreadReadInput>;
 
+export const MOVE_MESSAGES_MAX = 500;
+
 export const MessageMoveInput = z.object({
-  messageId: z.uuid().toLowerCase(),
+  messageIds: z.array(z.uuid().toLowerCase()).min(1).max(MOVE_MESSAGES_MAX),
   to: ThreadTarget,
 });
 export type MessageMoveInput = z.infer<typeof MessageMoveInput>;

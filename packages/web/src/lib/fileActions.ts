@@ -139,6 +139,19 @@ export async function shareFile(file: SharedFile): Promise<void> {
   await shareLoadedFile(await loadShareFile(file));
 }
 
+export function canShareText(): boolean {
+  return isNativeApp() || typeof navigator.share === "function";
+}
+
+export async function shareText(text: string): Promise<void> {
+  if (isNativeApp()) {
+    const { Share } = await import("@capacitor/share");
+    await Share.share({ text });
+    return;
+  }
+  await navigator.share({ text });
+}
+
 export function isUserActivationError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "NotAllowedError";
 }

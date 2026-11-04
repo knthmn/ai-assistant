@@ -1,3 +1,4 @@
+import { useLingui as useLinguiContext } from "@lingui/react";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { isDefinedError, ORPCError } from "@orpc/client";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -18,9 +19,11 @@ import { textLinkClass } from "@/components/ui/text-link";
 import type { MessageDto } from "@/definitions/message.defn";
 import {
   MAIN_THREAD,
+  MOVE_MESSAGES_MAX,
   type ThreadTarget,
   threadRefOf,
 } from "@/definitions/thread.defn";
+import { canShareText, isShareCancel, shareText } from "@/lib/fileActions";
 import { client, orpc } from "@/lib/orpc";
 
 import { AgentStatusPill } from "./AgentStatusPill";
@@ -42,10 +45,13 @@ import {
 import { Composer } from "./Composer";
 import { EditableTitle } from "./EditableTitle";
 import { FileDropZone } from "./FileDropZone";
+import { MessageInfoDialog } from "./MessageInfoDialog";
 import { MessageList } from "./MessageList";
+import { selectionText, useMessageSelection } from "./messageSelection";
 import { ModelNotice } from "./ModelNotice";
 import { MoveDialog } from "./MoveDialog";
 import { PanelHeader } from "./PanelHeader";
+import { SelectionBar } from "./SelectionBar";
 import { useStreamState } from "./streamContext";
 import { ThreadActions } from "./ThreadActions";
 import { focusStep, threadMessages, visiblePending } from "./threadData";
@@ -66,6 +72,7 @@ export function ChatPane({
   hidden?: boolean;
 }) {
   const { t } = useLingui();
+  const { i18n } = useLinguiContext();
   const navigate = useNavigate();
   const router = useRouter();
   const chatKey = viewKey(view);
@@ -259,10 +266,61 @@ export function ChatPane({
     };
   }, [chatKey]);
 
-  const [moving, setMoving] = useState<MessageDto>();
+  const [moving, setMoving] = useState<readonly MessageDto[]>();
+  const [moveFromSelection, setMoveFromSelection] = useState(false);
+  const [info, setInfo] = useState<MessageDto>();
+  const listRef = useRef<HTMLElement>(null);
+  const selection = useMessageSelection(
+    chatKey,
+    view.kind !== "new" && shown.data !== undefined
+      ? messages.map((message) => message.id)
+      : undefined,
+  );
+  const selectedList = selection.active
+    ? messages.filter((message) => selection.selected.has(message.id))
+    : [];
+
+  const wasSelecting = useRef(false);
+  useEffect(() => {
+    if (selection.active) {
+      wasSelecting.current = true;
+      return;
+    }
+    if (!wasSelecting.current) return;
+    wasSelecting.current = false;
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body) {
+      listRef.current?.focus({ preventScroll: true });
+    }
+  }, [selection.active]);
 
   function focusComposer() {
     composerRef.current?.focus();
+  }
+
+  function copySelection() {
+    void navigator.clipboard.writeText(selectionText(i18n, selectedList)).then(
+      () => {
+        toast.success(t`Messages copied.`);
+        selection.leave();
+      },
+      () => {
+        toast.error(t`Could not copy the messages.`);
+      },
+    );
+  }
+
+  function shareSelection() {
+    shareText(selectionText(i18n, selectedList)).then(
+      () => {
+        selection.leave();
+      },
+      (error: unknown) => {
+        if (!isShareCancel(error)) {
+          toast.error(t`Could not share the messages.`);
+        }
+      },
+    );
   }
 
   return (
@@ -272,7 +330,29 @@ export function ChatPane({
           <Trans>Chat</Trans>
         </h1>
       )}
-      {inPanel ? (
+      {selection.active ? (
+        <SelectionBar
+          count={selectedList.length}
+          className={inPanel ? undefined : "ps-16 md:ps-1"}
+          onCancel={selection.leave}
+          onCopy={copySelection}
+          onMove={
+            view.kind === "new"
+              ? undefined
+              : () => {
+                  if (selectedList.length > MOVE_MESSAGES_MAX) {
+                    toast.error(
+                      t`You can move up to ${MOVE_MESSAGES_MAX} messages at once. Clear some of the selection.`,
+                    );
+                    return;
+                  }
+                  setMoveFromSelection(true);
+                  setMoving(selectedList);
+                }
+          }
+          onShare={canShareText() ? shareSelection : undefined}
+        />
+      ) : inPanel ? (
         <PanelHeader
           closeLabel={t`Close thread`}
           actions={
@@ -379,7 +459,31 @@ export function ChatPane({
                   ? undefined
                   : t`No messages yet. Send a message to start this thread.`
               }
-              onMove={view.kind === "new" ? undefined : setMoving}
+              onMove={
+                view.kind === "new"
+                  ? undefined
+                  : (message: MessageDto) => {
+                      setMoveFromSelection(false);
+                      setMoving([message]);
+                    }
+              }
+              onSelect={
+                view.kind === "new"
+                  ? undefined
+                  : (message: MessageDto) => {
+                      selection.start(message.id);
+                    }
+              }
+              onInfo={setInfo}
+              selection={
+                selection.active
+                  ? {
+                      selected: selection.selected,
+                      onToggle: selection.toggle,
+                    }
+                  : undefined
+              }
+              listRef={listRef}
               onReply={
                 view.kind === "new"
                   ? undefined
@@ -418,11 +522,20 @@ export function ChatPane({
           </div>
         </div>
         <MoveDialog
-          message={moving}
+          messages={moving}
           threads={allThreads}
-          finalFocus={composerRef}
+          finalFocus={moveFromSelection ? listRef : composerRef}
           onClose={() => {
             setMoving(undefined);
+          }}
+          onMoved={moveFromSelection ? selection.leave : undefined}
+        />
+        <MessageInfoDialog
+          message={info}
+          threads={allThreads}
+          finalFocus={listRef}
+          onClose={() => {
+            setInfo(undefined);
           }}
         />
       </FileDropZone>

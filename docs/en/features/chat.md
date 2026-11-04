@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, replies to earlier messages, message actions and selection, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -16,7 +16,18 @@ A message with a web link shows a preview card below the text, with the image, t
 
 The chat shows a date above the first message of each day: "Today", "Yesterday", the weekday for the last week, and otherwise the date, in the time zone of your device. The date of the day on screen stays at the top while you scroll. When you open main or a thread that has unread messages (see [Threads](threads.md)), a "New messages" line shows before the first assistant message that you had not seen. The line stays until you close the thread or send a message. When you scroll up more than one screen from the newest message, a "Jump to latest" button shows, with the number of messages that arrived since you scrolled away. If the "New messages" line is still below the screen, the button first goes to that line, and the next tap goes to the newest message.
 
-To reply to a message, select Reply in its toolbar. The toolbar shows when you hover over the message, press and hold it on a touch screen, or move the keyboard focus into the message with Tab. On a touch screen you can also swipe the message to the right. A swipe that starts at the left edge of the screen is the Android back gesture, not a reply. The composer then shows the start of the message above the text field. To cancel, select Cancel reply or press Esc in the text field. The sent message shows a quote of the original above its text. Select the quote to go to the original, also in another thread. The assistant gets the ID of the original and the start of its text with your message, and it can quote a message in its own reply.
+Each message has actions. With a mouse, a toolbar shows when you hover over the message: Reply, Copy, Move to thread, and More with Select and Info. The toolbar also shows when you move the keyboard focus into the message with Tab. On a touch screen, press and hold the message to open a menu with all the actions. Copy copies the text of the message. Info shows when the message was sent and, for your messages, when the assistant read it, its level, its thread, its files and its ID.
+
+Select starts selection mode. The header then shows the number of selected messages, and a tap on a message, or its checkbox, selects it or clears it. The header actions are:
+
+- Copy messages: copies the selected messages in chat order. Each one starts with a line with the sender and the time.
+- Move to thread: moves all selected messages at once.
+- Share messages: shares the same text with another app. It shows only when the device can share text.
+- Cancel selection.
+
+Esc, the Android back button and the browser back button also end selection mode. Clearing the last selected message ends it too.
+
+To reply to a message, select Reply. On a touch screen you can also swipe the message to the right. A swipe that starts at the left edge of the screen is the Android back gesture, not a reply. The composer then shows the start of the message above the text field. To cancel, select Cancel reply or press Esc in the text field. The sent message shows a quote of the original above its text. Select the quote to go to the original, also in another thread. The assistant gets the ID of the original and the start of its text with your message, and it can quote a message in its own reply.
 
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 

@@ -221,9 +221,7 @@ describe("MessageList", () => {
 
   it("gives the message toolbars one tab stop and moves with arrow keys", () => {
     renderList(undefined, vi.fn(), { onMove: vi.fn() });
-    const [first, second] = screen.getAllByRole("button", {
-      name: "Move to thread",
-    });
+    const [first, second] = screen.getAllByRole("button", { name: "Copy" });
 
     expect(first).toHaveAttribute("tabindex", "-1");
     expect(second).toHaveAttribute("tabindex", "0");
@@ -235,6 +233,56 @@ describe("MessageList", () => {
     expect(first).toHaveFocus();
     expect(first).toHaveAttribute("tabindex", "0");
     expect(second).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("toggles a message from its row or its checkbox in selection mode", () => {
+    const onToggle = vi.fn<(messageId: string) => void>();
+    renderList(undefined, vi.fn(), {
+      onMove: vi.fn(),
+      selection: { selected: new Set(["0001"]), onToggle },
+    });
+
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    const mine = screen.getByRole("checkbox", {
+      name: "Select your message: Message 0001",
+    });
+    const theirs = screen.getByRole("checkbox", {
+      name: "Select the assistant's message: Message 0002",
+    });
+    expect(mine).toBeChecked();
+    expect(theirs).not.toBeChecked();
+
+    fireEvent.click(screen.getByText("Message 0002"));
+    expect(onToggle).toHaveBeenLastCalledWith("0002");
+    fireEvent.click(mine);
+    expect(onToggle).toHaveBeenLastCalledWith("0001");
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+
+  it("focuses the selected message's checkbox when selection starts", () => {
+    const { rerender } = renderList(undefined);
+    rerender(
+      <MessageList
+        scrollKey="test"
+        messages={messages}
+        pending={[]}
+        replyFailed={false}
+        hasOlder={false}
+        olderFailed={false}
+        loadingOlder={false}
+        onLoadOlder={vi.fn()}
+        onRetry={vi.fn()}
+        onDiscard={vi.fn()}
+        onJumpToLatest={vi.fn()}
+        selection={{ selected: new Set(["0002"]), onToggle: vi.fn() }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select the assistant's message: Message 0002",
+      }),
+    ).toHaveFocus();
   });
 
   it("does not scroll without a focused message", () => {

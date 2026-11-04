@@ -12,11 +12,14 @@ import {
   setDraft,
   setReplyFailure,
   signOutChatSession,
+  selectMessages,
   startReply,
+  toggleSelected,
   useAttachmentItems,
   useDraft,
   useReplyFailure,
   useReplyTarget,
+  useSelectedMessages,
 } from "./chatSession";
 
 describe("chat session", () => {
@@ -24,6 +27,25 @@ describe("chat session", () => {
     clearChatSession();
     window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("keeps a message selection per chat and clears it on sign-out", () => {
+    const { result } = renderHook(() => useSelectedMessages("a"));
+
+    act(() => {
+      selectMessages("a", ["1"]);
+      toggleSelected("a", "2");
+      toggleSelected("a", "1");
+    });
+
+    expect([...result.current]).toEqual(["2"]);
+    expect(renderHook(() => useSelectedMessages("b")).result.current.size).toBe(
+      0,
+    );
+    act(() => {
+      signOutChatSession();
+    });
+    expect(result.current.size).toBe(0);
   });
 
   it("keeps a draft per chat in local storage", () => {

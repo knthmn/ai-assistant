@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type RefObject, type SubmitEvent, useRef, useState } from "react";
@@ -32,20 +32,22 @@ import { client } from "@/lib/orpc";
 import { NEW_THREAD, threadLocation } from "./chatView";
 
 export function MoveDialog({
-  message,
+  messages,
   threads,
   finalFocus,
   onClose,
+  onMoved,
 }: {
-  message: MessageDto | undefined;
+  messages: readonly MessageDto[] | undefined;
   threads: readonly ThreadSummaryDto[];
   finalFocus: RefObject<HTMLElement | null>;
   onClose: () => void;
+  onMoved?: (() => void) | undefined;
 }) {
   const moved = useRef(false);
   return (
     <Dialog
-      open={message !== undefined}
+      open={messages !== undefined && messages.length > 0}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -57,13 +59,14 @@ export function MoveDialog({
           return afterMove ? finalFocus.current : true;
         }}
       >
-        {message !== undefined && (
+        {messages !== undefined && messages.length > 0 && (
           <MoveForm
-            message={message}
+            messages={messages}
             threads={threads}
             onDone={() => {
               moved.current = true;
               onClose();
+              onMoved?.();
             }}
           />
         )}
@@ -73,17 +76,18 @@ export function MoveDialog({
 }
 
 function MoveForm({
-  message,
+  messages,
   threads,
   onDone,
 }: {
-  message: MessageDto;
+  messages: readonly MessageDto[];
   threads: readonly ThreadSummaryDto[];
   onDone: () => void;
 }) {
   const { t } = useLingui();
   const navigate = useNavigate();
-  const current = threadRefOf(message.threadId);
+  const first = messages.reduce((a, b) => (b.id < a.id ? b : a));
+  const current = threadRefOf(first.threadId);
   const choices = [
     ...(current === MAIN_THREAD
       ? []
@@ -100,7 +104,7 @@ function MoveForm({
   const move = useMutation({
     mutationFn: () =>
       client.chat.moveMessage({
-        messageId: message.id,
+        messageIds: messages.map((message) => message.id),
         to: target === NEW_THREAD ? { new: {} } : target,
       }),
     onSuccess: ({ threadId }) => {
@@ -119,13 +123,17 @@ function MoveForm({
         action: {
           label: t`Open`,
           onClick: () => {
-            void navigate(threadLocation(ref, message.id));
+            void navigate(threadLocation(ref, first.id));
           },
         },
       });
     },
     onError: () => {
-      toast.error(t`Could not move the message.`);
+      toast.error(
+        messages.length === 1
+          ? t`Could not move the message.`
+          : t`Could not move the messages.`,
+      );
     },
   });
 
@@ -138,7 +146,15 @@ function MoveForm({
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>
-          <Trans>Move to thread</Trans>
+          {messages.length === 1 ? (
+            <Trans>Move to thread</Trans>
+          ) : (
+            <Plural
+              value={messages.length}
+              one="Move # message to thread"
+              other="Move # messages to thread"
+            />
+          )}
         </DialogTitle>
       </DialogHeader>
       <Field>
