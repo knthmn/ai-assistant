@@ -17,10 +17,17 @@ import {
 
 export type Attachments = ReturnType<typeof useAttachments>;
 
+export interface AttachmentProblem {
+  text: string;
+  appSettings: boolean;
+}
+
 export function useAttachments(chatKey: string) {
   const { t } = useLinguiMacro();
   const items = useAttachmentItems(chatKey);
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [problem, setProblem] = useState<AttachmentProblem | undefined>(
+    undefined,
+  );
   const [announcement, setAnnouncement] = useState({ key: 0, text: "" });
 
   function announce(text: string) {
@@ -47,7 +54,11 @@ export function useAttachments(chatKey: string) {
           : fitting.length > room
             ? t`You can attach up to ${maxCount} files to one message.`
             : undefined;
-    setProblem(rejection);
+    setProblem(
+      rejection === undefined
+        ? undefined
+        : { text: rejection, appSettings: false },
+    );
     if (rejection !== undefined) announce(rejection);
     if (accepted.length === 0) return;
 
@@ -61,6 +72,11 @@ export function useAttachments(chatKey: string) {
     const names = accepted.map((file) => file.name).join(", ");
     const attached = t`Attached ${names}.`;
     announce(rejection === undefined ? attached : `${attached} ${rejection}`);
+  }
+
+  function report(text: string, options: { appSettings?: boolean } = {}) {
+    setProblem({ text, appSettings: options.appSettings ?? false });
+    announce(text);
   }
 
   function remove(key: string) {
@@ -87,6 +103,7 @@ export function useAttachments(chatKey: string) {
     problem,
     announcement,
     add,
+    report,
     remove,
     clear,
   };

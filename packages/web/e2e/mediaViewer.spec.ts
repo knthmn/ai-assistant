@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "@playwright/test";
 
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { chatFileInput } from "./helpers/chat";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
@@ -22,7 +23,7 @@ test.describe("Media viewer", () => {
     await page.goto("/");
     await waitForHydration(page);
 
-    await page.locator("input[type=file]").setInputFiles([
+    await chatFileInput(page).setInputFiles([
       { name: first, mimeType: "image/png", buffer: PNG },
       { name: second, mimeType: "image/png", buffer: PNG },
     ]);

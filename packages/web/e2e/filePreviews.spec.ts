@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "@playwright/test";
 
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { chatFileInput } from "./helpers/chat";
 import { waitForHydration } from "./helpers/waitForHydration";
 
 const expect = test.expect;
@@ -67,7 +68,7 @@ test.describe("File previews", () => {
     await page.goto("/");
     await waitForHydration(page);
 
-    await page.locator("input[type=file]").setInputFiles([
+    await chatFileInput(page).setInputFiles([
       {
         name: code,
         mimeType: "text/x-python",
@@ -133,11 +134,9 @@ test.describe("File previews", () => {
     const sound = `range-${tag}.wav`;
     await page.goto("/");
     await waitForHydration(page);
-    await page
-      .locator("input[type=file]")
-      .setInputFiles([
-        { name: sound, mimeType: "audio/wav", buffer: wavOf(100) },
-      ]);
+    await chatFileInput(page).setInputFiles([
+      { name: sound, mimeType: "audio/wav", buffer: wavOf(100) },
+    ]);
     await page.getByRole("button", { name: "Send" }).click();
 
     const player = page

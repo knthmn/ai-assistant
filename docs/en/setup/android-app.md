@@ -17,10 +17,11 @@ The Android app is a native shell around the web app. It loads the server at the
 
 Open the app and sign in with a passkey of the server's domain. A passkey saved in the Google Password Manager works in the app. The app has its own sign-in, separate from the browser. Turn on notifications in Settings > General like in a browser.
 
-Files that the browser downloads go to the Downloads folder through the Android download manager. Links to other sites open in the default browser.
+Files that the browser downloads go to the Downloads folder through the Android download manager. **Take photo** in the chat's paperclip menu opens the Android camera app (see [Files in the chat](../features/files.md)). Links to other sites open in the default browser.
 
 ## Limits
 
 - The app needs the network. Without the server, Android shows an error page.
 - OAuth accounts cannot be connected or reconnected in the app. Use a browser for that.
 - While the app is in the foreground but not on the chat, Android does not show notifications.
+- When Android closes the app while the camera app is open, which happens most on phones with little memory, the photo is lost. Take it again.

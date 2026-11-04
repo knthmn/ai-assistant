@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react";
 import { useLingui as useLinguiMacro } from "@lingui/react/macro";
-import { ArrowUpIcon, PaperclipIcon } from "lucide-react";
+import { ArrowUpIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -13,8 +13,11 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { textLinkClass } from "@/components/ui/text-link";
 import { MESSAGE_TEXT_MAX_LENGTH } from "@/definitions/message.defn";
+import { openNativeAppSettings } from "@/lib/camera";
 
+import { AttachButton } from "./AttachButton";
 import { setDraft, useDraft } from "./chatSession";
 import { FileChip } from "./FileChip";
 import type { Attachments } from "./useAttachments";
@@ -50,7 +53,6 @@ export function Composer({
   }
   const [attempted, setAttempted] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const composition = useCompositionGuard();
   const length = text.trim().length;
   const overLimit = length > MESSAGE_TEXT_MAX_LENGTH;
@@ -102,7 +104,13 @@ export function Composer({
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(event.clipboardData.files);
-    if (files.length > 0) attachments.add(files);
+    if (files.length === 0) return;
+    const hasText = event.clipboardData.getData("text/plain").trim() !== "";
+    if (hasText && files.every((file) => file.type.startsWith("image/"))) {
+      return;
+    }
+    event.preventDefault();
+    attachments.add(files);
   }
 
   function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
@@ -174,29 +182,7 @@ export function Composer({
           className="field-sizing-content max-h-48 min-h-11 w-full resize-none bg-transparent px-2.5 pt-2 text-base outline-none placeholder:text-muted-foreground"
         />
         <div className="flex items-center justify-between gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            tabIndex={-1}
-            aria-hidden
-            className="hidden"
-            onChange={(event) => {
-              attachments.add(Array.from(event.target.files ?? []));
-              event.target.value = "";
-            }}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            size="icon-lg"
-            aria-label={t`Attach files`}
-            onClick={() => {
-              fileInputRef.current?.click();
-            }}
-          >
-            <PaperclipIcon className="size-[1.125rem]" />
-          </Button>
+          <AttachButton attachments={attachments} />
           <Button
             type="submit"
             size="icon-lg"
@@ -209,9 +195,29 @@ export function Composer({
           </Button>
         </div>
       </div>
-      <p className="pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive empty:hidden">
-        {attachments.problem}
-      </p>
+      {attachments.problem === undefined ? null : (
+        <p className="pointer-events-auto mx-auto mt-1 max-w-4xl px-2 text-sm text-destructive">
+          {attachments.problem.text}
+          {attachments.problem.appSettings ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                className={textLinkClass}
+                onClick={() => {
+                  openNativeAppSettings().catch(() => {
+                    attachments.report(
+                      t`The app settings did not open. Open them from the Android settings.`,
+                    );
+                  });
+                }}
+              >
+                {t`Open app settings`}
+              </button>
+            </>
+          ) : null}
+        </p>
+      )}
       <p
         id={hintId}
         className={

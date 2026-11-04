@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createRef } from "react";
 import {
   afterEach,
@@ -14,11 +20,57 @@ import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
 } from "@/definitions/attachment.defn";
+import { CameraDeniedError } from "@/lib/camera";
 
 import { clearChatSession } from "./chatSession";
 import { Composer } from "./Composer";
 import { FileDropZone } from "./FileDropZone";
 import { useAttachments } from "./useAttachments";
+
+const mocks = vi.hoisted(() => ({
+  nativeApp: false,
+  nativeCamera: true,
+  coarsePointer: false,
+  takeNativePhoto: vi.fn<() => Promise<File | undefined>>(),
+  openNativeAppSettings: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock("@/lib/nativeApp", () => ({
+  isNativeApp: () => mocks.nativeApp,
+  useIsNativeApp: () => mocks.nativeApp,
+}));
+
+vi.mock("@/lib/camera", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/camera")>()),
+  isNativeCameraAvailable: () => mocks.nativeCamera,
+  takeNativePhoto: mocks.takeNativePhoto,
+  openNativeAppSettings: mocks.openNativeAppSettings,
+}));
+
+beforeEach(() => {
+  mocks.nativeApp = false;
+  mocks.nativeCamera = true;
+  mocks.coarsePointer = false;
+  mocks.takeNativePhoto.mockReset();
+  mocks.openNativeAppSettings.mockReset().mockResolvedValue(undefined);
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches:
+        query === "(pointer: coarse)"
+          ? mocks.coarsePointer
+          : query === "(pointer: fine)"
+            ? !mocks.coarsePointer
+            : false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function file(name: string, options: { type?: string; size?: number } = {}) {
   const created = new File(["x"], name, { type: options.type ?? "" });
@@ -52,10 +104,20 @@ function renderComposer() {
   const { container } = render(<Harness onSend={onSend} />, {
     wrapper: ComponentTestingProvider,
   });
-  const input = container.querySelector<HTMLInputElement>("input[type=file]");
+  const input = container.querySelector<HTMLInputElement>(
+    "input[type=file]:not([capture])",
+  );
   if (input === null) throw new Error("no file input");
   const textarea = screen.getByRole("textbox", { name: "Message" });
-  return { onSend, input, textarea, zone: container.firstElementChild };
+  return {
+    onSend,
+    input,
+    textarea,
+    zone: container.firstElementChild,
+    cameraInput: container.querySelector<HTMLInputElement>(
+      "input[type=file][capture]",
+    ),
+  };
 }
 
 function choose(input: HTMLInputElement, files: File[]) {
@@ -110,24 +172,69 @@ describe("Composer attachments", () => {
     expect(send).toBeEnabled();
   });
 
-  it("opens the file picker from the attach button", () => {
-    const { input } = renderComposer();
+  it("opens the file picker from the attach button on a desktop browser", () => {
+    const { input, cameraInput } = renderComposer();
     const click = vi.spyOn(input, "click");
 
     fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
 
     expect(click).toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(cameraInput).toBeNull();
   });
 
   it("adds pasted files", () => {
     const { textarea } = renderComposer();
 
-    fireEvent.paste(textarea, {
-      clipboardData: { files: [file("photo.png", { type: "image/png" })] },
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [file("photo.png", { type: "image/png" })],
+        getData: () => "",
+      },
     });
 
+    expect(notPrevented).toBe(false);
     expect(attachedNames()).toEqual(["photo.png"]);
     expect(createObjectURL).toHaveBeenCalled();
+  });
+
+  it("keeps a text paste as text", () => {
+    const { textarea } = renderComposer();
+
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: { files: [], getData: () => "Hello" },
+    });
+
+    expect(notPrevented).toBe(true);
+    expect(attachedNames()).toEqual([]);
+  });
+
+  it("keeps text with a picture of it as text only", () => {
+    const { textarea } = renderComposer();
+
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [file("image.png", { type: "image/png" })],
+        getData: () => "Cell text",
+      },
+    });
+
+    expect(notPrevented).toBe(true);
+    expect(attachedNames()).toEqual([]);
+  });
+
+  it("attaches a copied file without its name as text", () => {
+    const { textarea } = renderComposer();
+
+    const notPrevented = fireEvent.paste(textarea, {
+      clipboardData: {
+        files: [file("report.pdf", { type: "application/pdf" })],
+        getData: () => "report.pdf",
+      },
+    });
+
+    expect(notPrevented).toBe(false);
+    expect(attachedNames()).toEqual(["report.pdf"]);
   });
 
   it("adds dropped files", () => {
@@ -258,5 +365,142 @@ describe("Composer draft", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:kept");
     Reflect.deleteProperty(URL, "createObjectURL");
     Reflect.deleteProperty(URL, "revokeObjectURL");
+  });
+});
+
+async function openAttachMenu() {
+  fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+  return screen.findByRole("menu");
+}
+
+describe("Composer attach menu", () => {
+  beforeEach(() => {
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+  });
+
+  afterEach(() => {
+    clearChatSession();
+    Reflect.deleteProperty(URL, "createObjectURL");
+    Reflect.deleteProperty(URL, "revokeObjectURL");
+  });
+
+  it("offers a file upload and a camera input on a touch browser", async () => {
+    mocks.coarsePointer = true;
+    const { input, cameraInput } = renderComposer();
+    if (cameraInput === null) throw new Error("no camera input");
+    expect(cameraInput).toHaveAttribute("accept", "image/*");
+    expect(cameraInput).toHaveAttribute("capture", "environment");
+    const chooseFile = vi.spyOn(input, "click");
+    const capture = vi.spyOn(cameraInput, "click");
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+    expect(capture).toHaveBeenCalled();
+    expect(mocks.takeNativePhoto).not.toHaveBeenCalled();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Upload file" }));
+    expect(chooseFile).toHaveBeenCalled();
+  });
+
+  it("uses the camera input in an app without the camera plugin", async () => {
+    mocks.nativeApp = true;
+    mocks.nativeCamera = false;
+    const { cameraInput } = renderComposer();
+    if (cameraInput === null) throw new Error("no camera input");
+    const capture = vi.spyOn(cameraInput, "click");
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+
+    expect(capture).toHaveBeenCalled();
+    expect(mocks.takeNativePhoto).not.toHaveBeenCalled();
+  });
+
+  it("attaches a photo from the camera in the native app", async () => {
+    mocks.nativeApp = true;
+    const photo = file("photo-2026-01-02-030405.jpg", { type: "image/jpeg" });
+    mocks.takeNativePhoto.mockResolvedValue(photo);
+    const { cameraInput } = renderComposer();
+    expect(cameraInput).toBeNull();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+
+    await waitFor(() => {
+      expect(attachedNames()).toEqual(["photo-2026-01-02-030405.jpg"]);
+    });
+  });
+
+  it("does nothing when the user cancels the camera", async () => {
+    mocks.nativeApp = true;
+    mocks.takeNativePhoto.mockResolvedValue(undefined);
+    renderComposer();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+
+    await waitFor(() => {
+      expect(mocks.takeNativePhoto).toHaveBeenCalled();
+    });
+    expect(attachedNames()).toEqual([]);
+    expect(
+      screen.queryByRole("button", { name: "Open app settings" }),
+    ).toBeNull();
+  });
+
+  it("links to the app settings when the camera is denied", async () => {
+    mocks.nativeApp = true;
+    mocks.takeNativePhoto.mockRejectedValue(new CameraDeniedError());
+    renderComposer();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+
+    const settings = await screen.findByRole("button", {
+      name: "Open app settings",
+    });
+    expect(
+      screen.getAllByText(
+        /The app has no access to the camera\. Allow camera access in the app settings\./,
+      ).length,
+    ).toBeGreaterThan(0);
+    fireEvent.click(settings);
+    expect(mocks.openNativeAppSettings).toHaveBeenCalled();
+  });
+
+  it("says when the app settings do not open", async () => {
+    mocks.nativeApp = true;
+    mocks.takeNativePhoto.mockRejectedValue(new CameraDeniedError());
+    mocks.openNativeAppSettings.mockRejectedValue(new Error("no activity"));
+    renderComposer();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open app settings" }),
+    );
+
+    expect(
+      await screen.findAllByText(
+        "The app settings did not open. Open them from the Android settings.",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("says when the camera fails", async () => {
+    mocks.nativeApp = true;
+    mocks.takeNativePhoto.mockRejectedValue(new Error("boom"));
+    renderComposer();
+
+    await openAttachMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take photo" }));
+
+    expect(
+      await screen.findAllByText("The photo could not be taken. Try again."),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: "Open app settings" }),
+    ).toBeNull();
   });
 });

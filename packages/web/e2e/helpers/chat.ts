@@ -15,3 +15,7 @@ export async function postChatMessages(page: Page, tag: string, count: number) {
     await postChatMessage(page, `${tag} ${String(index)}`);
   }
 }
+
+export function chatFileInput(page: Page) {
+  return page.locator("input[type=file]:not([capture])");
+}

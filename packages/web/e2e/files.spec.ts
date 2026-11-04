@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import test from "@playwright/test";
 
+import { chatFileInput } from "./helpers/chat";
 import { signedOut } from "./helpers/passkey";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { SERVER_URL } from "./serverEnv";
@@ -24,7 +25,7 @@ test.describe("Files in the chat", () => {
     await page.goto("/");
     await waitForHydration(page);
 
-    await page.locator("input[type=file]").setInputFiles([
+    await chatFileInput(page).setInputFiles([
       { name: imageName, mimeType: "image/png", buffer: PNG },
       {
         name: fileName,

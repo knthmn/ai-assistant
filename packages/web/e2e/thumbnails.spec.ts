@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "@playwright/test";
 import sharp from "sharp";
 
+import { chatFileInput } from "./helpers/chat";
 import { signedOut } from "./helpers/passkey";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { SERVER_URL } from "./serverEnv";
@@ -24,9 +25,9 @@ test.describe("Attachment thumbnails", () => {
     await page.goto("/");
     await waitForHydration(page);
 
-    await page
-      .locator("input[type=file]")
-      .setInputFiles([{ name, mimeType: "image/png", buffer: photo }]);
+    await chatFileInput(page).setInputFiles([
+      { name, mimeType: "image/png", buffer: photo },
+    ]);
     await page.getByRole("textbox", { name: "Message" }).fill(`Photo ${tag}`);
     await page.getByRole("button", { name: "Send" }).click();
 
