@@ -20,6 +20,13 @@ The assistant is a [pi-durable](https://github.com/earendil-works/pi/tree/main/p
 
 If a run ends without a reply to your newest message, the app reminds the assistant once. The assistant then decides whether to reply.
 
+The assistant writes its messages in Markdown with GitHub extensions, such as tables and task lists. Two more things show in its messages:
+
+- Math, written in KaTeX syntax between `$$` and `$$`. Math inside a sentence stays inline, and math on its own lines shows as a block. A single `$` is plain text, so prices such as $5 show as written.
+- Images in the text. The assistant attaches an image and refers to it by its file name, for example `![Route map](map.png)`. The image shows at that place and not again below the message. Only PNG, JPEG, GIF and WebP images can show in the text. If a reference does not match an attached image, or points to a URL, the message is not sent and the assistant can correct it. The file name is the last part of the attached path; the server changes control characters to `_` and shortens very long names. If two attached files have the same name, the reference shows the first one.
+
+Your own messages show as plain text.
+
 Each message has a level:
 
 - `attention`: time-sensitive information, or a decision or blocker that needs you now.

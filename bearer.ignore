@@ -1,0 +1,8 @@
+{
+  "ec7dc3d9af5d839e3b895d9992ed9a7c_0": {
+    "author": "Kent Hou Man",
+    "comment": "The Claude Code turn relay listens only on 127.0.0.1 for the local Claude CLI; it forwards upstream over HTTPS.",
+    "false_positive": true,
+    "ignored_at": "2026-12-03T13:48:01Z"
+  }
+}

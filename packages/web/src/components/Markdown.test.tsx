@@ -88,4 +88,110 @@ describe("Markdown", () => {
       "https://example.com",
     );
   });
+
+  it("renders math between double dollars", () => {
+    const container = renderMarkdown(
+      "Area $$\\pi r^2$$ here.\n\n$$\nE = mc^2\n$$",
+    );
+
+    const math = container.querySelectorAll(".katex");
+    expect(math).toHaveLength(2);
+    expect(container.querySelector(".katex-display")).not.toBeNull();
+    expect(container.querySelector("p")).toHaveTextContent("Area");
+  });
+
+  it("keeps single dollars as text", () => {
+    const container = renderMarkdown("It costs $5 or $10.");
+
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container).toHaveTextContent("It costs $5 or $10.");
+  });
+
+  it("shows an attached image by its file name", () => {
+    const files = [
+      { id: IMAGE_ID, name: "route map.png", size: 1, mediaType: "image/png" },
+      { id: TEXT_ID, name: "notes.txt", size: 1, mediaType: "text/plain" },
+    ];
+    const container = render(
+      <Markdown
+        id="message"
+        text={"![Route](route%20map.png) ![Notes](notes.txt) ![Other](x.png)"}
+        files={files}
+      />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+
+    const images = container.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute("src", `/api/files/${IMAGE_ID}`);
+    expect(images[0]).toHaveAttribute("alt", "Route");
+    expect(container).toHaveTextContent("Notes");
+    expect(container).toHaveTextContent("Other");
+  });
+
+  it("shows an attached image whose name has a colon", () => {
+    const files = [
+      {
+        id: IMAGE_ID,
+        name: "chart 12:30.png",
+        size: 1,
+        mediaType: "image/png",
+      },
+    ];
+    const container = render(
+      <Markdown
+        id="message"
+        text="![Chart](<chart 12:30.png>)"
+        files={files}
+      />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/files/${IMAGE_ID}`,
+    );
+  });
+
+  it("names an image link by the file name when the alt text is empty", () => {
+    const files = [
+      { id: IMAGE_ID, name: "map.png", size: 1, mediaType: "image/png" },
+    ];
+    const container = render(
+      <Markdown id="message" text="![](map.png)" files={files} />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+
+    expect(container.querySelector("img")).toHaveAttribute("alt", "map.png");
+  });
+
+  it("does not nest a link in an image inside a link", () => {
+    const files = [
+      { id: IMAGE_ID, name: "map.png", size: 1, mediaType: "image/png" },
+    ];
+    const container = render(
+      <Markdown
+        id="message"
+        text="[![Map](map.png)](https://maps.example.com)"
+        files={files}
+      />,
+      { wrapper: ComponentTestingProvider },
+    ).container;
+
+    const links = container.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://maps.example.com");
+    expect(links[0]?.querySelector("img")).not.toBeNull();
+  });
+
+  it("shows invalid math as its source", () => {
+    const container = renderMarkdown("Before $$\\frac{a$$ after");
+
+    expect(container.querySelector("p")).toHaveTextContent("Before");
+    expect(container.querySelector("p")).toHaveTextContent("after");
+    expect(container).toHaveTextContent("\\frac{a");
+  });
 });
+
+const IMAGE_ID = "01900003-0000-7000-8000-000000000077";
+const TEXT_ID = "01900003-0000-7000-8000-000000000078";

@@ -27,6 +27,7 @@ import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
 import { stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
+import { checkImageReferences } from "@/server/agent/imageReferences";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
@@ -185,6 +186,8 @@ export class AssistantService {
       });
     }
     if (reply.files.length === 0) {
+      const invalid = checkImageReferences(reply.text, []);
+      if (invalid !== undefined) return err(invalid);
       const sent = message.append({
         author: "assistant",
         level: reply.level,
@@ -204,6 +207,11 @@ export class AssistantService {
     const staged = await stageEnvFiles(upload, env, reply.files, context);
     if (staged.isErr()) return err(staged.error);
     const files = staged.value;
+    const invalid = checkImageReferences(reply.text, files);
+    if (invalid !== undefined) {
+      await upload.discard(files);
+      return err(invalid);
+    }
     try {
       const sent = message.append({
         author: "assistant",

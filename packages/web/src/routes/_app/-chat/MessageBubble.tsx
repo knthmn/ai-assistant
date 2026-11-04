@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { CircleCheckIcon, type LucideIcon, SpoolIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,7 @@ import {
   isInlineImage,
 } from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
+import { filesOutsideText } from "@/lib/markdownImages";
 
 import { FileChip } from "./FileChip";
 import type { PendingMessage } from "./usePendingMessages";
@@ -113,8 +115,11 @@ export function MessageBubble({
         <span className="sr-only">
           <Trans>The assistant said:</Trans>
         </span>
-        <Markdown id={message.id} text={message.text} />
-        <StoredAttachments files={message.files} align="start" />
+        <Markdown id={message.id} text={message.text} files={message.files} />
+        <StoredAttachments
+          files={filesOutsideText(message.text, message.files)}
+          align="start"
+        />
         {time}
         {toolbar}
       </article>
@@ -402,19 +407,11 @@ function StoredAttachments({
       {files.map((file) => (
         <li key={file.id} className="max-w-full min-w-0">
           {isInlineImage(file.mediaType) ? (
-            <a
-              href={attachmentUrl(file.id)}
-              target="_blank"
-              rel="noopener"
-              className="block rounded-xl focus-ring outline-none"
-            >
-              <img
-                src={attachmentUrl(file.id)}
-                alt={file.name}
-                loading="lazy"
-                className="max-h-80 max-w-full rounded-xl outline-1 -outline-offset-1 outline-media-edge"
-              />
-            </a>
+            <AttachmentImageLink
+              fileId={file.id}
+              alt={file.name}
+              variant="attachment"
+            />
           ) : (
             <FileChip
               name={file.name}

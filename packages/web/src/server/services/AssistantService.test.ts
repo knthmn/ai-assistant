@@ -305,6 +305,62 @@ describe("AssistantService", () => {
     });
   });
 
+  it("sends an attached image that the text shows", async () => {
+    await withMachineDir(async (dir) => {
+      const path = join(dir, "map.png");
+      await writeFile(
+        path,
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]),
+      );
+      const { assistant } = getContainer().cradle;
+      const env = new NodeExecutionEnv({ cwd: dir });
+
+      const result = await assistant.sendReply(
+        {
+          text: "Route: ![Map](map.png)",
+          level: "normal",
+          thread: "main",
+          sourceId: "s:tool:1",
+          files: [path],
+        },
+        env,
+        BACKGROUND_CONTEXT,
+      );
+
+      expect(result.isOk()).toBe(true);
+      expect(chat()).toEqual(["assistant: Route: ![Map](map.png)"]);
+    });
+  });
+
+  it.each([
+    ["an unattached image", "![Map](map.png)", [], "is not a file"],
+    ["an image URL", "![Map](https://example.com/a.png)", [], "is not a file"],
+    ["a file that is not an image", "![Notes](a.txt)", ["a.txt"], "text/plain"],
+  ])("rejects a reply that shows %s", async (_, text, names, error) => {
+    await withMachineDir(async (dir) => {
+      const paths = names.map((name) => join(dir, name));
+      for (const path of paths) await writeFile(path, "a");
+      const { assistant, paths: dataPaths } = getContainer().cradle;
+      const env = new NodeExecutionEnv({ cwd: dir });
+
+      const result = await assistant.sendReply(
+        {
+          text,
+          level: "normal",
+          thread: "main",
+          sourceId: "s:tool:1",
+          files: paths,
+        },
+        env,
+        BACKGROUND_CONTEXT,
+      );
+
+      expect(result._unsafeUnwrapErr().data.message).toContain(error);
+      expect(chat()).toEqual([]);
+      expect(readdirSync(dataPaths.uploads)).toEqual([]);
+    });
+  });
+
   it("lists the files of a user message in the model input", async () => {
     let userText = "";
     faux.setResponses([

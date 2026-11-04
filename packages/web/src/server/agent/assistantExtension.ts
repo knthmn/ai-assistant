@@ -21,6 +21,7 @@ import { MAIN_THREAD, type ThreadSummaryDto } from "@/definitions/thread.defn";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
+import type { ImageReferenceError } from "@/server/agent/imageReferences";
 import { threadLabel } from "@/server/agent/threadLabel";
 import { toolSourceId } from "@/server/agent/toolSourceId";
 import { UPLOADS_VM_DIR } from "@/server/sandbox/vmPaths";
@@ -38,6 +39,7 @@ export type AssistantReply = {
 
 export type ReplyError =
   | EnvFileError
+  | ImageReferenceError
   | { type: "THREAD_NOT_FOUND"; data: { message: string } };
 
 export function createAssistantExtension(deps: {
@@ -58,7 +60,12 @@ export function createAssistantExtension(deps: {
         minLength: 1,
         description: `Where to send the message: "${MAIN_THREAD}" or a thread ID.`,
       }),
-      text: Type.String({ minLength: 1, maxLength: MESSAGE_TEXT_MAX_LENGTH }),
+      text: Type.String({
+        minLength: 1,
+        maxLength: MESSAGE_TEXT_MAX_LENGTH,
+        description:
+          "Markdown with GFM tables. Write math between $$ and $$, also inline; a single $ is plain text. Show an attached image in the text with ![alt](file name). See /app/docs/features/chat.md.",
+      }),
       files: Type.Optional(
         Type.Array(Type.String({ minLength: 1 }), {
           maxItems: FILES_PER_MESSAGE_MAX,

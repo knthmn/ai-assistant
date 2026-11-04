@@ -1,12 +1,54 @@
+import "katex/dist/katex.min.css";
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import { type ComponentProps, createContext, use } from "react";
 import ReactMarkdown, {
   type Components,
+  defaultUrlTransform,
   type ExtraProps,
+  type Options,
+  type UrlTransform,
 } from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 
-const remarkPlugins = [remarkGfm];
+import { AttachmentImageLink } from "@/components/AttachmentImageLink";
+import {
+  type AttachmentDto,
+  isInlineImage,
+} from "@/definitions/attachment.defn";
+import { findImageFile, MATH_OPTIONS } from "@/lib/markdownImages";
+
+const remarkPlugins: Options["remarkPlugins"] = [
+  remarkGfm,
+  [remarkMath, MATH_OPTIONS],
+];
+const rehypePlugins: Options["rehypePlugins"] = [
+  [rehypeKatex, { throwOnError: false }],
+];
+
+const urlTransform: UrlTransform = (url, key, node) =>
+  node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
+
+const FilesContext = createContext<readonly AttachmentDto[]>([]);
+const InLinkContext = createContext(false);
+
+function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
+  const files = use(FilesContext);
+  const inLink = use(InLinkContext);
+  const file = typeof src === "string" ? findImageFile(files, src) : undefined;
+  if (file === undefined || !isInlineImage(file.mediaType)) {
+    return <span>{alt}</span>;
+  }
+  return (
+    <AttachmentImageLink
+      fileId={file.id}
+      alt={alt || file.name}
+      variant="inline"
+      linked={!inLink}
+    />
+  );
+}
 
 const headingTags = ["h2", "h3", "h4", "h5", "h6"] as const;
 
@@ -50,13 +92,14 @@ function createComponents(
 }
 
 function baseLink({ children, href, ...props }: ComponentProps<"a">) {
+  const content = <InLinkContext value>{children}</InLinkContext>;
   return href?.startsWith("#") === true ? (
     <a href={href} {...props}>
-      {children}
+      {content}
     </a>
   ) : (
     <a href={href} {...props} target="_blank" rel="noreferrer noopener">
-      {children}
+      {content}
     </a>
   );
 }
@@ -64,7 +107,7 @@ function baseLink({ children, href, ...props }: ComponentProps<"a">) {
 const baseComponents: Components = {
   a: ({ node: _node, ...props }: ComponentProps<"a"> & ExtraProps) =>
     baseLink(props),
-  img: ({ alt }) => <span>{alt}</span>,
+  img: MarkdownImage,
   table: ({ node: _node, ...props }) => (
     <div className="overflow-x-auto">
       <table {...props} />
@@ -87,35 +130,43 @@ function componentsFor(
   return components;
 }
 
+const NO_FILES: readonly AttachmentDto[] = [];
+
 export function Markdown({
   id,
   text,
   headingOffset = 1,
   relativeLinks = "link",
+  files = NO_FILES,
   className,
 }: {
   id: string;
   text: string;
   headingOffset?: number;
   relativeLinks?: "link" | "text";
+  files?: readonly AttachmentDto[];
   className?: string;
 }) {
   return (
     <div
       data-markdown-id={id}
       className={cn(
-        "space-y-3 break-words [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:font-mono [&_code]:text-[0.9em] [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_h4]:font-semibold [&_h5]:font-semibold [&_h6]:font-semibold [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5",
+        "space-y-3 break-words [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:font-mono [&_code]:text-[0.9em] [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_h4]:font-semibold [&_h5]:font-semibold [&_h6]:font-semibold [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5",
         className,
       )}
     >
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        remarkRehypeOptions={{ clobberPrefix: `${id}-` }}
-        components={componentsFor(headingOffset, relativeLinks)}
-        skipHtml
-      >
-        {text}
-      </ReactMarkdown>
+      <FilesContext value={files}>
+        <ReactMarkdown
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins}
+          urlTransform={urlTransform}
+          remarkRehypeOptions={{ clobberPrefix: `${id}-` }}
+          components={componentsFor(headingOffset, relativeLinks)}
+          skipHtml
+        >
+          {text}
+        </ReactMarkdown>
+      </FilesContext>
     </div>
   );
 }

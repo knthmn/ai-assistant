@@ -12,7 +12,10 @@ const pages = Object.entries(BUNDLED_DOCS).map(([path, text]) => ({
 }));
 
 function relativeLinks(path: string, text: string): string[] {
-  return [...text.matchAll(/\]\(([^)\s]+)\)/gu)]
+  const prose = text
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[^\n]*$/gmu, "")
+    .replace(/`[^`\n]*`/gu, "");
+  return [...prose.matchAll(/\]\(([^)\s]+)\)/gu)]
     .map((match) => match[1] ?? "")
     .filter((target) => !/^(?:[a-z]+:|#)/u.test(target))
     .map((target) =>

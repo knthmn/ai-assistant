@@ -105,6 +105,7 @@ No keep-awake time is set.
 ## add_message
 Send a chat message to the user. This is the only way the user sees your reply. You can call it several times in a run. The level changes only the notification: attention is urgent, normal is not. A message in an archived thread unarchives it.
 - thread: Where to send the message: "main" or a thread ID.
+- text: Markdown with GFM tables. Write math between $$ and $$, also inline; a single $ is plain text. Show an attached image in the text with ![alt](file name). See /app/docs/features/chat.md.
 - files: Paths of files on your machine to attach to the message.
 
 ## create_thread

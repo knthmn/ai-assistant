@@ -20,7 +20,7 @@ The browser sends the message and its files in one request. The server keeps eac
 
 The assistant sees the files read-only in `/app/uploads` on its machine. Each message shows the assistant a line `[file] /app/uploads/<attachmentId>/<name>` with the media type and the size. The assistant opens images with its `read` tool to see them. It can copy a file to another folder to change it.
 
-The assistant attaches files with the `files` field of `add_message`: absolute paths on its machine, with the same limits as your files. The server copies them into `persist/uploads/`. If one file fails, the whole message fails and the assistant can retry.
+The assistant attaches files with the `files` field of `add_message`: absolute paths on its machine, with the same limits as your files. It can show an attached image inside the text of the message (see [Chat](chat.md)). The server copies them into `persist/uploads/`. If one file fails, the whole message fails and the assistant can retry.
 
 The server serves files at `/api/files/<attachmentId>` to signed-in users only. It detects PNG, JPEG, GIF and WebP images from the first bytes of the file and shows only these inline. For other files, the media type comes from the browser or the file name, and the file is always a download.
 
