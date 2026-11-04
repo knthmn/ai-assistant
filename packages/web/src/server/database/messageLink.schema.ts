@@ -1,5 +1,6 @@
 import { index, integer, snakeCase, text } from "drizzle-orm/sqlite-core";
 
+import { linkPreviewTable } from "./linkPreview.schema";
 import { messageTable } from "./message.schema";
 
 export const messageLinkTable = snakeCase.table(
@@ -13,12 +14,16 @@ export const messageLinkTable = snakeCase.table(
     url: text().notNull(),
     title: text(),
     domain: text().notNull(),
+    previewId: text().references(() => linkPreviewTable.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     index("message_link_message_id_position").on(
       table.messageId,
       table.position,
     ),
+    index("message_link_preview_id").on(table.previewId),
   ],
 );
 

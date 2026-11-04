@@ -1,6 +1,6 @@
 ---
 title: Chat
-description: How the chat with the assistant works, how the assistant replies, message levels, read receipts and the working status. Read to understand how the assistant's messages reach the user.
+description: How the chat with the assistant works, how the assistant replies, message levels, read receipts, link previews and the working status. Read to understand how the assistant's messages reach the user.
 order: 1
 ---
 
@@ -11,6 +11,8 @@ The chat is one continuous conversation with the assistant. There is no new conv
 ## How to use it
 
 Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. Each thread has its own draft. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
+
+A message with a web link shows a preview card below the text, with the image, the title, the site and the domain of the first link that has a preview. The card shows up when the server has loaded the page, usually after a few seconds. Links without a preview show only as links.
 
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
 
@@ -38,6 +40,19 @@ Each user message reaches the assistant with its local time in the time zone of 
 
 The app keeps two records. The chat messages are in `persist/db/app.sqlite`: this is what you see. The assistant's transcript, with its tool calls and its context, is in `persist/db/agent.sqlite`. The assistant searches the chat messages with `history_search` (see [Memory](memory.md)).
 
+### Link previews
+
+The server loads the previews, not your device. After a message is stored, a background queue loads each new `http` or `https` link of you and the assistant, two at a time. A failed load does not change the message. Links in messages from before this feature get a preview when the chat or the Links tab first shows them.
+
+For each link, the server:
+
+1. Skips the link without a request when it points to the app itself, has a user name or password in the URL, uses a port other than the default, or looks like a one-time link: a path part or query key such as `unsubscribe`, `verify`, `confirm`, `magic`, `token`, `reset`, `login`, `auth`, `invite`, `approve`, `accept`, `cancel`, `delete`, `redeem`, `claim` or `callback`, a query key `code`, `sig` or `signature`, or a query value of 32 or more random-looking characters. Loading such a link could use it up or start its action.
+2. Loads the page with a `User-Agent` that names the app. It follows at most 5 redirects and applies the rules of step 1 to each one, reads at most the first {{linkPreviews.htmlMax}} of a `text/html` page, and stops after {{linkPreviews.timeout}} for the page and its image together.
+3. Reads `og:title`, `og:description`, `og:site_name` and `og:image` from the page head, with `twitter:image` and `<title>` as fallbacks.
+4. Loads the image with the same address checks, at most {{linkPreviews.imageMax}}. Only files whose first bytes are a PNG, JPEG, GIF, WebP or AVIF image are decoded, at most {{linkPreviews.imageMaxPixels}} pixels. The server stores the image again as WebP of at most {{linkPreviews.imageWidth}} wide in `local/link-previews/<previewId>.webp`. The app does not delete these files.
+
+The app stores one preview per URL in the `link_preview` table, so the same link loads once. A failed load is tried once more when the chat shows the link again after {{linkPreviews.retryAfter}}. A preview that loaded is not loaded again. Signed-in users get the images from `/api/link-previews/<previewId>/image`. To turn previews off, set `linkPreviews.enabled` to `false` in [config.json](../setup/configuration.md#configjson).
+
 Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) request or a [subagent](subagents.md) report, do not show in the chat. The assistant decides whether to tell you about them. Its record of background work is [Activity](activity.md).
 
 ## Security
@@ -47,9 +62,13 @@ Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) reques
 - Raw model output in the chat. Only `add_message` writes to the chat.
 - Duplicate messages after a restart. Each message and each `add_message` call is stored once.
 - A loop of reply reminders. The app reminds the assistant only once per run.
+- Link previews that reach the server's own network. The server loads only public addresses: it checks the address after the DNS lookup and connects to that address, and it checks each redirect again.
+- Third-party images in the browser. Your device loads preview images only from the app, so sites do not see its IP address, and the server decodes and stores each image again before it serves it.
+- Most links with side effects. The server does not load links that look like one-time links (see above).
 
 ### What it does not protect against
 
 - A run that ends without a reply or an Activity entry. The app does not make one up.
 - A second reply after a crash at the exact moment the reminder starts. This is rare.
 - Unread attention messages. The app does not ask you to confirm them.
+- A site that sees the server load it. Link previews come from the server's IP address, the same address that the assistant browses from. A one-time link that does not match the rules above can still be loaded. Turn previews off if that matters to you.

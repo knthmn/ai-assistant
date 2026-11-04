@@ -5,6 +5,7 @@ import { attachmentTable } from "./attachment.schema";
 import { passkeyTable, sessionTable, setupTokenTable } from "./auth.schema";
 import { chatMainTable } from "./chatMain.schema";
 import { chatThreadTable } from "./chatThread.schema";
+import { linkPreviewTable } from "./linkPreview.schema";
 import { memoryTable } from "./memory.schema";
 import { messageTable } from "./message.schema";
 import {
@@ -26,6 +27,7 @@ export const schema = {
   attachment: attachmentTable,
   chatMain: chatMainTable,
   chatThread: chatThreadTable,
+  linkPreview: linkPreviewTable,
   memory: memoryTable,
   message: messageTable,
   messageLink: messageLinkTable,

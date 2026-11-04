@@ -214,6 +214,58 @@ describe("public web transport", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("asks allowUrl about every hop", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://example.com/forbidden" },
+        }),
+      ),
+    );
+    const { fetchPage } = setup({ request });
+    const allowUrl = vi.fn((url: URL) => url.pathname !== "/forbidden");
+    await expect(
+      fetchPage("https://example.com/start", { allowUrl }),
+    ).rejects.toMatchObject({ code: "BLOCKED_URL" });
+    expect(allowUrl.mock.calls.map(([url]) => url.pathname)).toEqual([
+      "/start",
+      "/forbidden",
+    ]);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a disallowed content type before it reads the body", async () => {
+    const cancel = vi.fn();
+    const { fetchPage } = setup({
+      request: () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              pull: () => new Promise(() => undefined),
+              cancel,
+            }),
+            { headers: { "content-type": "application/pdf" } },
+          ),
+        ),
+    });
+    await expect(
+      fetchPage("https://example.com", {
+        acceptContentType: (type) => type === "text/html",
+      }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CONTENT" });
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it("rejects a body over the limit when asked to", async () => {
+    const { fetchPage } = setup({
+      request: () => Promise.resolve(new Response("x".repeat(2048))),
+    });
+    await expect(
+      fetchPage("https://example.com", { maxBytes: 1024, oversize: "reject" }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_CONTENT" });
+  });
+
   it("follows relative public redirects and returns the final URL", async () => {
     const request = vi
       .fn()
@@ -280,7 +332,7 @@ describe("public web transport", () => {
       },
     });
     await expect(
-      fetchPage("https://example.com", controller.signal),
+      fetchPage("https://example.com", { signal: controller.signal }),
     ).rejects.toThrow("caller stopped");
     expect(dispatchers.every((dispatcher) => dispatcher.destroyed)).toBe(true);
   });

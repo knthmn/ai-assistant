@@ -90,6 +90,8 @@ const LINK: LinkDto = {
   url: "https://example.com/recipes",
   title: "Recipes",
   domain: "example.com",
+  previewId: null,
+  preview: null,
   messageId: "0198f2a0-0000-7000-8000-000000000102",
   threadId: THREAD,
   author: "assistant",
@@ -287,6 +289,36 @@ describe("MediaPanel", () => {
 
     await chooseOption("Show from", "Main chat");
     expect(search(router)).toMatchObject({ scope: "main" });
+  });
+
+  it("shows the thumbnail, title and description of a link preview", async () => {
+    const previewId = "0198f2a0-0000-7000-8000-000000000103";
+    mocks.links.mockResolvedValue({
+      items: [
+        {
+          ...LINK,
+          previewId,
+          preview: {
+            id: previewId,
+            title: "Weeknight recipes",
+            description: "Quick dinners for every day",
+            siteName: "Example",
+            image: { width: 1200, height: 630 },
+          },
+        },
+      ],
+      hasMore: false,
+      total: 1,
+    });
+    renderPanel("/media?scope=main&tab=links");
+
+    const link = await screen.findByRole("link", {
+      name: /Weeknight recipes.*opens in a new tab.*Quick dinners/u,
+    });
+    expect(link.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/link-previews/${previewId}/image`,
+    );
   });
 
   it("searches after typing stops", async () => {

@@ -3,7 +3,6 @@ import { msg } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { cn } from "cn";
 import {
   ExternalLinkIcon,
   MessageSquareTextIcon,
@@ -33,6 +32,7 @@ import {
   attachmentUrl,
 } from "@/definitions/attachment.defn";
 import type { LinkDto } from "@/definitions/link.defn";
+import { linkPreviewImageUrl } from "@/definitions/linkPreview.defn";
 import { MEDIA_SCOPE_ALL, type MediaItemDto } from "@/definitions/media.defn";
 import { MAIN_THREAD, threadRefOf } from "@/definitions/thread.defn";
 import { formatFileSize } from "@/lib/formatFileSize";
@@ -815,29 +815,52 @@ function LinkResults({
 }
 
 function LinkRow({ link }: { link: LinkDto }) {
-  const label = link.title ?? link.url;
+  const { preview } = link;
+  const label =
+    preview !== null && preview.title !== ""
+      ? preview.title
+      : (link.title ?? link.url);
   return (
     <li className="flex items-center gap-1">
       <a
         href={link.url}
         target="_blank"
         rel="noopener noreferrer"
-        className={cn(ROW_CLASS, "flex-col items-start gap-0")}
+        className={ROW_CLASS}
       >
-        <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
-          <span className="truncate" title={label}>
-            {label}
-          </span>
-          <ExternalLinkIcon
-            aria-hidden
-            className="size-3.5 shrink-0 text-muted-foreground"
+        {preview !== null && preview.image !== null && (
+          <img
+            src={linkPreviewImageUrl(preview.id)}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            className="size-12 shrink-0 rounded-md bg-muted object-cover outline-1 -outline-offset-1 outline-media-edge"
           />
-          <span className="sr-only">
-            <Trans>(opens in a new tab)</Trans>
+        )}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
+            <span className="truncate" title={label}>
+              {label}
+            </span>
+            <ExternalLinkIcon
+              aria-hidden
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+            <span className="sr-only">
+              <Trans>(opens in a new tab)</Trans>
+            </span>
           </span>
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {link.domain} · <ItemDate date={link.createdAt} />
+          {preview !== null && preview.description !== "" && (
+            <span
+              className="truncate text-xs text-muted-foreground"
+              title={preview.description}
+            >
+              {preview.description}
+            </span>
+          )}
+          <span className="text-xs text-muted-foreground">
+            {link.domain} · <ItemDate date={link.createdAt} />
+          </span>
         </span>
       </a>
       <ShowInChatLink item={link} />

@@ -45,7 +45,7 @@ export class WebService {
   ): Promise<Result<FetchedPage, WebFailure>> {
     signal?.throwIfAborted();
     try {
-      const downloaded = await this.deps.webTransport.fetch(url, signal);
+      const downloaded = await this.deps.webTransport.fetch(url, { signal });
       signal?.throwIfAborted();
       return ok({ ...extractPage(downloaded), requestedUrl: url });
     } catch (error) {

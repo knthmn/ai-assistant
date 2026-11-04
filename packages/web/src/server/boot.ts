@@ -11,6 +11,7 @@ export async function shutDown(
     sandbox: Pick<Cradle["sandbox"], "close">;
     timerScheduler: Pick<Cradle["timerScheduler"], "close">;
     webhookDelivery: Pick<Cradle["webhookDelivery"], "stop">;
+    linkPreview: Pick<Cradle["linkPreview"], "stop">;
   },
 ) {
   try {
@@ -22,6 +23,11 @@ export async function shutDown(
     await cradle.webhookDelivery.stop();
   } catch (error) {
     cradle.logger.error({ err: error }, "Could not stop the webhook delivery");
+  }
+  try {
+    await cradle.linkPreview.stop();
+  } catch (error) {
+    cradle.logger.error({ err: error }, "Could not stop the link previews");
   }
   try {
     await cradle.agent.close();

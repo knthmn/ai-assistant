@@ -5,6 +5,7 @@ import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
 } from "./attachment.defn";
+import { LinkCardDto, LinkPreviewDto } from "./linkPreview.defn";
 import { ThreadRef, ThreadSummaryDto, ThreadTarget } from "./thread.defn";
 
 export const messageAuthors = ["user", "assistant"] as const;
@@ -26,6 +27,7 @@ export const MessageDto = z.object({
   threadId: z.uuid().nullable(),
   clientKey: z.uuid().nullable(),
   files: z.array(AttachmentDto),
+  linkCard: LinkCardDto.nullable(),
   createdAt: z.date(),
   readAt: z.date().nullable(),
 });
@@ -94,6 +96,17 @@ export const ChatEventDto = z.discriminatedUnion("type", [
     messages: z.array(MessageDto),
     from: z.array(ThreadRef),
     to: ThreadRef,
+  }),
+  z.object({
+    type: z.literal("linkPreview"),
+    preview: LinkPreviewDto,
+    messages: z.array(
+      z.object({
+        id: z.uuid(),
+        threadId: z.uuid().nullable(),
+        linkCard: LinkCardDto,
+      }),
+    ),
   }),
 ]);
 export type ChatEventDto = z.infer<typeof ChatEventDto>;

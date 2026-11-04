@@ -22,6 +22,7 @@ import type { ActivityService } from "@/server/services/ActivityService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
+import type { LinkPreviewService } from "@/server/services/LinkPreviewService";
 import type { LinkService } from "@/server/services/LinkService";
 import type { MediaService } from "@/server/services/MediaService";
 import type { MemoryService } from "@/server/services/MemoryService";
@@ -41,6 +42,7 @@ import type { WebhookService } from "@/server/services/WebhookService";
 import type { WebService } from "@/server/services/WebService";
 import type { WebSettingsService } from "@/server/services/WebSettingsService";
 import type { TimerScheduler } from "@/server/timers/TimerScheduler";
+import type { PublicHttp } from "@/server/web/publicHttp";
 import type { WebTransport } from "@/server/web/transport";
 
 export type ChatSignal =
@@ -52,7 +54,10 @@ export type ChatSignal =
       from: ThreadRef[];
       to: ThreadRef;
     }
-  | Extract<ChatEventDto, { type: "status" | "replyFailed" | "read" }>;
+  | Extract<
+      ChatEventDto,
+      { type: "status" | "replyFailed" | "read" | "linkPreview" }
+    >;
 
 export type Cradle = {
   logger: Logger;
@@ -82,6 +87,8 @@ export type Cradle = {
   message: MessageService;
   media: MediaService;
   link: LinkService;
+  linkPreview: LinkPreviewService;
+  linkPreviewHttp: PublicHttp;
   thread: ThreadService;
   activity: ActivityService;
   memory: MemoryService;

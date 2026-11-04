@@ -36,6 +36,25 @@ export type PublicPage = {
   inputTruncated: boolean;
 };
 
+export type PublicFetchOptions = {
+  signal?: AbortSignal | undefined;
+  maxBytes?: number;
+  oversize?: "truncate" | "reject";
+  accept?: string;
+  userAgent?: string;
+  acceptContentType?: (mediaType: string) => boolean;
+  allowUrl?: (url: URL) => boolean;
+};
+
+export type PublicHttp = (
+  url: string,
+  options?: PublicFetchOptions,
+) => Promise<PublicPage>;
+
+const DEFAULT_ACCEPT =
+  "text/html, application/xhtml+xml, text/plain, application/json, text/*;q=0.8";
+export const PUBLIC_HTTP_USER_AGENT = "AI-Assistant/1.0";
+
 function blocked(): never {
   throw new WebError(
     "BLOCKED_URL",
@@ -46,6 +65,7 @@ function blocked(): never {
 async function boundedBody(
   body: Response["body"],
   signal: AbortSignal,
+  limit: { maxBytes: number; oversize: "truncate" | "reject" },
 ): Promise<{ body: Uint8Array; inputTruncated: boolean }> {
   if (body === null) return { body: new Uint8Array(), inputTruncated: false };
   const reader = body.getReader();
@@ -57,12 +77,18 @@ async function boundedBody(
       if (next.done) {
         return { body: Buffer.concat(chunks, size), inputTruncated: false };
       }
-      const remaining = MAX_BODY_BYTES - size;
+      const remaining = limit.maxBytes - size;
       const chunk: unknown = next.value;
       if (!types.isUint8Array(chunk)) {
         throw new WebError(
           "INVALID_RESPONSE",
           "The page response is not a byte stream.",
+        );
+      }
+      if (chunk.byteLength > remaining && limit.oversize === "reject") {
+        throw new WebError(
+          "UNSUPPORTED_CONTENT",
+          "The response is larger than the size limit.",
         );
       }
       chunks.push(chunk.subarray(0, remaining));
@@ -78,6 +104,10 @@ async function boundedBody(
   }
 }
 
+export function mediaTypeOf(contentType: string): string {
+  return contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
 export function createPublicHttp(options: {
   origin: string;
   resolve?: Resolve;
@@ -85,15 +115,13 @@ export function createPublicHttp(options: {
   request?: Request;
   createDispatcher?: (lookup: LookupFunction) => Dispatcher;
   timeoutMs?: number;
-}) {
+}): PublicHttp {
   const guard = createDestinationGuard(options);
   const request: Request =
     options.request ?? ((url, init) => httpFetch(url, init));
 
-  return async (
-    rawUrl: string,
-    callerSignal?: AbortSignal,
-  ): Promise<PublicPage> => {
+  return async (rawUrl, fetchOptions = {}) => {
+    const callerSignal = fetchOptions.signal;
     callerSignal?.throwIfAborted();
     const deadline = AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS);
     const signal =
@@ -112,7 +140,8 @@ export function createPublicHttp(options: {
       for (let hop = 0; hop <= 5; hop++) {
         if (
           !["http:", "https:"].includes(url.protocol) ||
-          guard.hostBlocked(url)
+          guard.hostBlocked(url) ||
+          fetchOptions.allowUrl?.(url) === false
         )
           blocked();
         url.hash = "";
@@ -136,9 +165,8 @@ export function createPublicHttp(options: {
               signal,
               redirect: "manual",
               headers: {
-                "User-Agent": "AI-Assistant/1.0",
-                Accept:
-                  "text/html, application/xhtml+xml, text/plain, application/json, text/*;q=0.8",
+                "User-Agent": fetchOptions.userAgent ?? PUBLIC_HTTP_USER_AGENT,
+                Accept: fetchOptions.accept ?? DEFAULT_ACCEPT,
               },
             }),
             signal,
@@ -166,10 +194,22 @@ export function createPublicHttp(options: {
               "The web server did not return a successful page response.",
             );
           }
+          const contentType = response.headers.get("content-type") ?? "";
+          const accepted = fetchOptions.acceptContentType;
+          if (accepted !== undefined && !accepted(mediaTypeOf(contentType))) {
+            await response.body?.cancel();
+            throw new WebError(
+              "UNSUPPORTED_CONTENT",
+              "The response content type is not supported.",
+            );
+          }
           return {
             url: url.href,
-            contentType: response.headers.get("content-type") ?? "",
-            ...(await boundedBody(response.body, signal)),
+            contentType,
+            ...(await boundedBody(response.body, signal, {
+              maxBytes: fetchOptions.maxBytes ?? MAX_BODY_BYTES,
+              oversize: fetchOptions.oversize ?? "truncate",
+            })),
           };
         } finally {
           await dispatcher.destroy();

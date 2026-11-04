@@ -23,6 +23,7 @@ import type { MessageDto } from "@/definitions/message.defn";
 import { filesOutsideText } from "@/lib/markdownImages";
 
 import { FileChip } from "./FileChip";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 import { useOpenMedia } from "./mediaViewerControls";
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -131,6 +132,9 @@ export function MessageBubble({
           files={message.files}
           onOpenFile={openMedia === undefined ? undefined : openFile}
         />
+        {message.linkCard !== null && (
+          <LinkPreviewCard card={message.linkCard} align="start" />
+        )}
         <StoredAttachments
           files={filesOutsideText(message.text, message.files)}
           align="start"
@@ -147,6 +151,11 @@ export function MessageBubble({
       messageId={message.id}
       highlighted={highlighted}
       attachments={<StoredAttachments files={message.files} align="end" />}
+      card={
+        message.linkCard !== null && (
+          <LinkPreviewCard card={message.linkCard} align="end" />
+        )
+      }
       toolbar={toolbar}
       articleProps={articleProps}
       marker={
@@ -219,11 +228,13 @@ function UserBubble({
   highlighted = false,
   className,
   attachments,
+  card,
   toolbar,
   articleProps,
   marker,
   children,
 }: {
+  card?: React.ReactNode;
   toolbar?: React.ReactNode;
   marker?: React.ReactNode;
   articleProps?: React.HTMLAttributes<HTMLElement> & {
@@ -263,6 +274,7 @@ function UserBubble({
               {text}
             </p>
           )}
+          {card}
           {toolbar}
         </div>
         {marker}

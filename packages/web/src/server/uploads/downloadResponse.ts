@@ -12,7 +12,7 @@ import { THUMBNAIL_MEDIA_TYPE } from "@/server/uploads/thumbnail";
 const AttachmentId = z.uuid().toLowerCase();
 
 const SANDBOX_CSP = "default-src 'none'; sandbox";
-const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+export const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
 const FALLBACK_CACHE = "private, max-age=3600";
 
 type AttachmentRequest = {
@@ -21,7 +21,7 @@ type AttachmentRequest = {
   attachmentId: string;
 };
 
-type OpenFile = { handle: FileHandle; size: number };
+export type OpenFile = { handle: FileHandle; size: number };
 
 export async function downloadResponse({
   request,
@@ -106,7 +106,7 @@ function findAttachment({
   return { attachment, headers };
 }
 
-async function openFile(path: string): Promise<OpenFile | undefined> {
+export async function openFile(path: string): Promise<OpenFile | undefined> {
   const handle = await open(path, "r").catch(() => undefined);
   const info = await handle?.stat().catch(() => undefined);
   if (handle === undefined || info === undefined || !info.isFile()) {
@@ -133,7 +133,7 @@ function setOriginalHeaders(
   setSafetyHeaders(headers);
 }
 
-function setSafetyHeaders(headers: Headers): void {
+export function setSafetyHeaders(headers: Headers): void {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Content-Security-Policy", SANDBOX_CSP);
 }
@@ -175,7 +175,7 @@ function requestedRange(
   return parseRange(request.headers.get("Range"), size);
 }
 
-async function fileResponse(
+export async function fileResponse(
   request: Request,
   { handle, size }: OpenFile,
   headers: Headers,

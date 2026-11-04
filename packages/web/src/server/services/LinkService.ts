@@ -110,8 +110,19 @@ export class LinkService {
             .where(filter)
             .get()?.value ?? 0)
         : null;
+    const items = page.slice(0, query.limit);
+    this.deps.linkPreview.attach([
+      ...new Set(items.map((item) => item.messageId)),
+    ]);
+    const previews = this.deps.linkPreview.forLinks(
+      items.map((item) => item.id),
+    );
     return {
-      items: page.slice(0, query.limit),
+      items: items.map((item) => ({
+        ...item,
+        previewId: previews.get(item.id)?.previewId ?? null,
+        preview: previews.get(item.id)?.preview ?? null,
+      })),
       hasMore: page.length > query.limit,
       total,
     };

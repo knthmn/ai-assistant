@@ -44,7 +44,10 @@ try {
   await mkdir(configDir, { recursive: true });
   await writeFile(
     join(configDir, "config.json"),
-    JSON.stringify({ nativeApps: { android: [E2E_ANDROID_APP] } }),
+    JSON.stringify({
+      nativeApps: { android: [E2E_ANDROID_APP] },
+      linkPreviews: { enabled: false },
+    }),
   );
   const dataDirFile = join(packageDir, DATA_DIR_FILE);
   await mkdir(dirname(dataDirFile), { recursive: true });

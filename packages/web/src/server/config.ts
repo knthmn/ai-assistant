@@ -42,10 +42,17 @@ const nativeAppsConfigSchema = z
 
 export type NativeAppsConfig = z.infer<typeof nativeAppsConfigSchema>;
 
+const linkPreviewsConfigSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+
 export const configSchema = z
   .object({
     sandbox: sandboxConfigSchema.prefault({}),
     nativeApps: nativeAppsConfigSchema.prefault({}),
+    linkPreviews: linkPreviewsConfigSchema.prefault({}),
   })
   .strict();
 

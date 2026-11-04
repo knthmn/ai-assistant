@@ -61,6 +61,7 @@ describe("usePendingMessages", () => {
         threadId: null,
         clientKey,
         files: [],
+        linkCard: null,
         createdAt: new Date(0),
         readAt: null,
       } satisfies MessageDto),
@@ -153,6 +154,7 @@ describe("usePendingMessages", () => {
       threadId: null,
       clientKey,
       files: [],
+      linkCard: null,
       createdAt: new Date(0),
       readAt: null,
     });

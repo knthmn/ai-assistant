@@ -14,6 +14,7 @@ function message(id: string): MessageDto {
     threadId: null,
     clientKey: null,
     files: [],
+    linkCard: null,
     createdAt: new Date(0),
     readAt: null,
   };

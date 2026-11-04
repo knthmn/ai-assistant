@@ -10,13 +10,13 @@ order: 2
 
 The server keeps all of its data under `DATA_DIR`. Each subdirectory has one role:
 
-| Directory  | Contents                                                                                                                                           | Backup                   |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `persist/` | Configuration (`config/`), databases (`db/`), chat files and the assistant's files                                                                 | Back up                  |
-| `mounts/`  | Bind-mounted user files                                                                                                                            | Backed up by their owner |
-| `local/`   | The assistant's machine (guest images and saved disk), the rendered docs, the app's commands for the machine, image thumbnails and temporary files | Do not back up           |
+| Directory  | Contents                                                                                                                                                                | Backup                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `persist/` | Configuration (`config/`), databases (`db/`), chat files and the assistant's files                                                                                      | Back up                  |
+| `mounts/`  | Bind-mounted user files                                                                                                                                                 | Backed up by their owner |
+| `local/`   | The assistant's machine (guest images and saved disk), the rendered docs, the app's commands for the machine, image thumbnails, link preview images and temporary files | Do not back up           |
 
-`local/` can be deleted while the server is stopped. The server writes the docs and the app's commands again at the next start and makes thumbnails again when the chat needs them, but the guest image must be built again, and the assistant's machine starts fresh: everything it installed is lost (see [Reset](../features/machine.md#reset)).
+`local/` can be deleted while the server is stopped. The server writes the docs and the app's commands again at the next start and makes thumbnails again when the chat needs them (link preview images are not made again: those cards show without an image), but the guest image must be built again, and the assistant's machine starts fresh: everything it installed is lost (see [Reset](../features/machine.md#reset)).
 
 To back up the app, back up `persist/` only.
 
@@ -58,6 +58,8 @@ The `nativeApps` block lists the native apps that may use the server's passkeys 
   }
 }
 ```
+
+The `linkPreviews` block has one setting, `enabled` (default `true`). With `false`, the server loads no [link previews](../features/chat.md#link-previews).
 
 ## Encryption key
 

@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { LinkPreviewDto } from "./linkPreview.defn";
 import { MEDIA_PAGE_MAX, MediaFilter, MediaScope } from "./media.defn";
 import { MessageAuthor } from "./message.defn";
 
@@ -15,6 +16,8 @@ export const LinkDto = z.object({
   url: z.string(),
   title: z.string().nullable(),
   domain: z.string(),
+  previewId: z.uuid().nullable(),
+  preview: LinkPreviewDto.nullable(),
   messageId: z.uuid(),
   threadId: z.uuid().nullable(),
   author: MessageAuthor,

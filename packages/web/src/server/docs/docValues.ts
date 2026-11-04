@@ -48,6 +48,15 @@ import {
 import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
 import { configSchema, MAX_KEEP_AWAKE_MINUTES_LIMIT } from "@/server/config";
 import {
+  LINK_PREVIEW_HTML_MAX_BYTES,
+  LINK_PREVIEW_TIMEOUT_MS,
+} from "@/server/linkPreviews/fetchPreview";
+import {
+  PREVIEW_IMAGE_MAX_BYTES,
+  PREVIEW_IMAGE_MAX_INPUT_PIXELS,
+  PREVIEW_IMAGE_MAX_WIDTH,
+} from "@/server/linkPreviews/previewImage";
+import {
   MODEL_LIST_MAX_BYTES,
   MODEL_LIST_TIMEOUT_MS,
 } from "@/server/models/endpointModelList";
@@ -57,6 +66,7 @@ import {
 } from "@/server/models/tiers";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
+import { LINK_PREVIEW_RETRY_AFTER_MS } from "@/server/services/LinkPreviewService";
 import {
   OAUTH_MAX_ACCOUNTS,
   OAUTH_MAX_INTEGRATIONS,
@@ -137,6 +147,12 @@ export const docValues: Readonly<Record<string, string>> = {
   "files.textPreviewMax": formatBytes(TEXT_PREVIEW_MAX_BYTES),
   "files.thumbnailMaxSide": `${formatCount(THUMBNAIL_MAX_SIDE)} px`,
   "files.thumbnailMaxPixels": `${formatCount(THUMBNAIL_MAX_INPUT_PIXELS / 1_000_000)} million`,
+  "linkPreviews.timeout": formatDuration(LINK_PREVIEW_TIMEOUT_MS),
+  "linkPreviews.htmlMax": formatBytes(LINK_PREVIEW_HTML_MAX_BYTES),
+  "linkPreviews.imageMax": formatBytes(PREVIEW_IMAGE_MAX_BYTES),
+  "linkPreviews.imageMaxPixels": `${formatCount(PREVIEW_IMAGE_MAX_INPUT_PIXELS / 1_000_000)} million`,
+  "linkPreviews.imageWidth": `${formatCount(PREVIEW_IMAGE_MAX_WIDTH)} px`,
+  "linkPreviews.retryAfter": formatDuration(LINK_PREVIEW_RETRY_AFTER_MS),
   "instructions.maxLength": formatCount(INSTRUCTIONS_MAX_LENGTH),
   "memory.noteMaxLength": formatCount(NOTE_CONTENT_MAX_LENGTH),
   "models.contextBudget": formatCount(CONTEXT_BUDGET_TOKENS),

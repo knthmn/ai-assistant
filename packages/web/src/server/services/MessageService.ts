@@ -139,6 +139,7 @@ export class MessageService {
       return row;
     });
     if (inserted !== undefined) {
+      this.deps.linkPreview.attach([inserted.id]);
       const message = this.#toDto(inserted);
       this.deps.chatEvents.publish("chat", { type: "messageAdded" });
       if (threadsChanged || message.author === "assistant") {
@@ -254,9 +255,11 @@ export class MessageService {
       .orderBy(desc(messageTable.id))
       .limit(query.limit + 1)
       .all();
+    const page = rows.slice(0, query.limit);
+    this.deps.linkPreview.attach(page.map((row) => row.id));
 
     return {
-      messages: this.#withFiles(rows.slice(0, query.limit)),
+      messages: this.#withFiles(page),
       hasMore: rows.length > query.limit,
     };
   }
@@ -343,12 +346,14 @@ export class MessageService {
         files.set(messageId, list);
       }
     }
+    const cards = this.deps.linkPreview.cards(rows.map((row) => row.id));
     return rows.map(({ sourceId, ...row }) => ({
       ...row,
       clientKey: sourceId?.startsWith(CLIENT_SOURCE_PREFIX)
         ? sourceId.slice(CLIENT_SOURCE_PREFIX.length)
         : null,
       files: files.get(row.id) ?? [],
+      linkCard: cards.get(row.id) ?? null,
     }));
   }
 

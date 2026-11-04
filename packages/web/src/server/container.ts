@@ -11,6 +11,7 @@ import type { Cradle } from "@/server/cradle";
 import { getSharedDatabase } from "@/server/database/database";
 import { ensureSearchIndexes } from "@/server/database/searchIndex";
 import { installBundledDocsOnce } from "@/server/docs/installDocs";
+import { LINK_PREVIEW_TIMEOUT_MS } from "@/server/linkPreviews/fetchPreview";
 import { getSharedModelRuntime } from "@/server/models/ModelRuntime";
 import { tierModel } from "@/server/models/tiers";
 import { createOAuthHttp } from "@/server/oauth/oauthHttp";
@@ -130,6 +131,12 @@ export function createAppContainer(env: ServerEnv) {
       search: searchWeb,
       fetch: createPublicHttp({ origin: env.ORIGIN }),
     }),
+    linkPreviewHttp: asValue(
+      createPublicHttp({
+        origin: env.ORIGIN,
+        timeoutMs: LINK_PREVIEW_TIMEOUT_MS,
+      }),
+    ),
     chatEvents: asValue(new EventPublisher()),
     activityEvents: asValue(new EventPublisher()),
     chatPresence: asValue(getSharedChatPresence(paths.root)),

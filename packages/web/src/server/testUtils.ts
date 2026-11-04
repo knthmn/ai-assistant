@@ -53,6 +53,7 @@ export function useTestDependencies(
   options: {
     agent?: (deps: Pick<Cradle, "logger" | "redactor">) => AgentHarness;
     webTransport?: Cradle["webTransport"];
+    linkPreviewHttp?: Cradle["linkPreviewHttp"];
     oauthHttp?: Cradle["oauthHttp"];
     sandbox?: Cradle["sandbox"];
     timerScheduler?: Cradle["timerScheduler"];
@@ -121,6 +122,13 @@ export function useTestDependencies(
             Promise.reject(new Error("Unexpected web fetch in a test")),
         },
       ),
+      linkPreviewHttp: asValue(
+        options.linkPreviewHttp ??
+          (() =>
+            Promise.reject(
+              new Error("Unexpected link preview fetch in a test"),
+            )),
+      ),
       sandbox: asValue(sandbox),
       chatEvents: asValue(new EventPublisher()),
       activityEvents: asValue(new EventPublisher()),
@@ -143,6 +151,9 @@ export function useTestDependencies(
 
   afterAll(async () => {
     try {
+      await (
+        container as AwilixContainer<Cradle> | undefined
+      )?.cradle.linkPreview.stop();
       await timerScheduler?.close();
       await agent?.close();
       database?.$client.close();

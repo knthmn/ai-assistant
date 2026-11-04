@@ -1,5 +1,6 @@
 import type { InfiniteData } from "@tanstack/react-query";
 
+import type { LinkCardDto } from "@/definitions/linkPreview.defn";
 import type {
   MessageDto,
   MessagePageDto,
@@ -101,6 +102,28 @@ export function markRead(
           ? { ...message, readAt: at }
           : message;
       }),
+    };
+  });
+  return changed ? { ...data, pages } : data;
+}
+
+export function setLinkCard(
+  data: ThreadData | undefined,
+  messageId: string,
+  linkCard: LinkCardDto,
+): ThreadData | undefined {
+  if (data === undefined) return data;
+  let changed = false;
+  const pages = data.pages.map((page) => {
+    if (!page.messages.some((message) => message.id === messageId)) {
+      return page;
+    }
+    changed = true;
+    return {
+      ...page,
+      messages: page.messages.map((message) =>
+        message.id === messageId ? { ...message, linkCard } : message,
+      ),
     };
   });
   return changed ? { ...data, pages } : data;

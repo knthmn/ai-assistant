@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { v4 } from "uuid";
+import { v4, v7 } from "uuid";
 import {
   afterEach,
   beforeEach,
@@ -22,6 +22,7 @@ import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
 } from "@/definitions/message.defn";
+import type { ChatSignal } from "@/server/cradle";
 import { messageTable } from "@/server/database/message.schema";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { agentStateStub, useTestDependencies } from "@/server/testUtils";
@@ -154,6 +155,7 @@ describe("chatRouter", () => {
       "files",
       "id",
       "level",
+      "linkCard",
       "readAt",
       "text",
       "threadId",
@@ -320,6 +322,38 @@ describe("chatRouter.stream", () => {
       type: "replyFailed",
       messageId: live.id,
     });
+  });
+
+  it("sends ready link previews", async () => {
+    const { chatEvents } = getContainer().cradle;
+    const next = await open();
+    await next();
+    const preview = {
+      id: v7(),
+      title: "A post",
+      description: "",
+      siteName: "",
+      image: null,
+    };
+    const event: ChatSignal = {
+      type: "linkPreview",
+      preview,
+      messages: [
+        {
+          id: v7(),
+          threadId: null,
+          linkCard: {
+            url: "https://example.com/post",
+            domain: "example.com",
+            preview,
+          },
+        },
+      ],
+    };
+
+    chatEvents.publish("chat", event);
+
+    await expect(next()).resolves.toEqual(event);
   });
 
   it("sends every message once when more arrive than the event buffer holds", async () => {
@@ -1102,6 +1136,8 @@ describe("chatRouter.media", () => {
           url: "https://maps.example.com/route",
           title: "Map",
           domain: "maps.example.com",
+          previewId: expect.any(String) as string,
+          preview: null,
           messageId: expect.any(String) as string,
           threadId: trip.id,
           author: "user",

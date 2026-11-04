@@ -1,6 +1,9 @@
+import type { InfiniteData } from "@tanstack/react-query";
 import * as z from "zod";
 
 import type { AttachmentKind } from "@/definitions/attachment.defn";
+import type { LinkPageDto } from "@/definitions/link.defn";
+import type { LinkPreviewDto } from "@/definitions/linkPreview.defn";
 import {
   MEDIA_SCOPE_ALL,
   MEDIA_SEARCH_MAX_LENGTH,
@@ -115,4 +118,27 @@ export function groupByMonth<T extends { createdAt: Date }>(
     }
   }
   return groups;
+}
+
+export function setLinkPreview<T extends InfiniteData<LinkPageDto>>(
+  data: T | undefined,
+  preview: LinkPreviewDto,
+): T | undefined {
+  if (
+    data === undefined ||
+    !data.pages.some((page) =>
+      page.items.some((item) => item.previewId === preview.id),
+    )
+  ) {
+    return data;
+  }
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      items: page.items.map((item) =>
+        item.previewId === preview.id ? { ...item, preview } : item,
+      ),
+    })),
+  };
 }

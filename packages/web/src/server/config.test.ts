@@ -29,6 +29,7 @@ describe("loadConfig", () => {
       allowSoftwareEmulation: false,
     },
     nativeApps: { android: [] },
+    linkPreviews: { enabled: true },
   };
 
   it("writes the defaults when the file is missing", async () => {
@@ -47,6 +48,7 @@ describe("loadConfig", () => {
     expect(loadConfig(paths)).toEqual({
       sandbox: { ...defaults.sandbox, idleStopSeconds: 300 },
       nativeApps: defaults.nativeApps,
+      linkPreviews: defaults.linkPreviews,
     });
   });
 

@@ -37,6 +37,7 @@ export function getPaths(dataDir: string) {
     docs: join(local, "docs"),
     appBin: join(local, "bin"),
     thumbnails: join(local, "thumbnails"),
+    linkPreviews: join(local, "link-previews"),
     sandboxLocal,
     sandboxImages,
     sandboxCurrentImageFile: join(sandboxImages, "current"),
@@ -65,6 +66,7 @@ export function ensureDataDirectories(paths: Paths): void {
     paths.docs,
     paths.appBin,
     paths.thumbnails,
+    paths.linkPreviews,
     paths.sandboxLocal,
     paths.sandboxTemp,
   ];

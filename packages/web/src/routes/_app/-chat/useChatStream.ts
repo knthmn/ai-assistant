@@ -1,6 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import type { LinkPageDto } from "@/definitions/link.defn";
 import {
   type AgentStatus,
   CHAT_STREAM_HEARTBEAT_MS,
@@ -17,11 +18,13 @@ import {
   useReplyFailure,
 } from "./chatSession";
 import { messagesOptions, threadsOptions } from "./chatView";
+import { setLinkPreview } from "./mediaBrowser";
 import {
   insertMessage,
   markRead,
   placeMessages,
   removeMessages,
+  setLinkCard,
   type ThreadData,
 } from "./threadData";
 
@@ -80,6 +83,17 @@ export function useChatStream(options: {
       queryClient.setQueryData<ThreadData>(
         messagesOptions(event.to).queryKey,
         (data) => placeMessages(data, event.messages),
+      );
+    } else if (event.type === "linkPreview") {
+      for (const entry of event.messages) {
+        queryClient.setQueryData<ThreadData>(
+          messagesOptions(threadRefOf(entry.threadId)).queryKey,
+          (data) => setLinkCard(data, entry.id, entry.linkCard),
+        );
+      }
+      queryClient.setQueriesData<InfiniteData<LinkPageDto>>(
+        { queryKey: orpc.chat.links.key() },
+        (data) => setLinkPreview(data, event.preview),
       );
     } else {
       setReplyFailure(event.messageId);

@@ -35,7 +35,7 @@ To see all files and links of the chat, open **Media, links and docs** from the 
 
 - **Media**: images and videos as a grid.
 - **Docs**: all other files, with name, size and date.
-- **Links**: the web links in the messages of you and the assistant, with the link text, the domain and the date.
+- **Links**: the web links in the messages of you and the assistant, with the link text, the domain and the date. A link with a [preview](chat.md#link-previews) also shows its image, title and description.
 
 Items are grouped by month, newest first. Search finds files by name and links by URL or link text. The filters choose the sender, the file type (on the Docs tab), a date range, and the main chat or this thread or all threads. Media and docs open in the media viewer, which then steps through the same filtered list. Links open in a new tab. Each item has **Show in chat**.
 

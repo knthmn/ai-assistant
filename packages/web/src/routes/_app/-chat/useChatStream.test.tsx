@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import {
@@ -10,6 +14,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { LinkPageDto } from "@/definitions/link.defn";
 import {
   CHAT_STREAM_HEARTBEAT_MS,
   type ChatEventDto,
@@ -56,6 +61,7 @@ function message(id: string): MessageDto {
     threadId: null,
     clientKey: null,
     files: [],
+    linkCard: null,
     createdAt: new Date(0),
     readAt: null,
   };
@@ -255,6 +261,79 @@ describe("useChatStream", () => {
     });
     await flush();
     expect(stale()).toEqual([true, true]);
+  });
+
+  it("adds a ready link preview to its messages and to the Links tab", async () => {
+    const threadId = "01900002-0000-7000-8000-0000000000b3";
+    const other = messagesOptions(threadId);
+    queryClient.setQueryData<ThreadData>(other.queryKey, {
+      pages: [{ messages: [message("t")], hasMore: false }],
+      pageParams: [undefined],
+    });
+    const preview = {
+      id: "01900002-0000-7000-8000-0000000000b5",
+      title: "A post",
+      description: "",
+      siteName: "",
+      image: null,
+    };
+    const link = {
+      id: "01900002-0000-7000-8000-0000000000b6",
+      url: "https://example.com/post",
+      title: null,
+      domain: "example.com",
+      previewId: preview.id,
+      preview: null,
+      messageId: "01900002-0000-7000-8000-0000000000b7",
+      threadId: null,
+      author: "user" as const,
+      createdAt: new Date(0),
+    };
+    const linksKey = orpc.chat.links.infiniteKey({
+      input: () => ({ scope: "main" }),
+      initialPageParam: undefined,
+    });
+    queryClient.setQueryData(linksKey, {
+      pages: [
+        {
+          items: [link, { ...link, id: "x", previewId: null }],
+          hasMore: false,
+          total: 2,
+        },
+      ],
+      pageParams: [undefined],
+    });
+    render();
+    await flush();
+
+    const linkCard = {
+      url: "https://example.com/post",
+      domain: "example.com",
+      preview,
+    };
+    connections[0]?.push({
+      type: "linkPreview",
+      preview,
+      messages: [
+        { id: "a", threadId: null, linkCard },
+        { id: "t", threadId, linkCard },
+      ],
+    });
+    await flush();
+
+    expect(
+      queryClient.getQueryData<ThreadData>(queryKey)?.pages[0]?.messages[0]
+        ?.linkCard,
+    ).toEqual(linkCard);
+    expect(
+      queryClient.getQueryData<ThreadData>(other.queryKey)?.pages[0]
+        ?.messages[0]?.linkCard,
+    ).toEqual(linkCard);
+    expect(
+      queryClient
+        .getQueryData<InfiniteData<LinkPageDto>>(linksKey)
+        ?.pages[0]?.items.map((item) => item.preview),
+    ).toEqual([preview, null]);
   });
 
   it("applies read receipts to every thread and keeps the main unread state", async () => {

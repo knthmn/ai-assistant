@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { AttachmentDto } from "@/definitions/attachment.defn";
+import type { LinkCardDto } from "@/definitions/linkPreview.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { MediaViewerContext } from "./mediaViewerControls";
@@ -46,6 +47,7 @@ function message(files: AttachmentDto[]): MessageDto {
     threadId: null,
     clientKey: null,
     files,
+    linkCard: null,
     createdAt: new Date(0),
     readAt: null,
   };
@@ -99,5 +101,73 @@ describe("MessageBubble attachments", () => {
 
     expect(open).not.toHaveBeenCalled();
     expect(link).toHaveAttribute("download", "data.zip");
+  });
+});
+
+describe("MessageBubble link preview", () => {
+  const card: LinkCardDto = {
+    url: "https://example.com/post#intro",
+    domain: "example.com",
+    preview: {
+      id: "0198f2a0-0000-7000-8000-0000000000bb",
+      title: "A post",
+      description: "About things",
+      siteName: "Example Blog",
+      image: { width: 1200, height: 630 },
+    },
+  };
+
+  it.each(["user", "assistant"] as const)(
+    "shows a card with the server image for a %s message",
+    (author) => {
+      render(
+        <MessageBubble
+          message={{
+            ...message([]),
+            author,
+            text: `Read ${card.url}`,
+            linkCard: card,
+          }}
+        />,
+        { wrapper: ComponentTestingProvider },
+      );
+
+      const link = screen.getByRole("link", { name: /A post.*About things/u });
+      expect(link).toHaveAttribute("href", card.url);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveTextContent("Example Blog · example.com");
+      const image = link.querySelector("img");
+      expect(image).toHaveAttribute(
+        "src",
+        `/api/link-previews/${card.preview.id}/image`,
+      );
+      expect(image).toHaveAttribute("width", "1200");
+      expect(image).toHaveAttribute("height", "630");
+    },
+  );
+
+  it("shows no card while the preview is pending", () => {
+    const { container } = render(
+      <MessageBubble
+        message={{ ...message([]), text: `Read ${card.url}`, linkCard: null }}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+    expect(container.querySelector("[data-link-preview]")).toBeNull();
+  });
+
+  it("drops the image when it fails to load", () => {
+    render(
+      <MessageBubble
+        message={{ ...message([]), text: card.url, linkCard: card }}
+      />,
+      { wrapper: ComponentTestingProvider },
+    );
+    const link = screen.getByRole("link", { name: /A post/u });
+    const image = link.querySelector("img");
+    if (image === null) throw new Error("Missing image");
+    fireEvent.error(image);
+    expect(link.querySelector("img")).toBeNull();
+    expect(link).toHaveTextContent("A post");
   });
 });
