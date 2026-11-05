@@ -11,7 +11,7 @@ import { useEffect, useRef } from "react";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { clearShownNotifications, pushSupport } from "@/lib/push";
 
-import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
+import { SPLIT_CHAT_QUERY } from "../-frame/breakpoints";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
@@ -38,7 +38,7 @@ function isChatPath(pathname: string) {
 export function ChatLayout() {
   const mainMatch = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const panelOpen = mainMatch === undefined;
-  const wide = useMediaQuery(WIDE_SCREEN_QUERY);
+  const split = useMediaQuery(SPLIT_CHAT_QUERY);
   const threads = useQuery(threadsOptions);
   const main = useInfiniteQuery(messagesOptions(MAIN_THREAD));
   const mainMessages = threadMessages(main.data);
@@ -122,21 +122,25 @@ export function ChatLayout() {
   return (
     <StreamContext value={stream}>
       <MediaViewerContext value={mediaControls.open}>
-        <div ref={rootRef} data-chat-sheets="" className="flex h-full md:gap-2">
+        <div
+          ref={rootRef}
+          data-chat-sheets=""
+          className="flex h-full split:gap-2"
+        >
           <div
             className={cn(
               "min-w-0 flex-1",
-              panelOpen ? "hidden md:flex" : "flex",
+              panelOpen ? "hidden split:flex" : "flex",
             )}
           >
             <ChatPane
               view={MAIN_VIEW}
-              hidden={panelOpen && !wide}
+              hidden={panelOpen && !split}
               focusMessageId={mainMatch?.search.message}
             />
           </div>
           {panelOpen && (
-            <div className="flex min-w-0 flex-1 md:w-[26rem] md:flex-none lg:w-[30rem]">
+            <div className="flex min-w-0 flex-1">
               <Outlet />
             </div>
           )}

@@ -95,15 +95,17 @@ export function MediaPanel() {
           }}
           className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
         >
-          <div className="flex flex-col gap-3 border-b px-3 pt-3 pb-3">
-            <TabsList className="w-full">
-              {mediaTabs.map((value) => (
-                <TabsTrigger key={value} value={value}>
-                  {t(TAB_NAMES[value])}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <FilterBar search={search} tab={tab} update={update} />
+          <div className="border-b pt-3 pb-3">
+            <div className="mx-auto flex max-w-4xl flex-col gap-3 px-3">
+              <TabsList className="w-full">
+                {mediaTabs.map((value) => (
+                  <TabsTrigger key={value} value={value}>
+                    {t(TAB_NAMES[value])}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <FilterBar search={search} tab={tab} update={update} />
+            </div>
           </div>
           <TabsContent value={tab} className="flex min-h-0 flex-1 flex-col">
             {tab === "links" ? (
@@ -438,38 +440,40 @@ function ResultList({
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-      {!loaded ? (
-        <LoadState
-          className="items-center px-3 py-12"
-          failed={failed}
-          retrying={retrying}
-          onRetry={onRetry}
-          loading={<Trans>Loading…</Trans>}
-          error={<Trans>Could not load the list.</Trans>}
-        />
-      ) : total === 0 ? (
-        <div className="p-3">{empty}</div>
-      ) : (
-        <>
-          <p role="status" className="sr-only">
-            <Plural value={total} one="# item" other="# items" />
-          </p>
-          {children}
-          {hasMore && (
-            <div ref={sentinel} className="flex justify-center p-3">
-              {moreFailed ? (
-                <Button type="button" variant="outline" onClick={onLoadMore}>
-                  <Trans>Load older items</Trans>
-                </Button>
-              ) : (
-                <p role="status" className="text-sm text-muted-foreground">
-                  <Trans>Loading older items…</Trans>
-                </p>
-              )}
-            </div>
-          )}
-        </>
-      )}
+      <div className="mx-auto max-w-4xl">
+        {!loaded ? (
+          <LoadState
+            className="items-center px-3 py-12"
+            failed={failed}
+            retrying={retrying}
+            onRetry={onRetry}
+            loading={<Trans>Loading…</Trans>}
+            error={<Trans>Could not load the list.</Trans>}
+          />
+        ) : total === 0 ? (
+          <div className="p-3">{empty}</div>
+        ) : (
+          <>
+            <p role="status" className="sr-only">
+              <Plural value={total} one="# item" other="# items" />
+            </p>
+            {children}
+            {hasMore && (
+              <div ref={sentinel} className="flex justify-center p-3">
+                {moreFailed ? (
+                  <Button type="button" variant="outline" onClick={onLoadMore}>
+                    <Trans>Load older items</Trans>
+                  </Button>
+                ) : (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    <Trans>Loading older items…</Trans>
+                  </p>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

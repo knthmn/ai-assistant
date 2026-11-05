@@ -335,6 +335,57 @@ test.describe("Chat threads on a wide screen", () => {
   });
 });
 
+test.describe("Chat threads on a screen too narrow for two chats", () => {
+  test.use({ viewport: { width: 1903, height: 800 } });
+
+  test("shows the thread in place of main", async ({ page }) => {
+    const title = `Single ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    const text = `Main only ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(page.getByText(text)).toBeHidden();
+
+    await page
+      .getByRole("link", { name: /^(Close thread|Back to chat)/ })
+      .click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByText(text)).toBeVisible();
+  });
+});
+
+test.describe("Chat threads on a screen wide enough for two chats", () => {
+  test.use({ viewport: { width: 1904, height: 1080 } });
+
+  test("shows main and the thread side by side at full width", async ({
+    page,
+  }) => {
+    const title = `Split ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    const text = `Beside the thread ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+
+    const heading = page.getByRole("heading", { name: title });
+    await expect(heading).toBeVisible();
+    await expect(page.getByText(text)).toBeVisible();
+    const mainBox = await page
+      .locator("[data-chat-sheets] > div")
+      .first()
+      .boundingBox();
+    const panelBox = await page
+      .locator("[data-chat-sheets] > div")
+      .last()
+      .boundingBox();
+    expect(mainBox?.width).toBeGreaterThanOrEqual(896);
+    expect(panelBox?.width).toBeGreaterThanOrEqual(896);
+  });
+});
+
 test.describe("Chat menu item", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -366,43 +417,6 @@ test.describe("Chat menu item", () => {
 test.describe("Chat threads on a small screen", () => {
   test.use({ viewport: { width: 400, height: 800 } });
 
-  test("keeps main unread while a thread covers it", async ({ page }) => {
-    markEverythingRead();
-    const threadId = seedThread(`Cover ${randomUUID().slice(0, 8)}`);
-    const text = `Behind the thread ${randomUUID().slice(0, 8)}`;
-    seedMessage(text);
-    const mainReads: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.url().includes("markThreadRead") &&
-        (request.postData() ?? "").includes('"main"')
-      ) {
-        mainReads.push(request.url());
-      }
-    });
-    await page.goto(`/threads/${threadId}`);
-    await waitForHydration(page);
-    const back = page.getByRole("link", {
-      name: "Back to chat, unread messages",
-    });
-
-    await expect(back).toBeVisible();
-    await expect(page.getByText(text)).toBeAttached();
-    expect(mainReads).toEqual([]);
-    await page.reload();
-    await waitForHydration(page);
-    await expect(back).toBeVisible();
-
-    await back.click();
-    await expect(page.getByText(text)).toBeVisible();
-    await expect.poll(() => mainReads.length).toBeGreaterThan(0);
-    await page.goto(`/threads/${threadId}`);
-    await waitForHydration(page);
-    await expect(
-      page.getByRole("link", { name: "Close thread" }),
-    ).toBeVisible();
-  });
-
   test("replaces the menu with a back button in a thread", async ({ page }) => {
     const title = `Small ${randomUUID().slice(0, 8)}`;
     const threadId = seedThread(title);
@@ -419,3 +433,49 @@ test.describe("Chat threads on a small screen", () => {
     await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
   });
 });
+
+for (const viewport of [
+  { width: 400, height: 800 },
+  { width: 1903, height: 800 },
+]) {
+  test.describe(`Chat threads covering main at ${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    test("keeps main unread while a thread covers it", async ({ page }) => {
+      markEverythingRead();
+      const threadId = seedThread(`Cover ${randomUUID().slice(0, 8)}`);
+      const text = `Behind the thread ${randomUUID().slice(0, 8)}`;
+      seedMessage(text);
+      const mainReads: string[] = [];
+      page.on("request", (request) => {
+        if (
+          request.url().includes("markThreadRead") &&
+          (request.postData() ?? "").includes('"main"')
+        ) {
+          mainReads.push(request.url());
+        }
+      });
+      await page.goto(`/threads/${threadId}`);
+      await waitForHydration(page);
+      const back = page.getByRole("link", {
+        name: "Back to chat, unread messages",
+      });
+
+      await expect(back).toBeVisible();
+      await expect(page.getByText(text)).toBeAttached();
+      expect(mainReads).toEqual([]);
+      await page.reload();
+      await waitForHydration(page);
+      await expect(back).toBeVisible();
+
+      await back.click();
+      await expect(page.getByText(text)).toBeVisible();
+      await expect.poll(() => mainReads.length).toBeGreaterThan(0);
+      await page.goto(`/threads/${threadId}`);
+      await waitForHydration(page);
+      await expect(
+        page.getByRole("link", { name: "Close thread" }),
+      ).toBeVisible();
+    });
+  });
+}

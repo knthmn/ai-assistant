@@ -10,7 +10,7 @@ The chat has a main thread and threads for separate topics. It is still one assi
 
 ## How to use it
 
-Main is the chat page. A thread opens in a panel next to main on wide screens, and full screen on small screens. The threads button at the top of the chat opens the thread list in the same place. It shows the open threads with the newest activity first, and the archived threads in a collapsed section.
+Main is the chat page. A thread opens next to main when the screen is wide enough to show both at full width. On narrower screens it replaces main. The threads button at the top of the chat opens the thread list in the same place. It shows the open threads with the newest activity first, and the archived threads in a collapsed section.
 
 - **New thread** (the plus in the thread list) opens an empty thread. The thread exists after you send its first message. A thread without a title shows as "Unnamed thread", and the assistant gives it a title.
 - **Move to thread** in the actions of a message (hover it, or press and hold it on a touch screen) moves that message to Main, to another thread or to a new thread. To move several messages, select them first (see [Chat](chat.md)) or ask the assistant.

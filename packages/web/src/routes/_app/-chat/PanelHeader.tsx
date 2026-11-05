@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
 
-import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
+import { SPLIT_CHAT_QUERY } from "../-frame/breakpoints";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { CHAT_HEADER_CLASS } from "./chatFrame";
 import { useStreamState } from "./streamContext";
@@ -42,8 +42,8 @@ export function PanelHeader({
 }) {
   const { t } = useLingui();
   const { mainUnread } = useStreamState();
-  const wide = useMediaQuery(WIDE_SCREEN_QUERY);
-  const backUnread = mainUnread && !wide;
+  const split = useMediaQuery(SPLIT_CHAT_QUERY);
+  const backUnread = mainUnread && !split;
   return (
     <header className={CHAT_HEADER_CLASS}>
       <Link
@@ -55,16 +55,16 @@ export function PanelHeader({
           className: "relative shrink-0",
         })}
       >
-        <ArrowLeftIcon aria-hidden className="size-5 md:hidden" />
-        <XIcon aria-hidden className="hidden size-5 md:block" />
+        <ArrowLeftIcon aria-hidden className="size-5 split:hidden" />
+        <XIcon aria-hidden className="hidden size-5 split:block" />
         {backUnread && (
-          <span aria-hidden className="absolute end-2 top-2 md:hidden">
+          <span aria-hidden className="absolute end-2 top-2 split:hidden">
             <UnreadDot />
           </span>
         )}
       </Link>
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
-      <AgentStatusPill compact live={!wide} className="shrink-0" />
+      <AgentStatusPill compact live={!split} className="shrink-0" />
       {actions}
     </header>
   );
