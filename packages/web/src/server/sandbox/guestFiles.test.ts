@@ -26,6 +26,7 @@ describe("guest files", () => {
       "browser-desktop",
       "close.mjs",
       "policies.json",
+      "tabs.mjs",
     ]);
   });
 

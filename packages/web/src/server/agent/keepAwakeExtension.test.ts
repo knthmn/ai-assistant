@@ -91,7 +91,7 @@ describe("keep-awake extension", () => {
     expect(untilMs).toBeGreaterThanOrEqual(before + 90 * 60_000);
     expect(untilMs).toBeLessThanOrEqual(Date.now() + 90 * 60_000);
     expect(seen[2]).toContain(
-      "Cleared the keep-awake time. The machine stops 6 hours after its last use.",
+      "Cleared the keep-awake time. The machine stops 15 minutes after its last use.",
     );
     expect(seen[3]).toContain("No keep-awake time was set.");
     expect(sandbox.awakeUntilValue).toBeUndefined();

@@ -490,7 +490,7 @@ describe("AssistantService", () => {
     expect(transcript).toContain("42-from-the-machine");
     expect(transcript).toContain("You have your own Linux machine");
     expect(transcript).toContain(
-      "The machine stops 6 hours after its last use",
+      "The machine stops 15 minutes after its last use, unless the browser has open tabs",
     );
     expect(chat()).toEqual(["user: Run something", "assistant: Done"]);
   });
@@ -1116,5 +1116,61 @@ describe("AssistantService start", () => {
     expect(message.list({ limit: 10 }).messages[0]?.readAt).toBeInstanceOf(
       Date,
     );
+  });
+});
+
+describe("AssistantService sandbox recovery", () => {
+  const recovered = new Set<(reason: string) => void>();
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: () => ({
+      start: () => Promise.resolve(),
+      submit: () => Promise.resolve({ status: "done" }),
+      enqueue: () => Promise.resolve(),
+      ...agentStateStub(),
+      abortConversation: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    }),
+    sandbox: {
+      ensureRunning: () => Promise.reject(new Error("not in tests")),
+      hold: () => () => undefined,
+      holdForViewer: () => () => undefined,
+      awakeUntil: () => undefined,
+      keepAwakeUntil: () => undefined,
+      close: () => Promise.resolve(),
+      running: () => undefined,
+      onStop: () => () => undefined,
+      viewerOpen: () => false,
+      onRecovered: (listener) => {
+        recovered.add(listener);
+        return () => recovered.delete(listener);
+      },
+    },
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("logs a warning to Activity when the machine was recovered", async () => {
+    const { assistant, activity } = getContainer().cradle;
+    await assistant.start();
+    await assistant.start();
+    expect(recovered.size).toBe(1);
+
+    for (const listener of recovered) listener("the health check timed out");
+
+    expect(
+      activity
+        .list({ limit: 10, minLevel: "warning" })
+        .entries.map((entry) => ({
+          level: entry.level,
+          text: entry.text,
+        })),
+    ).toEqual([
+      {
+        level: "warning",
+        text: "The machine stopped answering and was restarted. Work since the last save may be incomplete. Reason: the health check timed out.",
+      },
+    ]);
   });
 });

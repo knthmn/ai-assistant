@@ -28,15 +28,23 @@ Build the guest image once before the first use (see [Install with Docker](../se
 | `/app/uploads` | `persist/uploads/`         | Files from the chat. Read-only.                                                                                |
 | `/app/docs`    | `local/docs/`              | This documentation. Read-only.                                                                                 |
 | `/app/bin`     | `local/bin/`               | The app's commands, such as the browser scripts. Read-only. They come with each version of the app.            |
-| `/tmp`         | VM memory                  | Lost when the VM stops.                                                                                        |
+| `/tmp`         | VM memory                  | Lost when the VM stops. At most a quarter of `sandbox.memory`.                                                 |
 
 The folders in `/app` belong to the app: the app defines what they contain and how they are laid out. `/workspace` has no fixed layout. The assistant sees only these paths. The server never gives it host paths.
 
 ### Stops and saves
 
-The VM stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without a tool call or a reply in progress. A running VM holds its memory (`sandbox.memory`) on the host. Background processes and `/tmp` do not survive a stop. To keep long background work running, the assistant can keep the machine awake (see [Keep the machine awake](keep-awake.md)).
+The VM stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without a tool call or a reply in progress. When that time ends and the [browser](browser.md) has open tabs, the VM stays up and the server checks again after the same time. An empty tab does not count. When the server cannot read the tabs, it also checks again, and stops the VM after three failed checks in a row. A running VM holds its memory (`sandbox.memory`) on the host. Background processes and `/tmp` do not survive a stop. To keep long background work running, the assistant can keep the machine awake (see [Keep the machine awake](keep-awake.md)).
 
 The VM saves its disk to `local/sandbox/root.qcow2` when it stops and when the server shuts down (SIGTERM or SIGINT). Each save copies everything the assistant installed, so a large disk makes saves slower. The server logs the duration and size of each save. Changes since the last save are lost if the server crashes.
+
+### Hang recovery
+
+The server checks that the VM answers every {{sandbox.healthCheck}} while it runs, and also when the connection to the VM fails to start, when the open-tab check times out, and when a save does not finish in time. A check runs `true` in the VM and waits {{sandbox.healthTimeout}}. When the VM does not answer, the server kills it and saves its disk without the VM's help, like a power cut: the files on disk stay, and the file system repairs itself at the next start, but a file that was being written can be incomplete. Then it adds a warning to Monitoring > Activity, and the next tool call starts the VM again. If even that save fails, the server moves the disk to `local/sandbox/crashed.qcow2` for manual recovery and the next start uses the last good save.
+
+### Memory
+
+At each start, the VM gets a compressed swap in memory (zram, half of `sandbox.memory`) and earlyoom, a low-memory killer. When free memory and free swap run low, earlyoom stops a process before the VM runs out of memory: Chromium first. The processes that connect the server to the VM are never chosen, so the server can always reach the VM. The browser profile keeps logins, but the state of open pages is lost. `/tmp` is limited to a quarter of `sandbox.memory`. Images built before this feature have no zram tools or earlyoom; the VM starts without them and the server logs it.
 
 ### Network
 
@@ -76,5 +84,5 @@ A saved disk keeps the image it was made from. A new image applies after a reset
 - Anything the assistant does inside the VM. It is root there, and it can send anything in the VM to the internet: files in `/workspace`, `/mounts` and `/app`, and revealed secrets.
 - Changes to your files in `/mounts`. The folder is writable. Only the assistant's rules limit changes.
 - Services that are reachable from the internet, including other public services on the same host or CDN as the app.
-- Changes lost in a crash between two saves.
+- Changes lost in a crash between two saves, and incomplete files after a hang recovery.
 - Bugs in Gondolin or QEMU. The Docker deployment adds a second layer with `--cap-drop ALL` and `no-new-privileges`.

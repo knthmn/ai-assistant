@@ -24,8 +24,10 @@ import type {
   SandboxVmSettings,
 } from "@/server/sandbox/driver";
 import {
+  MEMORY_SETUP_SCRIPT,
   Sandbox,
   SANDBOX_DAEMON_PATH,
+  SANDBOX_DAEMON_WRAPPER_PATH,
   SandboxUnavailableError,
 } from "@/server/sandbox/Sandbox";
 
@@ -34,10 +36,18 @@ class FakeVm implements SandboxVm {
   readonly files = new Map<string, Uint8Array>();
   checkpoints = 0;
   closed = 0;
+  kills = 0;
+  salvages = 0;
   failExec = false;
+  hang = false;
+  failSalvage = false;
+  diskMoves: string[] = [];
 
   exec(command: readonly string[]) {
     this.commands.push([...command]);
+    if (this.hang && command[0] === "true") {
+      return new Promise<never>(() => undefined);
+    }
     return Promise.resolve(
       this.failExec
         ? { exitCode: 1, stdout: "", stderr: "broken" }
@@ -70,6 +80,25 @@ class FakeVm implements SandboxVm {
     this.checkpoints++;
     writeFileSync(path, this.buildId);
     return Promise.resolve();
+  }
+
+  kill() {
+    this.kills++;
+  }
+
+  salvage(path: string) {
+    this.salvages++;
+    if (this.failSalvage) {
+      return Promise.reject(new Error("rebase failed"));
+    }
+    writeFileSync(path, this.buildId);
+    return Promise.resolve();
+  }
+
+  moveDisk(path: string) {
+    this.diskMoves.push(path);
+    writeFileSync(path, "overlay");
+    return true;
   }
 
   close() {
@@ -143,6 +172,7 @@ describe("Sandbox", () => {
       ingressPort?: number;
       beforeStop?: (vm: SandboxVm) => Promise<void>;
       beforeStopTimeoutMs?: number;
+      idleBlocker?: (vm: SandboxVm) => Promise<boolean>;
     } = {},
   ) {
     const sandbox = new Sandbox({
@@ -268,7 +298,68 @@ describe("Sandbox", () => {
     expect(new TextDecoder().decode(vm?.files.get(SANDBOX_DAEMON_PATH))).toBe(
       "daemon-binary",
     );
+    expect(
+      new TextDecoder().decode(vm?.files.get(SANDBOX_DAEMON_WRAPPER_PATH)),
+    ).toBe(
+      `#!/bin/sh\necho 0 > /proc/self/oom_score_adj\nexec ${SANDBOX_DAEMON_PATH} "$@"\n`,
+    );
+    expect(vm?.commands).toContainEqual([
+      "chmod",
+      "755",
+      SANDBOX_DAEMON_PATH,
+      SANDBOX_DAEMON_WRAPPER_PATH,
+    ]);
+    expect(vm?.commands).toContainEqual(["/bin/sh", "-c", MEMORY_SETUP_SCRIPT]);
     expect(sandbox.state).toBe("running");
+  });
+
+  it("sets up swap, the low-memory killer and OOM priorities", () => {
+    expect(MEMORY_SETUP_SCRIPT).toContain("load_module zram");
+    expect(MEMORY_SETUP_SCRIPT).toContain("echo zstd > /sys/block/zram0");
+    expect(MEMORY_SETUP_SCRIPT).toContain("swapon -p 100 /dev/zram0");
+    expect(MEMORY_SETUP_SCRIPT).toContain("sysctl -q -w vm.swappiness=100");
+    expect(MEMORY_SETUP_SCRIPT).toContain(
+      "for name in sandboxd sandboxssh sandboxfs sandboxingress; do",
+    );
+    expect(MEMORY_SETUP_SCRIPT).toContain("/run/sshd.pid");
+    expect(MEMORY_SETUP_SCRIPT).toContain(
+      "setsid earlyoom -m 5 -s 10 --prefer '^(chromium|chrome)' --avoid '^(sandboxd|sandboxssh|sandboxfs|sandboxingress|sshd|sshd-session|pi-env)$'",
+    );
+  });
+
+  it("starts when the memory setup fails, and logs a warning", async () => {
+    await addImage("image-a");
+    const warn = vi.fn();
+    const logger = pino({ level: "silent" });
+    logger.warn = warn;
+    const sandbox = new Sandbox({
+      driver,
+      paths,
+      config,
+      logger,
+      accelerator: () => accelerator,
+      daemonFile: join(paths.root, "daemon"),
+      leftovers,
+    });
+    created.push(sandbox);
+    const boot = driver.boot.bind(driver);
+    driver.boot = async (source, settings) => {
+      const vm = await boot(source, settings);
+      const exec = vm.exec.bind(vm);
+      vm.exec = (command) =>
+        command[2] === MEMORY_SETUP_SCRIPT
+          ? Promise.resolve({ exitCode: 1, stdout: "", stderr: "no zram" })
+          : exec(command);
+      return vm;
+    };
+
+    await sandbox.ensureRunning();
+
+    expect(sandbox.state).toBe("running");
+    expect(warn).toHaveBeenCalledWith(
+      { exitCode: 1, stderr: "no zram" },
+      "Could not set up the sandbox swap and low-memory killer",
+    );
   });
 
   it("tries again after a failed boot", async () => {
@@ -317,6 +408,143 @@ describe("Sandbox", () => {
     expect(driver.vms[0]?.checkpoints).toBe(1);
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(existsSync(paths.sandboxRootDisk)).toBe(true);
+  });
+
+  it("stays up while the idle blocker reports open tabs, and checks again", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    let tabs = true;
+    const idleBlocker = vi.fn((vm: SandboxVm) => {
+      expect(vm).toBe(driver.vms[0]);
+      return Promise.resolve(tabs);
+    });
+    const sandbox = createSandbox({ idleBlocker });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(idleBlocker).toHaveBeenCalledTimes(1);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(idleBlocker).toHaveBeenCalledTimes(2);
+    expect(sandbox.state).toBe("running");
+
+    tabs = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(idleBlocker).toHaveBeenCalledTimes(3);
+    expect(sandbox.state).toBe("stopped");
+    expect(driver.vms[0]?.checkpoints).toBe(1);
+  });
+
+  it("stays up and checks again when the idle blocker fails", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    let fail = true;
+    const idleBlocker = vi.fn(() =>
+      fail ? Promise.reject(new Error("bad output")) : Promise.resolve(false),
+    );
+    const sandbox = createSandbox({ idleBlocker });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sandbox.state).toBe("running");
+    expect(driver.vms[0]?.kills).toBe(0);
+
+    fail = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(idleBlocker).toHaveBeenCalledTimes(2);
+    expect(sandbox.state).toBe("stopped");
+  });
+
+  it("stops after the idle blocker fails three times in a row", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const idleBlocker = vi.fn(() => Promise.reject(new Error("bad output")));
+    const sandbox = createSandbox({ idleBlocker });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(sandbox.state).toBe("running");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(idleBlocker).toHaveBeenCalledTimes(3);
+    expect(sandbox.state).toBe("stopped");
+    expect(driver.vms[0]?.kills).toBe(0);
+  });
+
+  it("recovers the machine when the idle blocker hangs and the machine does not answer", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({
+      idleBlocker: () => new Promise<boolean>(() => undefined),
+    });
+    await sandbox.ensureRunning();
+    const vm = driver.vms[0];
+    if (vm === undefined) {
+      throw new Error("no VM");
+    }
+    vm.hang = true;
+
+    await vi.advanceTimersByTimeAsync(60_000 + 10_000);
+    expect(vm.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sandbox.state).toBe("stopped");
+    expect(vm.kills).toBe(1);
+    expect(vm.salvages).toBe(1);
+  });
+
+  it("does not stop when the machine is used during the health check after a slow idle check", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    const sandbox = createSandbox({
+      idleBlocker: () => new Promise<boolean>(() => undefined),
+    });
+    await sandbox.ensureRunning();
+    const vm = driver.vms[0];
+    if (vm === undefined) {
+      throw new Error("no VM");
+    }
+    let answer: () => void = () => undefined;
+    vm.exec = (command) => {
+      vm.commands.push([...command]);
+      return command[0] === "true"
+        ? new Promise((resolve) => {
+            answer = () => {
+              resolve({ exitCode: 0, stdout: "", stderr: "" });
+            };
+          })
+        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
+    };
+
+    await vi.advanceTimersByTimeAsync(60_000 + 10_000);
+    const release = sandbox.hold();
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sandbox.state).toBe("running");
+    expect(vm.checkpoints).toBe(0);
+    release();
+  });
+
+  it("does not stop when the machine is used during the idle check", async () => {
+    vi.useFakeTimers();
+    await addImage("image-a");
+    let answer: (open: boolean) => void = () => undefined;
+    const sandbox = createSandbox({
+      idleBlocker: () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await sandbox.ensureRunning();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    const release = sandbox.hold();
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sandbox.state).toBe("running");
+    release();
   });
 
   it("opens the ingress and reports the running machine", async () => {
@@ -595,6 +823,157 @@ describe("Sandbox", () => {
     expect(driver.boots).toHaveLength(1);
     expect(driver.vms[0]?.checkpoints).toBe(1);
     expect(sandbox.state).toBe("closed");
+  });
+
+  describe("hang recovery", () => {
+    async function runningVm(sandbox: Sandbox) {
+      await sandbox.ensureRunning();
+      const vm = driver.vms.at(-1);
+      if (vm === undefined) {
+        throw new Error("no VM");
+      }
+      return vm;
+    }
+
+    it("reports a healthy or stopped machine", async () => {
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      expect(await sandbox.checkHealth()).toBe("stopped");
+
+      const vm = await runningVm(sandbox);
+      expect(await sandbox.checkHealth()).toBe("ok");
+      expect(vm.commands.at(-1)).toEqual(["true"]);
+      expect(vm.kills).toBe(0);
+    });
+
+    it("kills and saves a hung machine, then boots again on the next use", async () => {
+      vi.useFakeTimers();
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      const onStop = vi.fn();
+      const onRecovered = vi.fn();
+      sandbox.onStop(onStop);
+      sandbox.onRecovered(onRecovered);
+      const vm = await runningVm(sandbox);
+      vm.hang = true;
+
+      const first = sandbox.checkHealth();
+      const second = sandbox.checkHealth();
+      expect(second).toBe(first);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(await first).toBe("recovered");
+      expect(vm.commands.filter(([name]) => name === "true")).toHaveLength(1);
+      expect(vm.kills).toBe(1);
+      expect(vm.salvages).toBe(1);
+      expect(vm.checkpoints).toBe(0);
+      expect(onStop).toHaveBeenCalledTimes(1);
+      expect(onRecovered).toHaveBeenCalledWith("the health check timed out");
+      expect(sandbox.state).toBe("stopped");
+      expect(await readFile(paths.sandboxRootDisk, "utf8")).toBe("image-a");
+
+      await sandbox.ensureRunning();
+      expect(driver.boots).toHaveLength(2);
+      expect(driver.boots[1]?.source.kind).toBe("checkpoint");
+    });
+
+    it("recovers a machine whose health check fails", async () => {
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      const vm = await runningVm(sandbox);
+      vm.failExec = true;
+
+      expect(await sandbox.checkHealth()).toBe("recovered");
+      expect(vm.kills).toBe(1);
+    });
+
+    it("recovers when the save times out", async () => {
+      vi.useFakeTimers();
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      const onRecovered = vi.fn();
+      sandbox.onRecovered(onRecovered);
+      const vm = await runningVm(sandbox);
+      vm.checkpoint = () => new Promise<void>(() => undefined);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sandbox.state).toBe("stopping");
+      await vi.advanceTimersByTimeAsync(120_000);
+
+      expect(sandbox.state).toBe("stopped");
+      expect(vm.kills).toBe(1);
+      expect(vm.salvages).toBe(1);
+      expect(onRecovered).toHaveBeenCalledWith("the save timed out");
+    });
+
+    it("recovers when the browser stop times out and the machine does not answer", async () => {
+      vi.useFakeTimers();
+      await addImage("image-a");
+      const sandbox = createSandbox({
+        beforeStop: () => new Promise(() => undefined),
+        beforeStopTimeoutMs: 1_000,
+      });
+      const vm = await runningVm(sandbox);
+      vm.hang = true;
+
+      const closing = sandbox.close();
+      await vi.advanceTimersByTimeAsync(11_000);
+      await closing;
+
+      expect(vm.kills).toBe(1);
+      expect(vm.salvages).toBe(1);
+      expect(vm.checkpoints).toBe(0);
+    });
+
+    it("saves normally when the browser stop times out but the machine answers", async () => {
+      await addImage("image-a");
+      const sandbox = createSandbox({
+        beforeStop: () => new Promise(() => undefined),
+        beforeStopTimeoutMs: 10,
+      });
+      const vm = await runningVm(sandbox);
+
+      await sandbox.close();
+
+      expect(vm.kills).toBe(0);
+      expect(vm.checkpoints).toBe(1);
+    });
+
+    it("moves the disk aside when it cannot be saved", async () => {
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      const vm = await runningVm(sandbox);
+      vm.failExec = true;
+      vm.failSalvage = true;
+
+      expect(await sandbox.checkHealth()).toBe("recovered");
+
+      expect(vm.diskMoves).toEqual([paths.sandboxCrashedRootDisk]);
+      expect(vm.closed).toBe(1);
+      expect(existsSync(paths.sandboxRootDisk)).toBe(false);
+      await sandbox.ensureRunning();
+      expect(driver.boots[1]?.source.kind).toBe("image");
+    });
+
+    it("checks the health while the machine runs", async () => {
+      vi.useFakeTimers();
+      config = { ...config, idleStopSeconds: 3600 };
+      await addImage("image-a");
+      const sandbox = createSandbox();
+      const vm = await runningVm(sandbox);
+      const checks = () => vm.commands.filter(([name]) => name === "true");
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+      expect(checks()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(checks()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(checks()).toHaveLength(2);
+
+      await sandbox.close();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(checks()).toHaveLength(2);
+    });
   });
 
   it("closes the VM when saving fails", async () => {

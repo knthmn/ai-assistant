@@ -47,6 +47,8 @@ const stoppedSandbox: Cradle["sandbox"] = {
   close: () => Promise.resolve(),
   running: () => undefined,
   onStop: () => () => undefined,
+  onRecovered: () => () => undefined,
+  viewerOpen: () => false,
 };
 
 export function useTestDependencies(
@@ -154,6 +156,9 @@ export function useTestDependencies(
       await (
         container as AwilixContainer<Cradle> | undefined
       )?.cradle.linkPreview.stop();
+      (
+        container as AwilixContainer<Cradle> | undefined
+      )?.cradle.browserReminder.stop();
       await timerScheduler?.close();
       await agent?.close();
       database?.$client.close();

@@ -1,5 +1,6 @@
 import { asClass, type NameAndRegistrationPair } from "awilix";
 
+import { BrowserReminder } from "@/server/browser/BrowserReminder";
 import type { Cradle } from "@/server/cradle";
 import { ActivityService } from "@/server/services/ActivityService";
 import { AssistantService } from "@/server/services/AssistantService";
@@ -49,4 +50,5 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   oauth: asClass(OAuthService).singleton(),
   browser: asClass(SandboxBrowserService).singleton(),
   timer: asClass(TimerService).singleton(),
+  browserReminder: asClass(BrowserReminder).singleton(),
 };

@@ -442,7 +442,7 @@ describe("subagent extension", () => {
       request?.messages.filter((message) => message.role !== "system"),
     ).toMatchObject([{ role: "user", content: "Count the files" }]);
     expect(JSON.stringify(request?.messages)).toContain(
-      'You are the subagent \\"worker\\"',
+      'You are the subagent \\"worker\\". Your browser session is worker.',
     );
     expect(JSON.stringify(request?.messages)).toContain("<user-instructions>");
     expect(JSON.stringify(request?.messages)).toContain("Reply in German.");
@@ -671,7 +671,7 @@ describe("subagent extension", () => {
       expect(helperRequests[0]?.tools).toEqual(["bash"]);
       expect(helperRequests[0]?.text).toBe("Read the draft");
       expect(JSON.stringify(helperRequests[0]?.messages)).toContain(
-        'You are the helper \\"cold-read\\" of a subagent',
+        'You are the helper \\"cold-read\\" of a subagent. Your browser session is helper-',
       );
       expect(mainTools.flat()).not.toContain("run_subagent");
       expect(holds.active).toBe(0);
@@ -955,6 +955,18 @@ describe("subagent extension", () => {
       "send unknown": { action: "send", name: "two", message: "x" },
       "cancel unknown": { action: "cancel", name: "two" },
       "no name": { action: "start", message: "x" },
+      "reserved name": {
+        action: "start",
+        tier: "medium",
+        name: "main",
+        message: "x",
+      },
+      "reserved helper name": {
+        action: "start",
+        tier: "medium",
+        name: "helper-12",
+        message: "x",
+      },
       "no message": { action: "send", name: "one" },
       "no tier": { action: "start", name: "three", message: "x" },
       "tier on cancel": { action: "cancel", tier: "large", name: "one" },
@@ -973,6 +985,8 @@ describe("subagent extension", () => {
       "send unknown",
       "cancel unknown",
       "no name",
+      "reserved name",
+      "reserved helper name",
       "no message",
       "no tier",
       "tier on cancel",
@@ -987,6 +1001,8 @@ describe("subagent extension", () => {
       "No subagent named two. Use start.",
       "No subagent named two.",
       "start needs a name.",
+      "main is reserved. Choose another name.",
+      "helper-12 is reserved. Choose another name.",
       "send needs a message.",
       "start needs a tier.",
       "Only start and send take a tier.",

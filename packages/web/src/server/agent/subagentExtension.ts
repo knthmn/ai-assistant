@@ -295,17 +295,20 @@ function createReporter(deps: SubagentDeps) {
   });
 }
 
+export const MAIN_BROWSER_SESSION = "main";
+const HELPER_SESSION_PREFIX = "helper-";
+
 function childInstructions(name: string): string {
   return [
-    `You are the subagent "${name}".`,
+    `You are the subagent "${name}". Your browser session is ${name}.`,
     "Work on the task until it is done, then answer with a plain-text report for the main assistant: what you did, the result, and the paths of files you made on the machine.",
     "If you cannot finish, say what is missing and what you tried.",
   ].join("\n");
 }
 
-function helperInstructions(name: string): string {
+function helperInstructions(name: string, conversationId: number): string {
   return [
-    `You are the helper "${name}" of a subagent.`,
+    `You are the helper "${name}" of a subagent. Your browser session is ${HELPER_SESSION_PREFIX}${String(conversationId)}.`,
     "Work on the task until it is done, then answer with a plain-text report for the subagent: what you did, the result, and the paths of files you made on the machine.",
     "If you cannot finish, say what is missing and what you tried.",
   ].join("\n");
@@ -384,6 +387,12 @@ export function createSubagentExtension(deps: SubagentDeps) {
       }
 
       if (name === undefined) return failure(`${action} needs a name.`);
+      if (
+        name === MAIN_BROWSER_SESSION ||
+        name.startsWith(HELPER_SESSION_PREFIX)
+      ) {
+        return failure(`${name} is reserved. Choose another name.`);
+      }
       const existing = registry.agents.find((agent) => agent.name === name);
 
       if (action === "cancel") {
@@ -530,7 +539,7 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
                 (excluded) => ({ name: excluded }),
               ),
             },
-            instructions: helperInstructions(name),
+            instructions: helperInstructions(name, child.id),
           });
           agent = {
             name,

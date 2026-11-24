@@ -67,6 +67,8 @@ export function createFakeBrowserSandbox(
       stopListeners.add(listener);
       return () => stopListeners.delete(listener);
     },
+    onRecovered: () => () => undefined,
+    viewerOpen: () => sandbox.viewers > 0,
     running() {
       if (imageDir === undefined) return undefined;
       return {

@@ -16,6 +16,9 @@ STATE_DIR=/run/browser-desktop
 EMPTY_WWW=$STATE_DIR/www
 VIEWER_SECRET=$STATE_DIR/viewer-secret
 VIEWER_PASSWORDS=$STATE_DIR/viewer-passwords
+LAST_USED=$STATE_DIR/last-used
+SESSION_DIR=/root/.agent-browser
+AGENT_BROWSER_DIR=/opt/agent-browser
 CA_FILE=/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
 NSS_DB=/root/.pki/nssdb
 APP_BIN=/app/bin
@@ -95,10 +98,12 @@ start() {
   fi
   if ! cdp_ready; then
     pkill -x chromium 2>/dev/null || true
+    pkill -f "^$AGENT_BROWSER_DIR/" 2>/dev/null || true
+    rm -f "$SESSION_DIR"/*.target
     trust_gondolin_ca
     install -D -m 644 "$APP_BIN/policies.json" "$POLICY_FILE"
     rm -f "$PROFILE"/Singleton*
-    setsid chromium \
+    setsid choom -n 500 -- chromium \
       --no-sandbox \
       --user-data-dir="$PROFILE" \
       --remote-debugging-address=127.0.0.1 \
@@ -127,6 +132,17 @@ stop() {
   pkill -x Xvnc 2>/dev/null || true
 }
 
+tabs() {
+  if cdp_ready; then
+    node "$APP_BIN/tabs.mjs" "$CDP_PORT" "$SESSION_DIR" "$LAST_USED"
+  elif alive chromium; then
+    echo "The browser runs but does not answer." >&2
+    exit 1
+  else
+    echo '{"tabs":[],"lastUsedMs":null}'
+  fi
+}
+
 reset_screen() {
   if alive Xvnc; then
     xrandr -s "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || xrandr --fb "${WIDTH}x${HEIGHT}" >/dev/null 2>&1 || true
@@ -153,10 +169,14 @@ esac
 case "$command" in
   start) start ;;
   stop) stop ;;
-  viewer-closed) reset_screen ;;
+  viewer-closed)
+    reset_screen
+    if [ -d "$STATE_DIR" ]; then touch "$LAST_USED"; fi
+    ;;
   viewer-secret) viewer_secret ;;
+  tabs) tabs ;;
   *)
-    echo "Usage: browser-desktop start|stop|viewer-closed|viewer-secret" >&2
+    echo "Usage: browser-desktop start|stop|viewer-closed|viewer-secret|tabs" >&2
     exit 2
     ;;
 esac

@@ -40,7 +40,7 @@ The `sandbox` block sets the assistant's machine:
 | `memory`                 | {{sandbox.memory}}                 | Memory of the VM.                                                                                 |
 | `cpus`                   | {{sandbox.cpus}}                   | CPUs of the VM.                                                                                   |
 | `diskSize`               | {{sandbox.diskSize}}               | Size of the VM disk.                                                                              |
-| `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use.                                                         |
+| `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use, unless the browser has open tabs.                       |
 | `maxKeepAwakeMinutes`    | {{sandbox.maxKeepAwake}}           | The longest keep-awake time the assistant can set at once. At most {{sandbox.maxKeepAwakeLimit}}. |
 | `allowSoftwareEmulation` | {{sandbox.allowSoftwareEmulation}} | Run the VM without hardware acceleration, about ten times slower.                                 |
 

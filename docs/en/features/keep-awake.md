@@ -6,7 +6,7 @@ order: 12
 
 # Keep the machine awake
 
-The assistant's machine stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without use, and its background processes stop with it. For background work that must run longer without use, such as a long build, a download or a server, the assistant sets a keep-awake time.
+The assistant's machine stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without use, unless the browser has open tabs, and its background processes stop with it. For background work that must run longer without use, such as a long build, a download or a server, the assistant sets a keep-awake time.
 
 ## How to use it
 

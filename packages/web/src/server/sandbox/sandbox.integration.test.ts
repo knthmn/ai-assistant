@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   mkdir,
@@ -20,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { configSchema } from "@/server/config";
 import { ensureDataDirectories, getPaths, type Paths } from "@/server/paths";
+import { hasOpenTabs, readBrowserTabs } from "@/server/sandbox/browserDesktop";
 import { createSandboxEnv } from "@/server/sandbox/env";
 import { GUEST_FILES, installGuestFiles } from "@/server/sandbox/guestFiles";
 import type { Sandbox } from "@/server/sandbox/Sandbox";
@@ -45,6 +47,16 @@ function createSandbox(
     secrets,
     APP_ORIGIN,
   );
+}
+
+function qemuPids(paths: Paths): number[] {
+  return execFileSync("ps", ["-axwwo", "pid=,command="], { encoding: "utf8" })
+    .split("\n")
+    .filter(
+      (line) =>
+        /qemu-system-/.test(line) && line.includes(`${paths.sandboxImages}/`),
+    )
+    .map((line) => Number(line.trim().split(/\s+/)[0]));
 }
 
 async function run(env: ExecutionEnv, command: string) {
@@ -228,6 +240,139 @@ describe.skipIf(!enabled)("sandbox on a real VM", () => {
       const resumed = await run(createSandboxEnv(second), "jq --version");
       expect(resumed.exitCode, resumed.output).toBe(0);
       await second.close();
+    },
+    timeout,
+  );
+
+  it(
+    "gives the guest swap, a low-memory killer and OOM priorities",
+    async () => {
+      const sandbox = createSandbox(paths);
+      try {
+        const memory = await run(
+          createSandboxEnv(sandbox),
+          "grep -c '^/dev/zram0 ' /proc/swaps; pgrep -x earlyoom >/dev/null && echo earlyoom; cat /proc/1/oom_score_adj /proc/$(cat /run/sshd.pid)/oom_score_adj /proc/self/oom_score_adj; df --output=size -k /tmp | tail -1; awk '/^MemTotal:/ { print $2 }' /proc/meminfo",
+        );
+        expect(memory.exitCode, memory.output).toBe(0);
+        const [swaps, earlyoom, init, sshd, self, tmpKb, memKb] = memory.output
+          .trim()
+          .split("\n")
+          .map((line) => line.trim());
+        expect(swaps).toBe("1");
+        expect(earlyoom).toBe("earlyoom");
+        expect(init).toBe("-1000");
+        expect(sshd).toBe("-1000");
+        expect(self).toBe("0");
+        expect(Number(tmpKb) / Number(memKb)).toBeCloseTo(0.25, 1);
+      } finally {
+        await sandbox.close();
+      }
+    },
+    timeout,
+  );
+
+  it(
+    "kills a hung machine, keeps its unsaved disk changes and boots again",
+    async () => {
+      const sandbox = createSandbox(paths);
+      const env = createSandboxEnv(sandbox);
+      try {
+        const write = await run(
+          env,
+          "echo before-hang > /root/hang.txt && sync && echo written",
+        );
+        expect(write.output).toContain("written");
+        const qemu = qemuPids(paths);
+        expect(qemu).toHaveLength(1);
+        const pid = qemu[0] ?? 0;
+        process.kill(pid, "SIGSTOP");
+
+        const started = Date.now();
+        await expect(sandbox.checkHealth()).resolves.toBe("recovered");
+        expect(Date.now() - started).toBeLessThan(30_000);
+        expect(sandbox.state).toBe("stopped");
+        expect(qemuPids(paths)).toEqual([]);
+        expect(existsSync(paths.sandboxRootDisk)).toBe(true);
+
+        const after = await run(env, "cat /root/hang.txt");
+        expect(after.exitCode, after.output).toBe(0);
+        expect(after.output).toContain("before-hang");
+      } finally {
+        await sandbox.close();
+      }
+    },
+    timeout,
+  );
+
+  it(
+    "keeps the machine up for open tabs and closes only one session's tab",
+    async () => {
+      const sandbox = createSandbox(paths);
+      const env = createSandboxEnv(sandbox);
+      const release = sandbox.hold();
+      try {
+        const vm = () => {
+          const running = sandbox.running();
+          if (running === undefined) {
+            throw new Error("The sandbox is not running");
+          }
+          return running;
+        };
+        const open = await run(
+          env,
+          "agent-browser --session a open https://example.com && agent-browser --session b open https://example.org",
+        );
+        expect(open.exitCode, open.output).toBe(0);
+        const both = await readBrowserTabs(vm());
+        expect(both.tabs.map(({ session, url }) => ({ session, url }))).toEqual(
+          expect.arrayContaining([
+            { session: "a", url: "https://example.com/" },
+            { session: "b", url: "https://example.org/" },
+          ]),
+        );
+        expect(both.tabs).toHaveLength(2);
+        expect(both.lastUsedMs).toBeGreaterThan(Date.now() - 120_000);
+        expect(await hasOpenTabs(vm())).toBe(true);
+
+        const closeA = await run(
+          env,
+          "agent-browser --session a tab close && agent-browser --session b get url",
+        );
+        expect(closeA.exitCode, closeA.output).toBe(0);
+        expect(closeA.output).toContain("https://example.org/");
+        expect(
+          (await readBrowserTabs(vm())).tabs.map(({ session }) => session),
+        ).toEqual(["b"]);
+
+        await run(env, "agent-browser --session b tab close");
+        expect(await hasOpenTabs(vm())).toBe(false);
+
+        await run(env, "agent-browser --session a open https://example.com");
+        await run(env, "browser-desktop stop");
+        const restarted = await run(
+          env,
+          "agent-browser --session a open https://example.org && agent-browser --session a get url",
+        );
+        expect(restarted.exitCode, restarted.output).toBe(0);
+        expect(restarted.output).toContain("https://example.org/");
+      } finally {
+        release();
+        await sandbox.close();
+      }
+
+      const resumed = createSandbox(paths);
+      try {
+        const env = createSandboxEnv(resumed);
+        const first = await run(env, "agent-browser --session a get url");
+        expect(first.exitCode, first.output).toBe(0);
+        const running = resumed.running();
+        expect(running).toBeDefined();
+        if (running !== undefined) {
+          expect(await hasOpenTabs(running)).toBe(false);
+        }
+      } finally {
+        await resumed.close();
+      }
     },
     timeout,
   );

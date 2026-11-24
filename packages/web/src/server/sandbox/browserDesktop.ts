@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import type { SandboxVm } from "./driver.ts";
 import { APP_BIN_VM_DIR } from "./vmPaths.ts";
 
@@ -6,6 +8,31 @@ export const KASMVNC_SOCKET_PATH = "/websockify";
 export const KASMVNC_VIEWER_USER = "viewer";
 const BROWSER_DESKTOP = `${APP_BIN_VM_DIR}/browser-desktop`;
 const NOT_INSTALLED = 3;
+const BROWSER_TABS_MAX = 50;
+const BROWSER_TAB_TEXT_MAX = 200;
+const BROWSER_TABS_OUTPUT_MAX = 64 * 1024;
+
+const tabText = z
+  .string()
+  .transform((text) => text.slice(0, BROWSER_TAB_TEXT_MAX));
+const browserTabsSchema = z.object({
+  tabs: z
+    .array(
+      z.object({
+        session: z
+          .string()
+          .nullable()
+          .transform(
+            (session) => session?.slice(0, BROWSER_TAB_TEXT_MAX) ?? null,
+          ),
+        title: tabText,
+        url: tabText,
+      }),
+    )
+    .transform((tabs) => tabs.slice(0, BROWSER_TABS_MAX)),
+  lastUsedMs: z.number().nullable(),
+});
+export type BrowserTabs = z.infer<typeof browserTabsSchema>;
 
 type Exec = Pick<SandboxVm, "exec">;
 
@@ -38,7 +65,28 @@ export async function readViewerSecret(vm: Exec): Promise<string | undefined> {
     : undefined;
 }
 
+export async function readBrowserTabs(vm: Exec): Promise<BrowserTabs> {
+  const result = await vm.exec(desktopCommand("tabs"));
+  if (result.exitCode === NOT_INSTALLED) {
+    return { tabs: [], lastUsedMs: null };
+  }
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Could not read the browser tabs (exit ${String(result.exitCode)}): ${result.stderr.trim()}`,
+    );
+  }
+  if (Buffer.byteLength(result.stdout) > BROWSER_TABS_OUTPUT_MAX) {
+    throw new Error("The browser tab list is too large");
+  }
+  return browserTabsSchema.parse(JSON.parse(result.stdout));
+}
+
+export async function hasOpenTabs(vm: Exec): Promise<boolean> {
+  return (await readBrowserTabs(vm)).tabs.length > 0;
+}
+
 export const BROWSER_SANDBOX_OPTIONS = {
   ingressPort: BROWSER_VIEWER_PORT,
   beforeStop: stopBrowserDesktop,
+  idleBlocker: hasOpenTabs,
 };

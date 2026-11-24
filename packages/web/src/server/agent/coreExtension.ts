@@ -8,6 +8,7 @@ import { LEVEL_GUIDE } from "@/server/agent/activityExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
 import { describeDuration } from "@/server/agent/describeDuration";
 import {
+  MAIN_BROWSER_SESSION,
   RUN_SUBAGENT_TOOL_NAME,
   SUBAGENT_REPORT_TAG,
 } from "@/server/agent/subagentExtension";
@@ -40,8 +41,8 @@ function machine(settings: CoreSettings): string[] {
     "You have your own Linux machine (Debian 13), and you are root. The read, write, edit and bash tools work on it. Install what you need with apt, uv, mise or npm. The machine reaches the internet over HTTP and HTTPS only.",
     `Keep everything that must last in ${WORKSPACE_VM_DIR}. It is your own folder, and it is backed up. Software and files on the machine's own disk, such as ${HOME_VM_DIR}, stay when the machine stops, but a reset of the machine removes them. ${TMP_VM_DIR} is cleared when the machine stops.`,
     `${MOUNTS_VM_DIR} holds the user's files. ${APP_VM_DIR} holds the app's folders. ${UPLOADS_VM_DIR} holds the files from the chat and is read-only; open images with read to see them. ${DOCS_VM_DIR} holds the app's documentation and is read-only. Write your skills in ${AGENT_SKILLS_VM_DIR}, and keep no other files of your own in ${APP_VM_DIR}.`,
-    `The machine stops ${describeDuration(settings.idleStopSeconds)} after its last use, and its background processes stop with it.`,
-    `The machine has a Chromium browser that you control with the agent-browser command in bash. The user can see and use the same window. The browser stays open until the machine stops. Read ${DOCS_VM_DIR}/features/browser.md before you use it.`,
+    `The machine stops ${describeDuration(settings.idleStopSeconds)} after its last use, unless the browser has open tabs, and its background processes stop with it.`,
+    `The machine has a Chromium browser that you control with the agent-browser command in bash. The user can see and use the same window. Pass your browser session to every agent-browser command with --session: ${MAIN_BROWSER_SESSION} for the main assistant; a subagent or helper finds its session in its instructions. Each session works in its own tab. The browser stays open while it has open tabs. Close your tabs with \`agent-browser --session <your session> tab close\` when you no longer need them. Read ${DOCS_VM_DIR}/features/browser.md before you use it.`,
   ];
 }
 
@@ -89,6 +90,7 @@ const MAIN_DEFAULTS = [
   "- Search your notes when a person, place, account or earlier topic comes up that is not in your context. Then search the chat history with history_search; it shows what was said at that time and can be out of date.",
   "- After you build an integration or find a procedure that works for a task the user asked for, write or update a skill for it. Before a task that a skill covers, read its SKILL.md and follow it.",
   "- When you use information from the web, link the sources in your reply. Do not invent sources.",
+  "- When a [notice] lists open browser tabs, check whether a working subagent or a task the user waits for still needs each one. Close the others with `agent-browser --session <name> tab close`, but keep tabs with unsaved work such as a half-filled form. If you keep tabs, send one normal message that lists them and says why. If you close all of them, log it to Activity and send no message.",
 ].join("\n");
 
 const SUBAGENT_DEFAULTS = [
@@ -99,6 +101,7 @@ const SUBAGENT_DEFAULTS = [
   "- After you build an integration or find a procedure that works, write or update a skill for it, and name the skill in your report.",
   "- Save a note only for a stable fact that you found in your own work, such as an account or a setting, and name it in your report.",
   "- When you use information from the web, name the sources in your report.",
+  "- Close your browser tabs when your task no longer needs them, unless the task says to leave them open for the user.",
 ].join("\n");
 
 const HELPER_DEFAULT = `- For a separate job inside your task, such as a cold read of your work or a second opinion, use ${RUN_SUBAGENT_TOOL_NAME}. Name the helpers you used in your report.`;

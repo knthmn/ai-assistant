@@ -50,6 +50,7 @@ import {
   SESSION_LIFETIME_MS,
   SETUP_TOKEN_LIFETIME_MS,
 } from "@/server/auth/tokens";
+import { BROWSER_REMINDER_MS } from "@/server/browser/BrowserReminder";
 import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
 import { configSchema, MAX_KEEP_AWAKE_MINUTES_LIMIT } from "@/server/config";
 import {
@@ -69,6 +70,10 @@ import {
   CONTEXT_BUDGET_TOKENS,
   FALLBACK_COOLDOWN_MS,
 } from "@/server/models/tiers";
+import {
+  HEALTH_INTERVAL_MS,
+  HEALTH_TIMEOUT_MS,
+} from "@/server/sandbox/Sandbox";
 import { KEY_BYTES } from "@/server/secrets/encryption";
 import { SECRET_HOSTS_MAX } from "@/server/secrets/hosts";
 import { LINK_PREVIEW_RETRY_AFTER_MS } from "@/server/services/LinkPreviewService";
@@ -146,6 +151,7 @@ const sandboxDefaults = configSchema.parse({}).sandbox;
 export const docValues: Readonly<Record<string, string>> = {
   "auth.sessionLifetime": formatDuration(SESSION_LIFETIME_MS),
   "auth.setupLinkLifetime": formatDuration(SETUP_TOKEN_LIFETIME_MS),
+  "browser.reminder": formatDuration(BROWSER_REMINDER_MS),
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
@@ -183,6 +189,8 @@ export const docValues: Readonly<Record<string, string>> = {
   "sandbox.diskSize": `\`${sandboxDefaults.diskSize}\``,
   "sandbox.allowSoftwareEmulation": `\`${String(sandboxDefaults.allowSoftwareEmulation)}\``,
   "sandbox.idleStop": formatDuration(sandboxDefaults.idleStopSeconds * 1000),
+  "sandbox.healthCheck": formatDuration(HEALTH_INTERVAL_MS),
+  "sandbox.healthTimeout": formatDuration(HEALTH_TIMEOUT_MS),
   "sandbox.maxKeepAwake": formatDuration(
     sandboxDefaults.maxKeepAwakeMinutes * 60 * 1000,
   ),

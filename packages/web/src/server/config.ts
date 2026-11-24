@@ -11,7 +11,7 @@ const sandboxConfigSchema = z
     memory: z.string().min(1).default("2G"),
     cpus: z.int().min(1).default(2),
     diskSize: z.string().min(1).default("16G"),
-    idleStopSeconds: z.int().min(1).default(21_600),
+    idleStopSeconds: z.int().min(1).default(900),
     maxKeepAwakeMinutes: z
       .int()
       .min(1)

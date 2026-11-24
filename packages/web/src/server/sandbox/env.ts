@@ -2,12 +2,20 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 
 import type { SshEndpoint } from "./driver.ts";
-import { SANDBOX_DAEMON_PATH, type Sandbox } from "./Sandbox.ts";
+import { SANDBOX_DAEMON_WRAPPER_PATH, type Sandbox } from "./Sandbox.ts";
 import { HOME_VM_DIR } from "./vmPaths.ts";
 
 const SANDBOX_ENV_ID = "sandbox";
+const START_FAILURES = [
+  "pi-env exited with code",
+  "pi-env did not answer",
+] as const;
+const LOST_FAILURES = [...START_FAILURES, "pi-env connection timed out"];
 
-type SandboxControl = Pick<Sandbox, "ensureRunning" | "hold" | "onStop">;
+type SandboxControl = Pick<
+  Sandbox,
+  "ensureRunning" | "hold" | "onStop" | "checkHealth"
+>;
 
 type SandboxEnvOptions = {
   daemonCommand?: (ssh: SshEndpoint) => readonly string[];
@@ -44,14 +52,30 @@ export function createSandboxEnv(
       if (typeof value !== "function") {
         return value;
       }
+      const call = async (args: unknown[]) => {
+        const env = currentEnv();
+        const method = Reflect.get(env, property) as (
+          ...a: unknown[]
+        ) => unknown;
+        return await method.apply(env, args);
+      };
       return async (...args: unknown[]) => {
         const release = sandbox.hold();
         try {
-          const env = currentEnv();
-          const method = Reflect.get(env, property) as (
-            ...a: unknown[]
-          ) => unknown;
-          return await method.apply(env, args);
+          let outcome = await settle(call(args));
+          const message = failureMessage(outcome);
+          if (
+            message !== undefined &&
+            LOST_FAILURES.some((prefix) => message.startsWith(prefix)) &&
+            (await sandbox.checkHealth()) === "recovered" &&
+            START_FAILURES.some((prefix) => message.startsWith(prefix))
+          ) {
+            outcome = await settle(call(args));
+          }
+          if (!outcome.ok) {
+            throw outcome.error;
+          }
+          return outcome.value;
         } finally {
           release();
         }
@@ -68,6 +92,34 @@ export function createSandboxEnv(
       return property in currentEnv();
     },
   });
+}
+
+type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
+
+async function settle(work: Promise<unknown>): Promise<Settled> {
+  try {
+    return { ok: true, value: await work };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+function failureMessage(outcome: Settled): string | undefined {
+  const error = outcome.ok ? returnedError(outcome.value) : outcome.error;
+  return error instanceof Error ? error.message : undefined;
+}
+
+function returnedError(value: unknown): unknown {
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "ok" in value &&
+    value.ok === false &&
+    "error" in value
+  ) {
+    return value.error;
+  }
+  return undefined;
 }
 
 function sshDaemonCommand(ssh: SshEndpoint): readonly string[] {
@@ -92,7 +144,7 @@ function sshDaemonCommand(ssh: SshEndpoint): readonly string[] {
     "LogLevel=ERROR",
     `${ssh.user}@${ssh.host}`,
     "--",
-    SANDBOX_DAEMON_PATH,
+    SANDBOX_DAEMON_WRAPPER_PATH,
   ];
 }
 

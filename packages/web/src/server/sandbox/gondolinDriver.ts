@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import {
+  accessSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Paths } from "../paths.ts";
 import { createAppBlockingHooks } from "./appBlockHooks.ts";
@@ -25,6 +33,9 @@ import { TMP_VM_DIR } from "./vmPaths.ts";
 
 type Gondolin = typeof import("@earendil-works/gondolin");
 type Vm = InstanceType<Gondolin["VM"]>;
+type VmInternals = { rootDisk: { path: string } | null };
+
+const EXIT_WAIT_MS = 5_000;
 
 export function createGondolinDriver(
   paths: GondolinStatePaths &
@@ -66,7 +77,7 @@ export function createGondolinDriver(
           ...(settings.accel === undefined ? {} : { accel: settings.accel }),
         },
         rootfs: { size: settings.diskSize },
-        tmpfs: { [TMP_VM_DIR]: { size: "50%" } },
+        tmpfs: { [TMP_VM_DIR]: { size: "25%" } },
         memory: settings.memory,
         cpus: settings.cpus,
         vfs: {
@@ -114,6 +125,13 @@ function wrapVm(vm: Vm): SandboxVm {
     closeIngress = undefined;
     await close?.();
   };
+  let saving: Promise<void> | undefined;
+  const save = (path: string) =>
+    (saving ??= (async () => {
+      await releaseIngress();
+      await releaseSsh();
+      await vm.checkpoint(path);
+    })());
   return {
     async exec(command) {
       const result = await vm.exec([...command]);
@@ -145,9 +163,33 @@ function wrapVm(vm: Vm): SandboxVm {
       return { host: access.host, port: access.port };
     },
     async checkpoint(path) {
-      await releaseIngress();
-      await releaseSsh();
-      await vm.checkpoint(path);
+      await save(path);
+    },
+    kill() {
+      const pid = vm.getHostPid();
+      if (pid !== null) {
+        process.kill(pid, "SIGKILL");
+      }
+    },
+    async salvage(path) {
+      const deadline = Date.now() + EXIT_WAIT_MS;
+      while (vm.getHostPid() !== null && Date.now() < deadline) {
+        await sleep(50);
+      }
+      await save(path);
+    },
+    moveDisk(path) {
+      const disk = (vm as unknown as VmInternals).rootDisk?.path;
+      if (disk === undefined || !existsSync(disk)) {
+        return false;
+      }
+      try {
+        renameSync(disk, path);
+      } catch {
+        copyFileSync(disk, path);
+        rmSync(disk, { force: true });
+      }
+      return true;
     },
     async close() {
       await releaseIngress().catch(() => undefined);

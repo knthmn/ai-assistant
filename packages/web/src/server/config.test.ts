@@ -24,7 +24,7 @@ describe("loadConfig", () => {
       memory: "2G",
       cpus: 2,
       diskSize: "16G",
-      idleStopSeconds: 21_600,
+      idleStopSeconds: 900,
       maxKeepAwakeMinutes: 1440,
       allowSoftwareEmulation: false,
     },

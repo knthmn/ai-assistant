@@ -5,8 +5,12 @@ REAL=/opt/agent-browser/node_modules/.bin/agent-browser
 
 case "${1:-}" in
   "" | -h | --help | help | -V | --version | skills | doctor) ;;
-  *) /app/bin/browser-desktop start ;;
+  *)
+    /app/bin/browser-desktop start
+    touch /run/browser-desktop/last-used
+    ;;
 esac
 
 export AGENT_BROWSER_CDP="${AGENT_BROWSER_CDP:-9222}"
+export AGENT_BROWSER_PIN_TAB="${AGENT_BROWSER_PIN_TAB:-1}"
 exec "$REAL" "$@"

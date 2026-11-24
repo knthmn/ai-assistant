@@ -12,8 +12,10 @@ export async function shutDown(
     timerScheduler: Pick<Cradle["timerScheduler"], "close">;
     webhookDelivery: Pick<Cradle["webhookDelivery"], "stop">;
     linkPreview: Pick<Cradle["linkPreview"], "stop">;
+    browserReminder: Pick<Cradle["browserReminder"], "stop">;
   },
 ) {
+  cradle.browserReminder.stop();
   try {
     await cradle.timerScheduler.close();
   } catch (error) {

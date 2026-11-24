@@ -6,6 +6,7 @@ import type { ChatEventDto } from "@/definitions/message.defn";
 import type { ThreadRef } from "@/definitions/thread.defn";
 import type { AgentHarness } from "@/server/agent/agentHarness";
 import type { Redactor } from "@/server/agent/redaction";
+import type { BrowserReminder } from "@/server/browser/BrowserReminder";
 import type { Config } from "@/server/config";
 import type { Drizzle } from "@/server/database/database";
 import type { ModelRuntime } from "@/server/models/ModelRuntime";
@@ -78,6 +79,8 @@ export type Cradle = {
     | "close"
     | "running"
     | "onStop"
+    | "onRecovered"
+    | "viewerOpen"
   >;
   chatEvents: EventPublisher<{ chat: ChatSignal }>;
   activityEvents: EventPublisher<{ activity: ActivityChangedEvent }>;
@@ -114,5 +117,6 @@ export type Cradle = {
   secret: SecretService;
   browser: SandboxBrowserService;
   timer: TimerService;
+  browserReminder: BrowserReminder;
   timerScheduler: Pick<TimerScheduler, "start" | "poke" | "close">;
 };

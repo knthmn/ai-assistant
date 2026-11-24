@@ -23,10 +23,71 @@ import { removeOrphanedFiles, stopOrphanedVms } from "./leftovers.ts";
 import { APP_BIN_VM_DIR } from "./vmPaths.ts";
 
 export const SANDBOX_DAEMON_PATH = "/usr/local/lib/ai-assistant/pi-env";
+export const SANDBOX_DAEMON_WRAPPER_PATH =
+  "/usr/local/lib/ai-assistant/pi-env-serve";
+const DAEMON_WRAPPER = [
+  "#!/bin/sh",
+  "echo 0 > /proc/self/oom_score_adj",
+  `exec ${SANDBOX_DAEMON_PATH} "$@"`,
+  "",
+].join("\n");
+const PROTECTED_PROCESSES = [
+  "sandboxd",
+  "sandboxssh",
+  "sandboxfs",
+  "sandboxingress",
+];
+const EARLYOOM_AVOID = [
+  ...PROTECTED_PROCESSES,
+  "sshd",
+  "sshd-session",
+  "pi-env",
+];
+export const MEMORY_SETUP_SCRIPT = [
+  "status=0",
+  "load_module() {",
+  "  dir=/lib/modules/$(uname -r)",
+  '  for file in $(awk -F\': *\' -v name="$1" \'$1 ~ "/" name "[.]ko" { print $1; n = split($2, deps, " "); for (i = 1; i <= n; i++) print deps[i] }\' "$dir/modules.dep" | tac); do',
+  '    module=$(basename "$file" | sed "s/[.]ko.*//; s/-/_/g")',
+  '    [ -d "/sys/module/$module" ] && continue',
+  '    case "$file" in',
+  '      *.gz) gzip -dc "$dir/$file" > /run/module.ko && insmod /run/module.ko || return 1 ;;',
+  '      *) insmod "$dir/$file" || return 1 ;;',
+  "    esac",
+  "  done",
+  "  rm -f /run/module.ko",
+  "}",
+  "if ! grep -q '^/dev/zram0 ' /proc/swaps; then",
+  "  if command -v insmod >/dev/null; then",
+  "    kb=$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)",
+  "    { [ -e /sys/block/zram0 ] || load_module zram; } && { echo zstd > /sys/block/zram0/comp_algorithm && echo $((kb * 512)) > /sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0; } || status=1",
+  "  else",
+  "    echo 'insmod is missing; skipping the zram swap' >&2",
+  "  fi",
+  "fi",
+  "sysctl -q -w vm.swappiness=100 || status=1",
+  `for name in ${PROTECTED_PROCESSES.join(" ")}; do`,
+  '  for pid in $(pgrep -x "$name"); do echo -1000 > "/proc/$pid/oom_score_adj" || status=1; done',
+  "done",
+  'if [ -s /run/sshd.pid ]; then echo -1000 > "/proc/$(cat /run/sshd.pid)/oom_score_adj" || status=1; fi',
+  "if ! pgrep -x earlyoom >/dev/null; then",
+  "  if command -v earlyoom >/dev/null; then",
+  `    setsid earlyoom -m 5 -s 10 --prefer '^(chromium|chrome)' --avoid '^(${EARLYOOM_AVOID.join("|")})$' >/var/log/earlyoom.log 2>&1 </dev/null &`,
+  "  else",
+  "    echo 'earlyoom is missing; skipping the low-memory killer' >&2",
+  "  fi",
+  "fi",
+  'exit "$status"',
+].join("\n");
 const SANDBOX_HOSTNAME = "sandbox";
 const GUEST_COMMAND_DIR = "/usr/local/bin";
 const CLOSE_TIMEOUT_MS = 30_000;
 const BEFORE_STOP_TIMEOUT_MS = 20_000;
+export const HEALTH_TIMEOUT_MS = 10_000;
+export const HEALTH_INTERVAL_MS = 5 * 60_000;
+const CHECKPOINT_TIMEOUT_MS = 120_000;
+const RECOVERED_CLOSE_TIMEOUT_MS = 10_000;
+const IDLE_CHECK_FAILURES_MAX = 3;
 const LONGEST_SOCKET_NAME = "gondolin-virtio-ingress-00000000.sock";
 const MAX_SOCKET_PATH_BYTES = 107;
 
@@ -51,6 +112,7 @@ type SandboxPaths = Pick<
   | "sandboxCurrentImageFile"
   | "sandboxRootDisk"
   | "sandboxOrphanedRootDisk"
+  | "sandboxCrashedRootDisk"
   | "sandboxTemp"
   | "root"
 >;
@@ -65,6 +127,7 @@ type SandboxDeps = {
   ingressPort?: number;
   beforeStop?: (vm: SandboxVm) => Promise<void>;
   beforeStopTimeoutMs?: number;
+  idleBlocker?: (vm: SandboxVm) => Promise<boolean>;
   closeTimeoutMs?: number;
   leftovers?: Leftovers;
   platform?: NodeJS.Platform;
@@ -104,8 +167,24 @@ type State =
   | { kind: "stopped" }
   | { kind: "booting"; promise: Promise<Running> }
   | { kind: "running"; running: Running }
-  | { kind: "stopping"; promise: Promise<void> }
+  | { kind: "stopping"; promise: Promise<void>; recovery: boolean }
   | { kind: "closed" };
+
+type SandboxHealth = "ok" | "recovered" | "stopped";
+
+class IdleCheckTimeoutError extends Error {
+  constructor() {
+    super("The open-tab check timed out");
+    this.name = "IdleCheckTimeoutError";
+  }
+}
+
+class SaveTimeoutError extends Error {
+  constructor() {
+    super("The save timed out");
+    this.name = "SaveTimeoutError";
+  }
+}
 
 export class Sandbox {
   #state: State = { kind: "stopped" };
@@ -116,7 +195,11 @@ export class Sandbox {
   #cleanedLeftovers = false;
   #closing: Promise<void> | undefined;
   #activityChanged: (() => void) | undefined;
+  #healthTimer: ReturnType<typeof setInterval> | undefined;
+  #healthCheck: Promise<SandboxHealth> | undefined;
+  #idleCheckFailures = 0;
   readonly #stopListeners = new Set<() => void>();
+  readonly #recoveredListeners = new Set<(reason: string) => void>();
 
   constructor(private readonly deps: SandboxDeps) {}
 
@@ -150,6 +233,7 @@ export class Sandbox {
             (running) => {
               if (this.#state.kind === "booting") {
                 this.#state = { kind: "running", running };
+                this.#startHealthChecks();
                 this.#scheduleIdleStop();
               }
             },
@@ -176,6 +260,55 @@ export class Sandbox {
   public onStop(listener: () => void): () => void {
     this.#stopListeners.add(listener);
     return () => this.#stopListeners.delete(listener);
+  }
+
+  public onRecovered(listener: (reason: string) => void): () => void {
+    this.#recoveredListeners.add(listener);
+    return () => this.#recoveredListeners.delete(listener);
+  }
+
+  public checkHealth(): Promise<SandboxHealth> {
+    this.#healthCheck ??= this.#checkHealth().finally(() => {
+      this.#healthCheck = undefined;
+    });
+    return this.#healthCheck;
+  }
+
+  async #checkHealth(): Promise<SandboxHealth> {
+    const state = this.#state;
+    if (state.kind === "stopping" && state.recovery) {
+      await state.promise;
+      return "recovered";
+    }
+    if (state.kind !== "running") {
+      return "stopped";
+    }
+    const { vm } = state.running;
+    const reason = await probe(vm);
+    if (reason === undefined) {
+      return "ok";
+    }
+    const current = this.#state;
+    if (current.kind !== "running" || current.running.vm !== vm) {
+      return this.#checkHealth();
+    }
+    await this.#recover(reason);
+    return "recovered";
+  }
+
+  #startHealthChecks() {
+    this.#stopHealthChecks();
+    this.#healthTimer = setInterval(() => {
+      void this.checkHealth();
+    }, HEALTH_INTERVAL_MS);
+    this.#healthTimer.unref();
+  }
+
+  #stopHealthChecks() {
+    if (this.#healthTimer !== undefined) {
+      clearInterval(this.#healthTimer);
+      this.#healthTimer = undefined;
+    }
   }
 
   public hold(): () => void {
@@ -207,6 +340,10 @@ export class Sandbox {
     };
   }
 
+  public viewerOpen(): boolean {
+    return this.#viewers > 0;
+  }
+
   public awakeUntil(): Date | undefined {
     return this.#awakeUntilMs === undefined || this.#awakeUntilMs <= Date.now()
       ? undefined
@@ -225,6 +362,7 @@ export class Sandbox {
 
   async #close() {
     this.#cancelIdleStop();
+    this.#stopHealthChecks();
     await this.#waitForIdle(this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS);
     for (;;) {
       const state = this.#state;
@@ -286,10 +424,60 @@ export class Sandbox {
   }
 
   #idleExpired() {
-    if (this.#busy() || this.#state.kind !== "running") {
+    const state = this.#state;
+    if (this.#busy() || state.kind !== "running") {
       return;
     }
-    void this.#stop();
+    const blocker = this.deps.idleBlocker;
+    if (blocker === undefined) {
+      void this.#stop();
+      return;
+    }
+    const { vm } = state.running;
+    void this.#checkIdleBlocker(blocker, vm);
+  }
+
+  async #checkIdleBlocker(
+    blocker: (vm: SandboxVm) => Promise<boolean>,
+    vm: SandboxVm,
+  ) {
+    let outcome: "blocked" | "free" | "timeout";
+    try {
+      outcome = (await withTimeout(
+        blocker(vm),
+        HEALTH_TIMEOUT_MS,
+        () => new IdleCheckTimeoutError(),
+      ))
+        ? "blocked"
+        : "free";
+      this.#idleCheckFailures = 0;
+    } catch (error) {
+      if (error instanceof IdleCheckTimeoutError) {
+        outcome = "timeout";
+      } else {
+        this.#idleCheckFailures++;
+        const giveUp = this.#idleCheckFailures >= IDLE_CHECK_FAILURES_MAX;
+        this.deps.logger.warn(
+          { err: error, failures: this.#idleCheckFailures },
+          giveUp
+            ? "Could not check whether the sandbox may stop; stopping it after repeated failures"
+            : "Could not check whether the sandbox may stop; checking again later",
+        );
+        outcome = giveUp ? "free" : "blocked";
+      }
+    }
+    if (!this.#mayStopIdle(vm)) {
+      return;
+    }
+    if (outcome === "timeout") {
+      if ((await this.checkHealth()) === "ok" && this.#mayStopIdle(vm)) {
+        void this.#stop();
+      }
+    } else if (outcome === "blocked") {
+      this.#scheduleIdleStop();
+    } else {
+      void this.#stop();
+    }
   }
 
   #cancelIdleStop() {
@@ -299,13 +487,137 @@ export class Sandbox {
     }
   }
 
+  #mayStopIdle(vm: SandboxVm): boolean {
+    const state = this.#state;
+    return (
+      state.kind === "running" &&
+      state.running.vm === vm &&
+      !this.#busy() &&
+      this.#idleTimer === undefined &&
+      this.#closing === undefined
+    );
+  }
+
   #stop(): Promise<void> {
     const state = this.#state;
     if (state.kind !== "running") {
       return Promise.resolve();
     }
     const { vm } = state.running;
+    this.#leaveRunning();
+    const started = Date.now();
+    return this.#setStopping(this.#save(vm, started), false);
+  }
+
+  async #save(vm: SandboxVm, started: number): Promise<void> {
+    const { logger, paths } = this.deps;
+    if (!(await this.#beforeStop(vm))) {
+      const reason = await probe(vm);
+      if (reason !== undefined) {
+        await this.#salvage(
+          vm,
+          `the browser stop timed out and ${reason}`,
+          started,
+        );
+        return;
+      }
+    }
+    try {
+      await withTimeout(
+        vm.checkpoint(paths.sandboxRootDisk),
+        CHECKPOINT_TIMEOUT_MS,
+        () => new SaveTimeoutError(),
+      );
+      // bearer:disable javascript_lang_logger_leak
+      logger.info(
+        {
+          durationMs: Date.now() - started,
+          bytes: statSync(paths.sandboxRootDisk).size,
+        },
+        "Saved and stopped the sandbox",
+      );
+    } catch (error) {
+      if (error instanceof SaveTimeoutError) {
+        await this.#salvage(vm, "the save timed out", started);
+        return;
+      }
+      // bearer:disable javascript_lang_logger_leak
+      logger.error(
+        { err: error },
+        "Could not save the sandbox; changes since the last save are lost",
+      );
+      await vm.close().catch(() => undefined);
+    }
+  }
+
+  #recover(reason: string): Promise<void> {
+    const state = this.#state;
+    if (state.kind !== "running") {
+      return Promise.resolve();
+    }
+    const { vm } = state.running;
+    this.#leaveRunning();
+    return this.#setStopping(this.#salvage(vm, reason, Date.now()), true);
+  }
+
+  async #salvage(vm: SandboxVm, reason: string, started: number) {
+    const { logger, paths } = this.deps;
+    try {
+      vm.kill();
+    } catch (error) {
+      // bearer:disable javascript_lang_logger_leak
+      logger.warn({ err: error }, "Could not kill the sandbox VM");
+    }
+    try {
+      await withTimeout(
+        vm.salvage(paths.sandboxRootDisk),
+        CHECKPOINT_TIMEOUT_MS,
+        () => new SaveTimeoutError(),
+      );
+      // bearer:disable javascript_lang_logger_leak
+      logger.error(
+        { reason, durationMs: Date.now() - started },
+        "The sandbox stopped answering; it was killed and its disk saved",
+      );
+    } catch (error) {
+      let movedTo: string | undefined;
+      try {
+        if (vm.moveDisk(paths.sandboxCrashedRootDisk)) {
+          movedTo = paths.sandboxCrashedRootDisk;
+        }
+      } catch (moveError) {
+        // bearer:disable javascript_lang_logger_leak
+        logger.warn(
+          { err: moveError },
+          "Could not move the sandbox disk aside",
+        );
+      }
+      // bearer:disable javascript_lang_logger_leak
+      logger.error(
+        { err: error, reason, movedTo, durationMs: Date.now() - started },
+        "The sandbox stopped answering and was killed, but its disk could not be saved; the next start uses the last save",
+      );
+      await withTimeout(
+        vm.close(),
+        RECOVERED_CLOSE_TIMEOUT_MS,
+        () => new Error("Closing the VM timed out"),
+      ).catch(() => undefined);
+    }
+    for (const listener of this.#recoveredListeners) {
+      try {
+        listener(reason);
+      } catch (error) {
+        // bearer:disable javascript_lang_logger_leak
+        logger.warn({ err: error }, "A sandbox recovery listener failed");
+      }
+    }
+  }
+
+  #leaveRunning() {
     this.#awakeUntilMs = undefined;
+    this.#idleCheckFailures = 0;
+    this.#cancelIdleStop();
+    this.#stopHealthChecks();
     for (const listener of this.#stopListeners) {
       try {
         listener();
@@ -313,46 +625,32 @@ export class Sandbox {
         this.deps.logger.warn({ err: error }, "A sandbox stop listener failed");
       }
     }
-    const started = Date.now();
-    const promise = this.#beforeStop(vm)
-      .then(() => vm.checkpoint(this.deps.paths.sandboxRootDisk))
-      .then(
-        () => {
-          this.deps.logger.info(
-            {
-              durationMs: Date.now() - started,
-              bytes: statSync(this.deps.paths.sandboxRootDisk).size,
-            },
-            "Saved and stopped the sandbox",
-          );
-        },
-        async (error: unknown) => {
-          this.deps.logger.error(
-            { err: error },
-            "Could not save the sandbox; changes since the last save are lost",
-          );
-          await vm.close().catch(() => undefined);
-        },
-      );
-    const stopping = promise.finally(() => {
+  }
+
+  #setStopping(work: Promise<void>, recovery: boolean): Promise<void> {
+    const stopping = work.finally(() => {
       if (this.#state.kind === "stopping" && this.#state.promise === stopping) {
         this.#state = { kind: "stopped" };
       }
     });
-    this.#state = { kind: "stopping", promise: stopping };
+    this.#state = { kind: "stopping", promise: stopping, recovery };
     return stopping;
   }
 
-  async #beforeStop(vm: SandboxVm): Promise<void> {
+  async #beforeStop(vm: SandboxVm): Promise<boolean> {
     const hook = this.deps.beforeStop;
     if (hook === undefined) {
-      return;
+      return true;
     }
+    let timedOut = false;
     try {
       await withTimeout(
         hook(vm),
         this.deps.beforeStopTimeoutMs ?? BEFORE_STOP_TIMEOUT_MS,
-        "The stop preparation timed out",
+        () => {
+          timedOut = true;
+          return new Error("The stop preparation timed out");
+        },
       );
     } catch (error) {
       this.deps.logger.warn(
@@ -360,6 +658,7 @@ export class Sandbox {
         "Could not prepare the sandbox for stopping",
       );
     }
+    return !timedOut;
   }
 
   async #boot(): Promise<Running> {
@@ -405,6 +704,7 @@ export class Sandbox {
     try {
       await this.#prepare(vm, source);
       const ssh = await vm.enableSsh();
+      await this.#setUpMemory(vm);
       const ingress =
         this.deps.ingressPort === undefined
           ? undefined
@@ -488,7 +788,40 @@ export class Sandbox {
     ].join("\n");
     await checkedExec(vm, ["/bin/sh", "-c", script]);
     await vm.writeFile(SANDBOX_DAEMON_PATH, readFileSync(this.deps.daemonFile));
-    await checkedExec(vm, ["chmod", "755", SANDBOX_DAEMON_PATH]);
+    await vm.writeFile(
+      SANDBOX_DAEMON_WRAPPER_PATH,
+      new TextEncoder().encode(DAEMON_WRAPPER),
+    );
+    await checkedExec(vm, [
+      "chmod",
+      "755",
+      SANDBOX_DAEMON_PATH,
+      SANDBOX_DAEMON_WRAPPER_PATH,
+    ]);
+  }
+
+  async #setUpMemory(vm: SandboxVm) {
+    const { logger } = this.deps;
+    try {
+      const result = await vm.exec(["/bin/sh", "-c", MEMORY_SETUP_SCRIPT]);
+      const stderr = result.stderr.trim();
+      if (result.exitCode !== 0) {
+        // bearer:disable javascript_lang_logger_leak
+        logger.warn(
+          { exitCode: result.exitCode, stderr },
+          "Could not set up the sandbox swap and low-memory killer",
+        );
+      } else if (stderr !== "") {
+        // bearer:disable javascript_lang_logger_leak
+        logger.info({ stderr }, "The sandbox memory setup skipped a step");
+      }
+    } catch (error) {
+      // bearer:disable javascript_lang_logger_leak
+      logger.warn(
+        { err: error },
+        "Could not set up the sandbox swap and low-memory killer",
+      );
+    }
   }
 
   #cleanLeftoversOnce() {
@@ -537,10 +870,25 @@ async function checkedExec(vm: SandboxVm, command: readonly string[]) {
   }
 }
 
+async function probe(vm: SandboxVm): Promise<string | undefined> {
+  try {
+    const result = await withTimeout(
+      vm.exec(["true"]),
+      HEALTH_TIMEOUT_MS,
+      () => new Error("the health check timed out"),
+    );
+    return result.exitCode === 0
+      ? undefined
+      : `the health check exited with code ${String(result.exitCode)}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 async function withTimeout<T>(
   work: Promise<T>,
   timeoutMs: number,
-  message: string,
+  timeoutError: () => Error,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -548,7 +896,7 @@ async function withTimeout<T>(
       work,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
-          reject(new Error(message));
+          reject(timeoutError());
         }, timeoutMs);
       }),
     ]);

@@ -56,6 +56,7 @@ describe("shutDown", () => {
       timerScheduler,
       webhookDelivery,
       linkPreview,
+      browserReminder: { stop: vi.fn() },
       logger: pino({ level: "silent" }),
     });
 

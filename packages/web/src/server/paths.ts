@@ -43,6 +43,7 @@ export function getPaths(dataDir: string) {
     sandboxCurrentImageFile: join(sandboxImages, "current"),
     sandboxRootDisk: join(sandboxLocal, "root.qcow2"),
     sandboxOrphanedRootDisk: join(sandboxLocal, "root.qcow2.orphaned"),
+    sandboxCrashedRootDisk: join(sandboxLocal, "crashed.qcow2"),
     sandboxGondolinImages: join(sandboxGondolin, "images"),
     sandboxGondolinHelpers: join(sandboxGondolin, "helpers"),
     sandboxGondolinSessions: join(sandboxGondolin, "sessions"),

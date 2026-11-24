@@ -55,14 +55,19 @@ import type { MessageEditError } from "@/server/services/MessageService";
 import { userTimeZone } from "@/server/timers/schedule";
 import { checkImageReferences } from "@/server/uploads/imageReferences";
 
+export const SANDBOX_RECOVERED_TEXT =
+  "The machine stopped answering and was restarted. Work since the last save may be incomplete.";
+
 export class AssistantService {
   #started: Promise<void> | undefined;
   #isStarted = false;
   #status: AgentStatus = IDLE_AGENT_STATUS;
   #lastPlaced: string | undefined;
+  #watchingSandbox = false;
   constructor(private deps: Cradle) {}
 
   public start(): Promise<void> {
+    this.#watchSandbox();
     void this.deps.link.backfill();
     this.deps.linkPreview.start();
     this.#started ??= this.#extensions()
@@ -79,6 +84,7 @@ export class AssistantService {
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
+        this.deps.browserReminder.start();
       })
       .catch((error: unknown) => {
         this.#started = undefined;
@@ -89,6 +95,24 @@ export class AssistantService {
 
   public isStarted(): boolean {
     return this.#isStarted;
+  }
+
+  #watchSandbox() {
+    if (this.#watchingSandbox) return;
+    this.#watchingSandbox = true;
+    this.deps.sandbox.onRecovered((reason) => {
+      try {
+        this.deps.activity.append({
+          level: "warning",
+          text: `${SANDBOX_RECOVERED_TEXT} Reason: ${reason}.`,
+        });
+      } catch (error) {
+        this.deps.logger.error(
+          { err: error },
+          "Could not log the sandbox recovery to Activity",
+        );
+      }
+    });
   }
 
   async #extensions(): Promise<Extension[]> {

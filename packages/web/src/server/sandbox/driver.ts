@@ -33,6 +33,9 @@ export interface SandboxVm {
   enableSsh(): Promise<SshEndpoint>;
   enableIngress(guestPort: number): Promise<IngressEndpoint>;
   checkpoint(path: string): Promise<void>;
+  kill(): void;
+  salvage(path: string): Promise<void>;
+  moveDisk(path: string): boolean;
   close(): Promise<void>;
 }
 

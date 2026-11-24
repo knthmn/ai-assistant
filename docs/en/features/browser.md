@@ -20,12 +20,16 @@ The page says the browser is not running until the assistant uses it. The page n
 
 The assistant controls Chromium with the [agent-browser](https://github.com/vercel-labs/agent-browser) CLI in `bash`. The first command starts a KasmVNC display, openbox and Chromium in the VM. `agent-browser skills get core` prints the guide for the CLI.
 
-The browser stays open until the VM stops, `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) after the last use of the machine, so you have time to take over on the same page. An open viewer also keeps the VM up, but does not delay a server shutdown. When the VM stops, the browser closes and the page shows it as not running.
+Open tabs keep the VM up. The VM stops `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) after the last use of the machine only when the browser has no open tabs. A tab with an empty page or the new tab page does not count. So you have time to take over on the same page, and the browser stays open until the assistant closes its tabs. An open viewer also keeps the VM up, but does not delay a server shutdown. When the VM stops, the browser closes and the page shows it as not running.
+
+Each agent passes its own session to agent-browser (`main` for the assistant, its name for a subagent, `helper-<number>` for a helper), and each session works in its own tab, so the assistant and its subagents do not change each other's pages. This is an instruction to the model, not a lock. The assistant closes a tab with `agent-browser --session <name> tab close` when its task no longer needs it. `agent-browser close` stops only the session's helper process and leaves its tab open.
+
+While the VM runs with open tabs, no viewer is open and nobody used the browser for {{browser.reminder}}, the server reminds the assistant at most once every {{browser.reminder}}. The reminder lists each tab with its session, title and address. By default, the assistant closes the tabs that no running work needs, but keeps tabs with unsaved work such as a half-filled form. If it keeps tabs, it sends you one message that lists them and says why. If it closes all of them, it only logs this to Monitoring > Activity. To change this, write it in your [instructions](instructions.md), for example "Never close browser tabs on your own; ask me first."
 
 What stays between restarts:
 
 - The profile is in `/app/browser/profile` (`persist/browser/` on the host). Logins and cookies stay and are backed up. Before the VM saves its disk, the server closes Chromium, so the latest cookies are written.
-- Open tabs come back the next time the assistant uses the browser. Page state, such as a half-filled form, does not.
+- Open tabs do not come back. After a stop, the browser starts with the new tab page. Page state, such as a half-filled form, is lost too.
 
 Downloads go to `/root/Downloads`. To give you a file, the assistant attaches it to a message. Chromium's password manager is off. The assistant types passwords with secret bindings, for example `agent-browser fill @e3 "$PASSWORD"` (see [Secrets](secrets.md)). It never asks for them in the chat.
 
@@ -42,12 +46,11 @@ The browser has the same network rules as the VM (see [The assistant's machine](
 - Viewer access without a sign-in. The relay checks the session when it connects and again at an interval of {{browser.viewerSessionCheck}}.
 - Other processes and pages in the VM that try to connect to the display. They do not have the viewer password.
 - Browser requests to the app and to private networks.
-- A VM that stays up forever because of the browser.
 
 ### What it does not protect against
 
 - Logins in backups. Chromium has no keyring in the VM, so the cookies in the backup are not encrypted. Anyone with a backup can use the saved sessions. To sign out of everything, stop the server and delete `persist/browser/`.
-- Open pages while the VM runs. Tabs keep their logged-in sessions until the VM stops: `sandbox.idleStopSeconds` after the last use, or later while the viewer is open or the assistant keeps the machine awake.
+- Open pages while the VM runs. Tabs keep their logged-in sessions, and keep the VM up, until the assistant closes them. The VM then stops `sandbox.idleStopSeconds` after the last use, or later while the viewer is open or the assistant keeps the machine awake.
 - You and the assistant at the same time. There is no lock. The chat is the only coordination.
 - Prompt injection from page content. The assistant treats pages as data, but this is a rule for the model.
 - Sites that detect automation, passkeys and hardware security keys. The VM has no authenticator.

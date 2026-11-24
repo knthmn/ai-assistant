@@ -32,8 +32,9 @@ ENV PATH=/root/.local/share/mise/shims:/root/.local/bin:/usr/local/sbin:/usr/loc
 
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    build-essential ca-certificates curl e2fsprogs fd-find file git jq less \
-    openssh-server procps psmisc python3 python3-pip python3-venv ripgrep \
+    build-essential ca-certificates curl e2fsprogs earlyoom fd-find file git \
+    jq kmod less openssh-server procps psmisc python3 python3-pip \
+    python3-venv ripgrep \
     tzdata unzip wget xz-utils zip \
   && rm -rf /var/lib/apt/lists/*
 
