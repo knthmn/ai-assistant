@@ -27,6 +27,7 @@ describe("loadConfig", () => {
       idleStopSeconds: 900,
       maxKeepAwakeMinutes: 1440,
       allowSoftwareEmulation: false,
+      allowedInternalHosts: [],
     },
     nativeApps: { android: [] },
     linkPreviews: { enabled: true },
@@ -72,6 +73,26 @@ describe("loadConfig", () => {
       }),
     );
     expect(() => loadConfig(paths)).toThrow("sha256CertFingerprints");
+  });
+
+  it("normalizes allowed internal hosts and rejects addresses and local names", async () => {
+    await writeFile(
+      paths.configFile,
+      JSON.stringify({
+        sandbox: { allowedInternalHosts: ["Vault.Example.com."] },
+      }),
+    );
+    expect(loadConfig(paths).sandbox.allowedInternalHosts).toEqual([
+      "vault.example.com",
+    ]);
+
+    for (const host of ["10.0.0.5", "nas", "nas.local", "*.example.com"]) {
+      await writeFile(
+        paths.configFile,
+        JSON.stringify({ sandbox: { allowedInternalHosts: [host] } }),
+      );
+      expect(() => loadConfig(paths)).toThrow("allowedInternalHosts");
+    }
   });
 
   it("rejects unknown sandbox keys", async () => {

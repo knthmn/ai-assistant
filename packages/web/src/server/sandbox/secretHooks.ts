@@ -19,7 +19,7 @@ export type SecretHookSource = Pick<
   "ensureOAuth" | "list" | "revision" | "onChange"
 >;
 
-type SecretHookSdk = {
+export type SecretHookSdk = {
   createHttpHooks: (options: CreateHttpHooksOptions) => CreateHttpHooksResult;
   HttpRequestBlockedError: new (message?: string) => Error;
 };
@@ -29,6 +29,7 @@ const SECURE_PROTOCOLS = new Set(["https:", "wss:"]);
 export function createSecretHttpHooks(
   sdk: SecretHookSdk,
   secrets: SecretHookSource,
+  allowedInternalHosts: readonly string[] | undefined = [],
 ): HttpHooks {
   const history = new Map<string, string[]>();
   const revealedValues = new Set<string>();
@@ -99,6 +100,7 @@ export function createSecretHttpHooks(
 
     const { httpHooks, secretManager } = sdk.createHttpHooks({
       secretPlaceholderMode: "unique",
+      allowedInternalHosts: [...allowedInternalHosts],
       replaceSecretsInQuery: true,
       secrets: Object.fromEntries(
         steps.map((step) => [

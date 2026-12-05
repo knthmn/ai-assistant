@@ -10,7 +10,6 @@ import {
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Paths } from "../paths.ts";
-import { createAppBlockingHooks } from "./appBlockHooks.ts";
 import {
   BROWSER_PROXY_HOST,
   BROWSER_PROXY_PORT,
@@ -27,7 +26,8 @@ import {
   configureGondolinState,
   type GondolinStatePaths,
 } from "./gondolinState.ts";
-import { createSecretHttpHooks, type SecretHookSource } from "./secretHooks.ts";
+import type { SecretHookSource } from "./secretHooks.ts";
+import { createVmHttpHooks } from "./vmHttpHooks.ts";
 import { vmMounts } from "./vmMounts.ts";
 import { TMP_VM_DIR } from "./vmPaths.ts";
 
@@ -42,13 +42,14 @@ export function createGondolinDriver(
     Pick<Paths, "sandboxGondolinCerts" | "sandboxTemp">,
   secrets: SecretHookSource,
   appOrigin: string,
+  allowedInternalHosts: readonly string[] = [],
 ): SandboxDriver {
   configureGondolinState(paths);
   process.env["TMPDIR"] = paths.sandboxTemp;
   const mitmCertDir = paths.sandboxGondolinCerts;
   let sdk: Promise<Gondolin> | undefined;
   const loadSdk = () => (sdk ??= import("@earendil-works/gondolin"));
-  let httpHooks: ReturnType<typeof createAppBlockingHooks> | undefined;
+  let httpHooks: ReturnType<typeof createVmHttpHooks> | undefined;
   let browserProxy: Promise<BrowserProxy> | undefined;
 
   return {
@@ -59,16 +60,17 @@ export function createGondolinDriver(
     async boot(source, settings) {
       const gondolin = await loadSdk();
       const { VM, VmCheckpoint, RealFSProvider, ReadonlyProvider } = gondolin;
-      httpHooks ??= createAppBlockingHooks(
-        createSecretHttpHooks(gondolin, secrets),
-        { origin: appOrigin },
-      );
-      browserProxy ??= startBrowserProxy({ origin: appOrigin }).catch(
-        (error: unknown) => {
-          browserProxy = undefined;
-          throw error;
-        },
-      );
+      httpHooks ??= createVmHttpHooks(gondolin, secrets, {
+        origin: appOrigin,
+        allowedInternalHosts,
+      });
+      browserProxy ??= startBrowserProxy({
+        origin: appOrigin,
+        allowedInternalHosts,
+      }).catch((error: unknown) => {
+        browserProxy = undefined;
+        throw error;
+      });
       const { port: proxyPort } = await browserProxy;
       const options = {
         sandbox: {

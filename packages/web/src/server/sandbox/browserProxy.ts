@@ -25,6 +25,7 @@ export type BrowserProxyOptions = {
   logger?: Pick<Logger, "debug">;
   resolve?: Resolve;
   interfaceAddresses?: () => string[];
+  allowedInternalHosts?: readonly string[];
   connect?: (address: string, port: number) => Socket;
 };
 

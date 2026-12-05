@@ -1,10 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
+import ipaddr from "ipaddr.js";
 import * as z from "zod";
 
+import { isLocalName, normalizeHostname } from "@/server/net/addresses";
 import type { Paths } from "@/server/paths";
 
 export const MAX_KEEP_AWAKE_MINUTES_LIMIT = 10_080;
+
+const internalHostSchema = z
+  .hostname()
+  .transform(normalizeHostname)
+  .refine((host) => !ipaddr.isValid(host) && !isLocalName(host), {
+    message: "Expected a fully qualified host name",
+  });
 
 const sandboxConfigSchema = z
   .object({
@@ -18,6 +27,7 @@ const sandboxConfigSchema = z
       .max(MAX_KEEP_AWAKE_MINUTES_LIMIT)
       .default(1440),
     allowSoftwareEmulation: z.boolean().default(false),
+    allowedInternalHosts: z.array(internalHostSchema).default([]),
   })
   .strict();
 

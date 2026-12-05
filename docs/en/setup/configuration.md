@@ -43,6 +43,9 @@ The `sandbox` block sets the assistant's machine:
 | `idleStopSeconds`        | {{sandbox.idleStop}}               | The VM stops after this time without use, unless the browser has open tabs.                       |
 | `maxKeepAwakeMinutes`    | {{sandbox.maxKeepAwake}}           | The longest keep-awake time the assistant can set at once. At most {{sandbox.maxKeepAwakeLimit}}. |
 | `allowSoftwareEmulation` | {{sandbox.allowSoftwareEmulation}} | Run the VM without hardware acceleration, about ten times slower.                                 |
+| `allowedInternalHosts`   | {{sandbox.allowedInternalHosts}}   | Host names that the VM can reach on private addresses. See below.                                 |
+
+`allowedInternalHosts` lists exact host names, for example `["vault.example.com"]`, with no wildcards. The VM can then reach these names on ports 80 and 443 when they resolve to a private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), shared (`100.64.0.0/10`, used by Tailscale) or unique local IPv6 address. The browser reaches them on port 443. Use it for self-hosted services that the server's DNS points to a LAN or VPN address. Loopback, link-local, the addresses of the machine the server runs on (in Docker, the container) and the app's host name stay blocked. In Docker, the Docker host's own LAN or VPN addresses are not blocked, so a listed name that points to the Docker host reaches every service on its ports 80 and 443 that answers for that name. List only names whose DNS you control.
 
 The `nativeApps` block lists the native apps that may use the server's passkeys and links. Each entry in `android` has the `packageName` of the app and the `sha256CertFingerprints` of its signing certificates, as upper-case hex pairs separated by colons. The server serves them in `/.well-known/assetlinks.json` and accepts passkey sign-ins from these apps. See [Android app](android-app.md).
 

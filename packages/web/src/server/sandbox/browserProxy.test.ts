@@ -36,11 +36,13 @@ async function start(
   addresses: Record<string, string[]> = {
     "example.com": [PUBLIC_ADDRESS],
   },
+  allowedInternalHosts: string[] = [],
 ) {
   const echoPort = await startEchoUpstream();
   proxy = await startBrowserProxy({
     origin: "https://assistant.example",
     interfaceAddresses: () => ["198.51.100.7"],
+    allowedInternalHosts,
     resolve: (host) =>
       Promise.resolve(
         (addresses[host] ?? []).map((address) => ({
@@ -103,6 +105,32 @@ describe("startBrowserProxy", () => {
 
     expect(response).toMatch(/^HTTP\/1\.1 (403|400)/);
     expect(connected).toEqual([]);
+  });
+
+  it("tunnels to private addresses of allowed internal hosts only", async () => {
+    const hosts = {
+      "vault.example": ["100.64.0.2"],
+      "loopback.example": ["127.0.0.2"],
+      "self.example": ["198.51.100.7"],
+      "other.example": ["192.168.1.10"],
+    };
+    const { port } = await start(hosts, [
+      "vault.example",
+      "loopback.example",
+      "self.example",
+    ]);
+
+    expect(await request(port, connectTo("vault.example:443", "ping"))).toBe(
+      "HTTP/1.1 200 Connection Established\r\n\r\nping",
+    );
+    expect(connected).toEqual([{ address: "100.64.0.2", port: 443 }]);
+
+    for (const host of ["loopback.example", "self.example", "other.example"]) {
+      expect(await request(port, connectTo(`${host}:443`))).toMatch(
+        /^HTTP\/1\.1 403/,
+      );
+    }
+    expect(connected).toHaveLength(1);
   });
 
   it("refuses plain proxy requests", async () => {

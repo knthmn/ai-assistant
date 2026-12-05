@@ -1,4 +1,4 @@
-import type { HttpHooks } from "@earendil-works/gondolin";
+import { createHttpHooks, type HttpHooks } from "@earendil-works/gondolin";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createAppBlockingHooks } from "./appBlockHooks.ts";
@@ -18,11 +18,13 @@ function hooks(
     origin?: string;
     interfaces?: string[];
     inner?: HttpHooks;
+    allowedInternalHosts?: string[];
   } = {},
 ) {
   return createAppBlockingHooks(options.inner ?? {}, {
     origin: options.origin ?? "https://assistant.example",
     interfaceAddresses: () => options.interfaces ?? ["198.51.100.7"],
+    allowedInternalHosts: options.allowedInternalHosts ?? [],
   });
 }
 
@@ -72,6 +74,49 @@ describe("createAppBlockingHooks", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("allows private addresses only for allowed internal hosts", async () => {
+    const allowedInternalHosts = ["vault.example", "assistant.example"];
+    const blocking = hooks({
+      allowedInternalHosts,
+      interfaces: ["198.51.100.7", "172.18.0.10", "127.0.0.1"],
+      inner: createHttpHooks({ allowedInternalHosts }).httpHooks,
+    });
+
+    for (const address of [
+      "100.64.0.2",
+      "192.168.1.10",
+      "fd7a:115c:a1e0::1",
+      "::ffff:10.0.0.5",
+    ]) {
+      expect(await blocking.isIpAllowed?.(ip("VAULT.example", address))).toBe(
+        true,
+      );
+      expect(await blocking.isIpAllowed?.(ip("other.example", address))).toBe(
+        false,
+      );
+    }
+    for (const address of [
+      "127.0.0.2",
+      "::1",
+      "169.254.169.254",
+      "0.0.0.0",
+      "172.18.0.10",
+    ]) {
+      expect(await blocking.isIpAllowed?.(ip("vault.example", address))).toBe(
+        false,
+      );
+    }
+    expect(
+      await blocking.isIpAllowed?.(ip("assistant.example", "10.0.0.5")),
+    ).toBe(false);
+    expect(
+      await blocking.isIpAllowed?.({
+        ...ip("vault.example", "10.0.0.5"),
+        port: 8080,
+      }),
+    ).toBe(false);
   });
 
   it("keeps the decisions of the inner hooks", async () => {

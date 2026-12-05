@@ -188,6 +188,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "sandbox.cpus": `\`${String(sandboxDefaults.cpus)}\``,
   "sandbox.diskSize": `\`${sandboxDefaults.diskSize}\``,
   "sandbox.allowSoftwareEmulation": `\`${String(sandboxDefaults.allowSoftwareEmulation)}\``,
+  "sandbox.allowedInternalHosts": `\`${JSON.stringify(sandboxDefaults.allowedInternalHosts)}\``,
   "sandbox.idleStop": formatDuration(sandboxDefaults.idleStopSeconds * 1000),
   "sandbox.healthCheck": formatDuration(HEALTH_INTERVAL_MS),
   "sandbox.healthTimeout": formatDuration(HEALTH_TIMEOUT_MS),

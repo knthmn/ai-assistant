@@ -8,6 +8,7 @@ import {
   hostInterfaceAddresses,
   isLocalName,
   normalizeAddress,
+  normalizeHostname,
   urlHostname,
 } from "@/server/net/addresses";
 
@@ -23,6 +24,22 @@ export function publicAddress(address: string): boolean {
   } catch {
     return false;
   }
+}
+
+const INTERNAL_RANGES = new Set(["private", "carrierGradeNat", "uniqueLocal"]);
+
+export function internalAddress(address: string): boolean {
+  try {
+    return INTERNAL_RANGES.has(ipaddr.process(address).range());
+  } catch {
+    return false;
+  }
+}
+
+export function createHostMatcher(hosts: readonly string[] = []) {
+  const allowed = new Set(hosts.map(normalizeHostname));
+  return (hostname: string): boolean =>
+    allowed.has(normalizeHostname(hostname));
 }
 
 export function createPinnedLookup(
@@ -71,7 +88,9 @@ export function createDestinationGuard(options: {
   origin: string;
   resolve?: Resolve;
   interfaceAddresses?: () => string[];
+  allowedInternalHosts?: readonly string[];
 }) {
+  const internalHost = createHostMatcher(options.allowedInternalHosts);
   const originHost = urlHostname(new URL(options.origin));
   const resolve: Resolve =
     options.resolve ?? ((host) => resolveAll(host, { all: true }));
@@ -110,13 +129,16 @@ export function createDestinationGuard(options: {
       denied: ReadonlySet<string>,
       signal: AbortSignal,
     ): Promise<LookupAddress[] | null> {
-      const resolved = await addresses(urlHostname(url), signal);
+      const host = urlHostname(url);
+      const resolved = await addresses(host, signal);
       if (
         resolved.length === 0 ||
         resolved.some(
           (entry) =>
-            !publicAddress(entry.address) ||
-            denied.has(normalizeAddress(entry.address)),
+            !(
+              publicAddress(entry.address) ||
+              (internalHost(host) && internalAddress(entry.address))
+            ) || denied.has(normalizeAddress(entry.address)),
         )
       )
         return null;

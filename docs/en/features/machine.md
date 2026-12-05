@@ -50,7 +50,7 @@ At each start, the VM gets a compressed swap in memory (zram, half of `sandbox.m
 
 The VM reaches the internet only through HTTP and HTTPS: HTTP/1.1 requests and WebSocket upgrades. The host handles every connection. Connections use HTTP/1.1: clients that negotiate HTTP/2 fall back to it. Clients that need HTTP/2 without negotiation, for example gRPC, and HTTP/3 do not work. Other TCP protocols such as SSH, SMTP or IMAP, and UDP other than DNS, do not work either. The VM cannot reach:
 
-- private and loopback addresses,
+- private and loopback addresses, except private addresses of the host names in `sandbox.allowedInternalHosts` (see [Configuration and data](../setup/configuration.md#configjson)),
 - the app's host name (`ORIGIN`) and the addresses of the machine the server runs on (in Docker, the container),
 - requests whose `Host` header does not match the URL.
 

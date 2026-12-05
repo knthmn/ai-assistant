@@ -7,10 +7,18 @@ import {
   normalizeHostname,
   urlHostname,
 } from "../net/addresses.ts";
+import {
+  createHostMatcher,
+  internalAddress,
+  publicAddress,
+} from "../net/publicDestination.ts";
 
-type AppBlockOptions = {
+const INTERNAL_PORTS = new Set([80, 443]);
+
+export type AppBlockOptions = {
   origin: string;
   interfaceAddresses?: () => string[];
+  allowedInternalHosts?: readonly string[];
 };
 
 export function createAppBlockingHooks(
@@ -19,6 +27,7 @@ export function createAppBlockingHooks(
 ): HttpHooks {
   const appHost = urlHostname(new URL(options.origin));
   const interfaces = options.interfaceAddresses ?? hostInterfaceAddresses;
+  const internalHost = createHostMatcher(options.allowedInternalHosts);
 
   function deniedAddress(ip: string): boolean {
     let address: string;
@@ -42,6 +51,12 @@ export function createAppBlockingHooks(
     isIpAllowed: async (info) => {
       if (normalizeHostname(info.hostname) === appHost) return false;
       if (deniedAddress(info.ip)) return false;
+      if (
+        internalHost(info.hostname) &&
+        !publicAddress(info.ip) &&
+        !(internalAddress(info.ip) && INTERNAL_PORTS.has(info.port))
+      )
+        return false;
       return (await inner.isIpAllowed?.(info)) ?? true;
     },
   };

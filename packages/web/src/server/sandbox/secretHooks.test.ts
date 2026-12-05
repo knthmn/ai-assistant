@@ -445,4 +445,30 @@ describe("createSecretHttpHooks", () => {
       ),
     ).resolves.toBe(true);
   });
+
+  it("allows internal addresses for the allowed internal hosts after a secret change", async () => {
+    const runtime = new SecretRuntime();
+    runtime.publish(secrets());
+    const hooks = createSecretHttpHooks(
+      { createHttpHooks, HttpRequestBlockedError },
+      runtime,
+      ["vault.example"],
+    );
+    const allowed = (hostname: string) =>
+      Promise.resolve(
+        hooks.isIpAllowed?.({
+          hostname,
+          ip: "100.64.0.2",
+          family: 4,
+          port: 443,
+          protocol: "https",
+        }),
+      );
+
+    await expect(allowed("vault.example")).resolves.toBe(true);
+    await expect(allowed("other.example")).resolves.toBe(false);
+    runtime.publish(secrets({ notion: { value: "rotated-notion" } }));
+    await expect(allowed("vault.example")).resolves.toBe(true);
+    await expect(allowed("other.example")).resolves.toBe(false);
+  });
 });
