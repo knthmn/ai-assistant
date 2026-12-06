@@ -9,6 +9,7 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -135,6 +136,10 @@ function media(router: ReturnType<typeof renderViewer>) {
 }
 
 describe("MediaViewer", () => {
+  beforeAll(async () => {
+    await import("./MediaLightbox");
+  });
+
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
     vi.stubGlobal("scrollTo", vi.fn());

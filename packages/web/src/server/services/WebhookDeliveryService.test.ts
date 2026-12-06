@@ -77,6 +77,9 @@ describe("WebhookDeliveryService with the agent", () => {
 
   afterEach(async () => {
     await getContainer().cradle.webhookDelivery.whenIdle();
+    await expect
+      .poll(() => getContainer().cradle.agent.state().working)
+      .toBe(false);
     nukeAppState();
     faux.setResponses([]);
   });
@@ -128,6 +131,7 @@ describe("WebhookDeliveryService with the agent", () => {
         }),
         { stopReason: "toolUse" },
       ),
+      fauxAssistantMessage([]),
     ]);
     const webhook = createWebhook(cradle);
 

@@ -122,13 +122,10 @@ describe("extractPage", () => {
   });
 
   it("limits the number of DOM elements", () => {
-    const elements = Array.from(
-      { length: 50_005 },
-      (_, index) => `<i>${index === 50_004 ? "LAST_ELEMENT" : "x"}</i>`,
-    ).join("");
+    const elements = `${"<br>".repeat(50_004)}<p>LASTELEMENT</p>`;
     const result = extract(`<main><h1>Large document</h1>${elements}</main>`);
 
-    expect(result.content).not.toContain("LAST_ELEMENT");
+    expect(result.content).not.toContain("LASTELEMENT");
   });
 
   it.each([
