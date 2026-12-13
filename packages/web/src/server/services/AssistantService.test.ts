@@ -856,11 +856,11 @@ describe("AssistantService", () => {
       "assistant: Second reply",
     ]);
     const root = await harness.root(BACKGROUND_CONTEXT);
-    const view = await root.viewState(BACKGROUND_CONTEXT);
+    const view = await root.watch(BACKGROUND_CONTEXT);
     expect(view.value.entries.map((entry) => entry.kind)).toContain(
       "chat.notice",
     );
-    view.dispose();
+    await view.stop();
   });
 
   it("relays an agent report to the chat only through the assistant", async () => {

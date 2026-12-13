@@ -9,7 +9,7 @@ import {
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type {
   ToolExecutionApi,
   ToolRegistration,
