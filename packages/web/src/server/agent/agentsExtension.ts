@@ -36,27 +36,27 @@ import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 import { tierModel } from "@/server/models/tiers";
 
-const SUBAGENT_EXTENSION_NAME = "subagents";
+const AGENTS_EXTENSION_NAME = "agents";
 export const SUBAGENT_RUN_EXTENSION_NAME = "subagent-run";
 export const RUN_SUBAGENT_TOOL_NAME = "run_subagent";
-export const SUBAGENT_REPORT_KIND = "subagent.report";
-const SUBAGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const AGENT_REPORT_KIND = "agent.report";
+const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const INSTRUCTION_MAX_LENGTH = 20_000;
 const FAILURE_DETAIL_MAX_LENGTH = 1000;
 const FIRST_TASK_MAX_LENGTH = 120;
-export const SUBAGENTS_SECTION_MAX = 30;
+export const AGENTS_SECTION_MAX = 30;
 const EXCLUDED_EXTENSIONS = [
   ACTIVITY_EXTENSION_NAME,
   ASSISTANT_EXTENSION_NAME,
   KEEP_AWAKE_EXTENSION_NAME,
-  SUBAGENT_EXTENSION_NAME,
+  AGENTS_EXTENSION_NAME,
   THREADS_EXTENSION_NAME,
   TIMERS_EXTENSION_NAME,
   WEBHOOKS_EXTENSION_NAME,
 ];
-export const SUBAGENT_REPORT_TAG = "subagent_report";
+export const AGENT_REPORT_TAG = "agent_report";
 
-type SubagentRecord = {
+type AgentRecord = {
   name: string;
   conversationId: ConversationId;
   tier?: ModelTier;
@@ -67,8 +67,8 @@ type SubagentRecord = {
   reportedAnswers: EntryId[];
 };
 
-export const SubagentsDoc = defineDoc<{ agents: SubagentRecord[] }>({
-  kind: "agent.subagents",
+export const AgentsDoc = defineDoc<{ agents: AgentRecord[] }>({
+  kind: "agent.registry",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -80,8 +80,8 @@ const terminal = <R>(
   outcome: { status: "completed"; result: R } | { status: "aborted" },
 ) => ({ status: "terminal", outcome }) as const;
 
-const SubagentAnchor = defineTask<null, { phase: "done" }, null>({
-  name: "agent.subagent-anchor",
+const AgentAnchor = defineTask<null, { phase: "done" }, null>({
+  name: "agent.anchor",
   version: 1,
   initial: () => ({ phase: "done" }),
   phases: {
@@ -105,24 +105,24 @@ type ReporterState =
   | { phase: "deliver" }
   | { phase: "report"; report: string | null };
 
-type SubagentDeps = {
+type AgentsDeps = {
   hold: () => () => void;
   abortConversation?: (id: ConversationId) => Promise<void>;
   redactor: Pick<Redactor, "redact">;
   logger: Pick<Logger, "warn">;
 };
 
-function recordTier(agent: SubagentRecord | undefined): ModelTier {
+function recordTier(agent: AgentRecord | undefined): ModelTier {
   return agent?.tier ?? "medium";
 }
 
 async function useTierModel(
   tx: Tx,
-  mainId: ConversationId,
+  parentId: ConversationId,
   childId: ConversationId,
   name: string,
 ) {
-  const registry = await tx.doc(SubagentsDoc, mainId);
+  const registry = await tx.doc(AgentsDoc, parentId);
   const model = tierModel(
     recordTier(registry.agents.find((agent) => agent.name === name)),
   );
@@ -136,9 +136,9 @@ async function useTierModel(
   await configure(tx, childId, { model, thinkingLevel: null });
 }
 
-function createReporter(deps: SubagentDeps) {
+function createReporter(deps: AgentsDeps) {
   return defineTask<ReporterInput, ReporterState, null>({
-    name: "agent.subagent-reporter",
+    name: "agent.reporter",
     version: 1,
     initial: () => ({ phase: "deliver" }),
     phases: {
@@ -176,7 +176,7 @@ function createReporter(deps: SubagentDeps) {
             {
               type: "input",
               content: instruction,
-              requestId: `subagent:${String(task.id)}`,
+              requestId: `agent:${String(task.id)}`,
               whenBusy: "steer",
             },
             context,
@@ -194,7 +194,7 @@ function createReporter(deps: SubagentDeps) {
                   type: "input",
                   content:
                     "[notice] Your last run failed. Continue with the instructions that are still open.",
-                  requestId: `subagent-notice:${String(task.id)}`,
+                  requestId: `agent-notice:${String(task.id)}`,
                   whenBusy: "followUp",
                 },
                 context,
@@ -218,7 +218,7 @@ function createReporter(deps: SubagentDeps) {
               );
             }
             if (settled.type !== "input") return next(null);
-            const state = await tx.doc(SubagentsDoc, runtime.conversationId);
+            const state = await tx.doc(AgentsDoc, runtime.conversationId);
             const agent = state.agents.find((entry) => entry.name === name);
             if (agent === undefined) return next(null);
             if (agent.reportedAnswers.includes(settled.answer)) {
@@ -253,10 +253,10 @@ function createReporter(deps: SubagentDeps) {
               {
                 type: "input",
                 content: report,
-                requestId: `subagent-report:${String(task.id)}`,
+                requestId: `agent-report:${String(task.id)}`,
                 whenBusy: "followUp",
                 entry: {
-                  kind: SUBAGENT_REPORT_KIND,
+                  kind: AGENT_REPORT_KIND,
                   data: { name: task.input.name },
                 },
               },
@@ -268,8 +268,8 @@ function createReporter(deps: SubagentDeps) {
               settled.reason !== "aborted"
             ) {
               deps.logger.warn(
-                { subagent: task.input.name, reason: settled.reason },
-                "The agent did not handle a subagent report",
+                { agent: task.input.name, reason: settled.reason },
+                "The assistant did not handle an agent report",
               );
               const inbox = await runtime.snapshot(
                 InboxDoc,
@@ -296,30 +296,30 @@ function createReporter(deps: SubagentDeps) {
 }
 
 export const MAIN_BROWSER_SESSION = "main";
-const HELPER_SESSION_PREFIX = "helper-";
+const SUBAGENT_SESSION_PREFIX = "subagent-";
 
-function childInstructions(name: string): string {
+function agentInstructions(name: string): string {
   return [
-    `You are the subagent "${name}". Your browser session is ${name}.`,
-    "Work on the task until it is done, then answer with a plain-text report for the main assistant: what you did, the result, and the paths of files you made on the machine.",
+    `You are the agent "${name}". Your browser session is ${name}.`,
+    "Work on the task until it is done, then answer with a plain-text report for the assistant: what you did, the result, and the paths of files you made on the machine.",
     "If you cannot finish, say what is missing and what you tried.",
   ].join("\n");
 }
 
-function helperInstructions(name: string, conversationId: number): string {
+function subagentInstructions(name: string, conversationId: number): string {
   return [
-    `You are the helper "${name}" of a subagent. Your browser session is ${HELPER_SESSION_PREFIX}${String(conversationId)}.`,
-    "Work on the task until it is done, then answer with a plain-text report for the subagent: what you did, the result, and the paths of files you made on the machine.",
+    `You are the subagent "${name}" of an agent. Your browser session is ${SUBAGENT_SESSION_PREFIX}${String(conversationId)}.`,
+    "Work on the task until it is done, then answer with a plain-text report for the agent: what you did, the result, and the paths of files you made on the machine.",
     "If you cannot finish, say what is missing and what you tried.",
   ].join("\n");
 }
 
-export function createSubagentExtension(deps: SubagentDeps) {
+export function createAgentsExtension(deps: AgentsDeps) {
   const reporter = createReporter(deps);
 
   const tool = defineTool({
-    name: "subagent",
-    description: `Manage background subagents that work in parallel with you. Actions: start (name, tier, message: the task, optional oneOff), send (name, message: new instructions, optional tier; also resumes a finished or cancelled subagent, and changes the current work of a working one), cancel (name: stops its current work and running commands), status (name, or all subagents without one, newest use first). Starting returns at once. A report arrives as an input with a <${SUBAGENT_REPORT_TAG}> block when a subagent finishes or fails; the user does not see it. A subagent remembers its earlier work.`,
+    name: "agent",
+    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, message: the task, optional oneOff), send (name, message: new instructions, optional tier; also resumes a finished or cancelled agent, and changes the current work of a working one), cancel (name: stops its current work and running commands), status (name, or all agents without one, newest use first). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
@@ -329,9 +329,9 @@ export function createSubagentExtension(deps: SubagentDeps) {
       ]),
       name: Type.Optional(
         Type.String({
-          pattern: SUBAGENT_NAME_PATTERN.source,
+          pattern: AGENT_NAME_PATTERN.source,
           description:
-            "Short lowercase name with dashes, unique among your subagents, such as email-triage.",
+            "Short lowercase name with dashes, unique among your agents, such as email-triage.",
         }),
       ),
       tier: Type.Optional(
@@ -339,14 +339,14 @@ export function createSubagentExtension(deps: SubagentDeps) {
           ModelTier.options.map((tier) => Type.Literal(tier)),
           {
             description:
-              "Model tier. Required for start; send can change it. Change it only when the work needs another tier: a new model loses the subagent's prompt cache. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion. A tier that the user did not set up uses the medium model. See /app/docs/features/subagents.md.",
+              "Model tier. Required for start; send can change it. Change it only when the work needs another tier: a new model loses the agent's prompt cache. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion. A tier that the user did not set up uses the medium model. See /app/docs/features/agents.md.",
           },
         ),
       ),
       oneOff: Type.Optional(
         Type.Boolean({
           description:
-            "For start: true for a single job that no later work builds on, such as reviewing a document or a second opinion. One-off subagents are not in the subagents section; status lists them, and send still works.",
+            "For start: true for a single job that no later work builds on, such as reviewing a document or a second opinion. One-off agents are not in the agents section; status lists them, and send still works.",
         }),
       ),
       message: Type.Optional(
@@ -362,7 +362,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
         return failure("Only start takes oneOff.");
       }
       const registry = (await api.snapshot(
-        SubagentsDoc,
+        AgentsDoc,
         api.conversationId,
         context,
       )) ?? { agents: [] };
@@ -374,13 +374,13 @@ export function createSubagentExtension(deps: SubagentDeps) {
             : registry.agents.filter((agent) => agent.name === name);
         if (agents.length === 0) {
           return text(
-            name === undefined ? "No subagents." : `No subagent named ${name}.`,
+            name === undefined ? "No agents." : `No agent named ${name}.`,
           );
         }
         const lines = await Promise.all(
           byNewestUse(agents).map(
             async (agent) =>
-              `${describeRecord(agent)}: ${await subagentState(api, agent.conversationId, context)}${describeUse(agent)}`,
+              `${describeRecord(agent)}: ${await agentStatus(api, agent.conversationId, context)}${describeUse(agent)}`,
           ),
         );
         return text(lines.join("\n"));
@@ -389,7 +389,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
       if (name === undefined) return failure(`${action} needs a name.`);
       if (
         name === MAIN_BROWSER_SESSION ||
-        name.startsWith(HELPER_SESSION_PREFIX)
+        name.startsWith(SUBAGENT_SESSION_PREFIX)
       ) {
         return failure(`${name} is reserved. Choose another name.`);
       }
@@ -397,7 +397,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
 
       if (action === "cancel") {
         if (existing === undefined) {
-          return failure(`No subagent named ${name}.`);
+          return failure(`No agent named ${name}.`);
         }
         const child = await api.conversation(existing.conversationId, context);
         await child?.abort(context);
@@ -408,16 +408,16 @@ export function createSubagentExtension(deps: SubagentDeps) {
 
       if (message === undefined) return failure(`${action} needs a message.`);
       if (action === "send" && existing === undefined) {
-        return failure(`No subagent named ${name}. Use start.`);
+        return failure(`No agent named ${name}. Use start.`);
       }
 
       const outcome = await api.commit(async (tx) => {
-        const state = await tx.doc(SubagentsDoc, api.conversationId);
+        const state = await tx.doc(AgentsDoc, api.conversationId);
         let agent = state.agents.find((entry) => entry.name === name);
         if (action === "start") {
           if (tier === undefined) return "noTier" as const;
           if (agent !== undefined) return "taken" as const;
-          const anchor = await tx.createTask(SubagentAnchor, null, {
+          const anchor = await tx.createTask(AgentAnchor, null, {
             ownership: { kind: "conversation" },
             background: true,
           });
@@ -430,7 +430,7 @@ export function createSubagentExtension(deps: SubagentDeps) {
                 name: excluded,
               })),
             },
-            instructions: childInstructions(name),
+            instructions: agentInstructions(name),
           });
           agent = {
             name,
@@ -460,10 +460,10 @@ export function createSubagentExtension(deps: SubagentDeps) {
           return failure("start needs a tier.");
         case "taken":
           return failure(
-            `A subagent named ${name} already exists. Use send, or choose another name.`,
+            `An agent named ${name} already exists. Use send, or choose another name.`,
           );
         case "missing":
-          return failure(`No subagent named ${name}. Use start.`);
+          return failure(`No agent named ${name}. Use start.`);
         case "ok":
           return text(
             action === "start"
@@ -475,44 +475,44 @@ export function createSubagentExtension(deps: SubagentDeps) {
   });
 
   return defineExtension({
-    name: SUBAGENT_EXTENSION_NAME,
+    name: AGENTS_EXTENSION_NAME,
     sections: [
-      section("subagents", async (input, context) => {
+      section("agents", async (input, context) => {
         const registry = await input.read.snapshot(
-          SubagentsDoc,
+          AgentsDoc,
           input.conversationId,
           context,
         );
-        return describeSubagents(registry?.agents ?? []);
+        return describeAgents(registry?.agents ?? []);
       }),
     ],
     tools: [tool],
-    tasks: [SubagentAnchor, reporter],
+    tasks: [AgentAnchor, reporter],
   });
 }
 
-export function createSubagentRunExtension(deps: SubagentDeps) {
+export function createSubagentRunExtension(deps: AgentsDeps) {
   const tool = defineTool({
     name: RUN_SUBAGENT_TOOL_NAME,
     description:
-      "Run a helper subagent and wait for its report, which comes back as this tool's result. Use it for a separate job inside your task, such as a cold read of a document, a review or a second opinion. A new name starts a helper with only the task you give it; a known name continues that helper with its earlier work. Helpers share your machine and cannot start helpers.",
+      "Run a subagent and wait for its report, which comes back as this tool's result. Use it for a separate job inside your task, such as a cold read of a document, a review or a second opinion. A new name starts a subagent with only the task you give it; a known name continues that subagent with its earlier work. Subagents share your machine and cannot start subagents.",
     parameters: Type.Object({
       name: Type.String({
-        pattern: SUBAGENT_NAME_PATTERN.source,
+        pattern: AGENT_NAME_PATTERN.source,
         description:
-          "Short lowercase name with dashes, unique among your helpers, such as cold-read.",
+          "Short lowercase name with dashes, unique among your subagents, such as cold-read.",
       }),
       message: Type.String({
         minLength: 1,
         maxLength: INSTRUCTION_MAX_LENGTH,
-        description: "The task for a new helper, or new instructions.",
+        description: "The task for a new subagent, or new instructions.",
       }),
       tier: Type.Optional(
         Type.Union(
           ModelTier.options.map((tier) => Type.Literal(tier)),
           {
             description:
-              "Model tier. Required for a new helper; a known helper keeps its tier unless you change it. Change it only when the work needs another tier: a new model loses the helper's prompt cache. small: bulk or mechanical work. medium: normal work. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion.",
+              "Model tier. Required for a new subagent; a known subagent keeps its tier unless you change it. Change it only when the work needs another tier: a new model loses the subagent's prompt cache. small: bulk or mechanical work. medium: normal work. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion.",
           },
         ),
       ),
@@ -522,11 +522,11 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
       const { name, message, tier } = args;
       const requestId = `subagent-run:${String(api.taskId)}`;
       const outcome = await api.commit(async (tx) => {
-        const state = await tx.doc(SubagentsDoc, api.conversationId);
+        const state = await tx.doc(AgentsDoc, api.conversationId);
         let agent = state.agents.find((entry) => entry.name === name);
         if (agent === undefined) {
           if (tier === undefined) return { status: "noTier" } as const;
-          const anchor = await tx.createTask(SubagentAnchor, null, {
+          const anchor = await tx.createTask(AgentAnchor, null, {
             ownership: { kind: "conversation" },
             background: true,
           });
@@ -539,7 +539,7 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
                 (excluded) => ({ name: excluded }),
               ),
             },
-            instructions: helperInstructions(name, child.id),
+            instructions: subagentInstructions(name, child.id),
           });
           agent = {
             name,
@@ -567,7 +567,7 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
       }, context);
       if (outcome.status === "noTier") {
         return failure(
-          `A new helper needs a tier. ${name} does not exist yet.`,
+          `A new subagent needs a tier. ${name} does not exist yet.`,
         );
       }
       if (outcome.status === "busy") {
@@ -594,7 +594,7 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
                 .catch((abortError: unknown) => {
                   deps.logger.warn(
                     { subagent: name, err: abortError },
-                    "Could not stop a helper subagent",
+                    "Could not stop a subagent",
                   );
                 });
             }
@@ -625,7 +625,7 @@ export function createSubagentRunExtension(deps: SubagentDeps) {
         release();
         await api
           .commit(async (tx) => {
-            const state = await tx.doc(SubagentsDoc, api.conversationId);
+            const state = await tx.doc(AgentsDoc, api.conversationId);
             const agent = state.agents.find((entry) => entry.name === name);
             if (agent?.activeTask === api.taskId) delete agent.activeTask;
           }, BACKGROUND_CONTEXT)
@@ -649,28 +649,28 @@ async function taskLive(tx: Tx, taskId: TaskId): Promise<boolean> {
   );
 }
 
-export function describeSubagents(agents: readonly SubagentRecord[]): string {
+export function describeAgents(agents: readonly AgentRecord[]): string {
   const topics = agents.filter((agent) => agent.oneOff !== true);
-  const listed = topics.slice(-SUBAGENTS_SECTION_MAX);
-  if (listed.length === 0) return "You have no subagents.";
+  const listed = topics.slice(-AGENTS_SECTION_MAX);
+  if (listed.length === 0) return "You have no agents.";
   return [
-    "Your subagents, oldest first. Give follow-up work on a subagent's topic to it with send. status shows what each one does and whether it works.",
+    "Your agents, oldest first. Give follow-up work on an agent's topic to it with send. status shows what each one does and whether it works.",
     ...(listed.length < topics.length
       ? [
-          `${String(topics.length - listed.length)} older subagents are not listed; status lists all.`,
+          `${String(topics.length - listed.length)} older agents are not listed; status lists all.`,
         ]
       : []),
     ...listed.map((agent) => `- ${agent.name} (${recordTier(agent)})`),
   ].join("\n");
 }
 
-function describeRecord(agent: SubagentRecord): string {
+function describeRecord(agent: AgentRecord): string {
   return agent.oneOff === true
     ? `${agent.name} (${recordTier(agent)}, one-off)`
     : `${agent.name} (${recordTier(agent)})`;
 }
 
-function describeUse(agent: SubagentRecord): string {
+function describeUse(agent: AgentRecord): string {
   const parts = [
     ...(agent.lastSentAt === undefined
       ? []
@@ -682,7 +682,7 @@ function describeUse(agent: SubagentRecord): string {
   return parts.length === 0 ? "" : `. ${parts.join(" ")}`;
 }
 
-function byNewestUse(agents: readonly SubagentRecord[]): SubagentRecord[] {
+function byNewestUse(agents: readonly AgentRecord[]): AgentRecord[] {
   return agents
     .map((agent, index) => ({ agent, index }))
     .sort(
@@ -700,7 +700,7 @@ function firstLine(message: string): string {
     : line;
 }
 
-async function subagentState(
+async function agentStatus(
   reader: DocumentReader,
   conversationId: ConversationId,
   context: Context,
@@ -719,10 +719,10 @@ function formatReport(
 ): string {
   // bearer:disable javascript_lang_manual_html_sanitization
   const escaped = body.replace(
-    new RegExp(`<(/?${SUBAGENT_REPORT_TAG})`, "gi"),
+    new RegExp(`<(/?${AGENT_REPORT_TAG})`, "gi"),
     "&lt;$1",
   );
-  return `<${SUBAGENT_REPORT_TAG} name="${name}" status="${status}">\n${escaped}\n</${SUBAGENT_REPORT_TAG}>`;
+  return `<${AGENT_REPORT_TAG} name="${name}" status="${status}">\n${escaped}\n</${AGENT_REPORT_TAG}>`;
 }
 
 function failureText(

@@ -13,12 +13,12 @@ Set up the models in Settings > General. Under Model providers, Add provider ope
 Under Models, set the models of three tiers: small, medium and large. Each tier has a primary model and an optional fallback model; click a model to choose its provider, model and thinking level. Two tiers can use the same model with different thinking levels.
 
 - **Medium** is required. The assistant always uses it, and the chat shows a notice until its primary model is usable.
-- **Small** and **large** are for subagents. The assistant chooses the tier of each subagent when it starts it, and can change it later (see [Subagents](../features/subagents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
+- **Small** and **large** are for agents. The assistant chooses the tier of each agent when it starts it, and can change it later (see [Agents](../features/agents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
 - The fallback of a tier must be a different model from its primary. A tier without a fallback has none; it does not use the medium fallback.
 
 A change applies from the next model request, also in conversations that are running.
 
-The assistant and its subagents keep their context below {{models.contextBudget}} tokens, or below the context window of the tier's primary or fallback model when that is smaller. A model with a larger window does not get a longer context. When a conversation comes near that size, the app summarizes its older part in the background and keeps the recent messages word for word. The chat still shows the full history.
+The assistant and its agents keep their context below {{models.contextBudget}} tokens, or below the context window of the tier's primary or fallback model when that is smaller. A model with a larger window does not get a longer context. When a conversation comes near that size, the app summarizes its older part in the background and keeps the recent messages word for word. The chat still shows the full history.
 
 When a request to the primary model of a tier fails before it returns any content, the assistant sends the same request to the fallback model of that tier and keeps using the fallback for {{models.fallbackCooldown}}, then tries the primary again. Each tier switches on its own. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows which tier uses its fallback, and the server logs each switch.
 

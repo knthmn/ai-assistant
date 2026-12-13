@@ -237,7 +237,7 @@ describe("createAgentHarness", () => {
       .poll(() => harness.state())
       .toEqual({
         working: true,
-        subagentsWorking: 0,
+        agentsWorking: 0,
         lastPlacedChatMessageId: "m1",
         awaitingReply: true,
         replyReminded: false,
@@ -252,7 +252,7 @@ describe("createAgentHarness", () => {
     expect(states.at(-1)).toEqual(IDLE_AGENT_STATE);
     expect(states).toContainEqual({
       working: false,
-      subagentsWorking: 0,
+      agentsWorking: 0,
       lastPlacedChatMessageId: "m1",
       awaitingReply: true,
       replyReminded: false,

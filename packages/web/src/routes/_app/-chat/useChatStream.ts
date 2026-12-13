@@ -93,7 +93,7 @@ export function useChatStream(options: {
         (data) => updateMessage(data, event.message),
       );
     } else if (event.type === "status") {
-      setStatus({ working: event.working, subagents: event.subagents });
+      setStatus({ working: event.working, agents: event.agents });
     } else if (event.type === "read") {
       queryClient.setQueriesData<ThreadData>(
         { queryKey: orpc.chat.list.key() },

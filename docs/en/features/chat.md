@@ -31,7 +31,7 @@ To reply to a message, select Reply. On a touch screen you can also swipe the me
 
 To search the messages of main or of a thread, select Search in its header. A search bar replaces the header. The search covers only the messages of that pane, and it finds them the same way as the assistant's `history_search`: a message matches when it contains any of the words, in upper or lower case. Words of one or two characters ignore case only for the Latin letters A to Z. Single characters are ignored when the search also has longer words. The bar shows the current match and the number of matches, for example "3 of 17", counted from the newest match. Enter or Older match goes to the next older match, and Shift+Enter or Newer match goes to the next newer one. After the oldest match, the search starts again at the newest. The chat loads older messages when a match is not on screen yet. The matches in the loaded messages are marked, and the current match has a stronger color. Words in code and math are not marked. The bar steps through at most the {{chat.searchLimit}} newest matches. Esc, Close search, the Android back button and the browser back button close the search.
 
-A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [subagents](subagents.md) work, also for work that a timer, a webhook or a subagent started.
+A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. The chat header shows when the assistant works and how many [agents](agents.md) work, also for work that a timer, a webhook or an agent started.
 
 ## How it works
 
@@ -72,7 +72,7 @@ For each link, the server:
 
 The app stores one preview per URL in the `link_preview` table, so the same link loads once. A failed load is tried once more when the chat shows the link again after {{linkPreviews.retryAfter}}. A preview that loaded is not loaded again. Signed-in users get the images from `/api/link-previews/<previewId>/image`. To turn previews off, set `linkPreviews.enabled` to `false` in [config.json](../setup/configuration.md#configjson).
 
-Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) request or a [subagent](subagents.md) report, do not show in the chat. The assistant decides whether to tell you about them. Its record of background work is [Activity](activity.md).
+Background inputs, such as a [timer](timers.md), a [webhook](webhooks.md) request or an [agent](agents.md) report, do not show in the chat. The assistant decides whether to tell you about them. Its record of background work is [Activity](activity.md).
 
 ## Security
 

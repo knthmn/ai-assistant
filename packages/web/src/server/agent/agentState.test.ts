@@ -12,7 +12,7 @@ import {
   placedChatMessageIds,
   REPLY_REMINDER,
   rootWorking,
-  subagentsWorking,
+  agentsWorking,
 } from "@/server/agent/agentState";
 
 const ROOT = 1 as ConversationId;
@@ -140,21 +140,21 @@ describe("rootWorking", () => {
   });
 });
 
-describe("subagentsWorking", () => {
+describe("agentsWorking", () => {
   it("counts other conversations with running model or tool tasks", () => {
     const child = 2 as ConversationId;
     const other = 3 as ConversationId;
 
     expect(
-      subagentsWorking(
+      agentsWorking(
         graph([
           { kind: "pi.generation", conversationId: ROOT },
-          { kind: "agent.subagent-reporter", conversationId: ROOT },
+          { kind: "agent.reporter", conversationId: ROOT },
           { kind: "pi.generation", conversationId: child },
           { kind: "pi.tool", conversationId: child },
           { kind: "pi.tool", conversationId: other },
           {
-            kind: "agent.subagent-anchor",
+            kind: "agent.anchor",
             conversationId: 4 as ConversationId,
           },
         ]),

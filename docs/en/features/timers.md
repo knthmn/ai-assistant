@@ -23,11 +23,11 @@ The assistant manages timers with `set_timer`, `list_timers` and `cancel_timer`.
 
 Times are in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). The assistant works out relative times such as "in 2 hours" from the time of the latest message. A recurring timer runs at most every {{timers.minInterval}}. The app keeps at most {{timers.max}} timers. A note has at most {{timers.noteMaxLength}} characters.
 
-When a timer is due, the assistant gets a message that starts with its local time, then a `[timer ID]` line and the note. It comes as a follow-up, after the work the assistant is doing. The assistant may not remember the conversation in which it set the timer, so the note is a complete instruction: what to do, for whom and why. When a recurring task continues from its last run, for example to report only new emails, the assistant keeps that state in a file under `/workspace` and names the file in the note. For long recurring work, the assistant uses a subagent.
+When a timer is due, the assistant gets a message that starts with its local time, then a `[timer ID]` line and the note. It comes as a follow-up, after the work the assistant is doing. The assistant may not remember the conversation in which it set the timer, so the note is a complete instruction: what to do, for whom and why. When a recurring task continues from its last run, for example to report only new emails, the assistant keeps that state in a file under `/workspace` and names the file in the note. For long recurring work, the assistant uses an agent.
 
 At startup, each timer that came due while the app was not running wakes the assistant once. A wake more than {{timers.lateAfter}} after its due time says Late, with how late it is and how many runs were missed. The assistant decides whether it still makes sense, for example it skips an outdated reminder or tells you that it is late. A one-time timer is deleted after it fires.
 
-Timers are stored in the `timer` table of `persist/db/app.sqlite`. Subagents cannot set timers.
+Timers are stored in the `timer` table of `persist/db/app.sqlite`. Agents cannot set timers.
 
 ## Security
 

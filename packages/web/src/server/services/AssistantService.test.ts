@@ -863,7 +863,7 @@ describe("AssistantService", () => {
     view.dispose();
   });
 
-  it("relays a subagent report to the chat only through the main agent", async () => {
+  it("relays an agent report to the chat only through the assistant", async () => {
     const gate = Promise.withResolvers<undefined>();
     const route: FauxResponseFactory = async (transcript) => {
       const messages = transcript.messages;
@@ -883,7 +883,7 @@ describe("AssistantService", () => {
       }
       if (text.includes("Research")) {
         return fauxAssistantMessage(
-          fauxToolCall("subagent", {
+          fauxToolCall("agent", {
             action: "start",
             tier: "medium",
             name: "research",
@@ -979,16 +979,16 @@ describe("AssistantService status", () => {
     await assistant.start();
 
     agentState.setState({ working: true });
-    agentState.setState({ working: true, subagentsWorking: 2 });
+    agentState.setState({ working: true, agentsWorking: 2 });
     agentState.setState({ replyReminded: true });
-    agentState.setState({ working: false, subagentsWorking: 0 });
+    agentState.setState({ working: false, agentsWorking: 0 });
 
     expect(events).toEqual([
-      { type: "status", working: true, subagents: 0 },
-      { type: "status", working: true, subagents: 2 },
-      { type: "status", working: false, subagents: 0 },
+      { type: "status", working: true, agents: 0 },
+      { type: "status", working: true, agents: 2 },
+      { type: "status", working: false, agents: 0 },
     ]);
-    expect(assistant.status()).toEqual({ working: false, subagents: 0 });
+    expect(assistant.status()).toEqual({ working: false, agents: 0 });
   });
 
   it("marks exactly the placed chat messages as read", async () => {

@@ -25,7 +25,7 @@ The assistant writes one short Markdown summary per task or workflow with the `l
 
 When a warning or a failure needs you now, the assistant also sends an attention message in the chat. For a background input that needs no action, the assistant can finish without an entry.
 
-The assistant searches the activity with `activity_search`. Subagents cannot write to or search the activity. Activity is stored in the `activity` table of `persist/db/app.sqlite` and is not deleted automatically.
+The assistant searches the activity with `activity_search`. Agents cannot write to or search the activity. Activity is stored in the `activity` table of `persist/db/app.sqlite` and is not deleted automatically.
 
 ## Security
 

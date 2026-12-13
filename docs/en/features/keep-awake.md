@@ -23,7 +23,7 @@ A keep-awake time lasts at most `sandbox.maxKeepAwakeMinutes` (default {{sandbox
 
 Nothing happens when the time ends. The machine stops then, unless it was used in the last `sandbox.idleStopSeconds`. To check the work or to extend the time, the assistant sets a [timer](timers.md) before the time ends. The timer wakes the assistant, and the assistant can call `keep_machine_awake` again.
 
-The time is in memory only. A stop of the machine or a restart of the app clears it, and the machine's processes stop. The assistant keeps results in `/workspace`. Subagents cannot keep the machine awake.
+The time is in memory only. A stop of the machine or a restart of the app clears it, and the machine's processes stop. The assistant keeps results in `/workspace`. Agents cannot keep the machine awake.
 
 ## Security
 

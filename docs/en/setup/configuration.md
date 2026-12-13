@@ -21,7 +21,7 @@ The server keeps all of its data under `DATA_DIR`. Each subdirectory has one rol
 To back up the app, back up `persist/` only.
 
 - `persist/db/app.sqlite` is the app database: chat messages, notes, activity, timers, webhooks, encrypted secrets, and OAuth integrations with encrypted credentials and tokens.
-- `persist/db/agent.sqlite` is the assistant's transcript, including its subagents.
+- `persist/db/agent.sqlite` is the assistant's transcript, including its agents.
 - `persist/config/auth.json` holds the model credentials, and `persist/config/models.json` the chosen models, the provider options and the [OpenAI-compatible endpoints](models.md#openai-compatible-endpoints).
 - `persist/config/web.json` holds the web search settings and keys, and `persist/config/push.json` the notification keys. `persist/config/fcm-service-account.json` is the optional Firebase service account for the [Android app](android-app.md).
 - `persist/config/instructions.md` holds your [instructions](../features/instructions.md) for the assistant.

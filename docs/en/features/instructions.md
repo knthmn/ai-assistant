@@ -20,7 +20,7 @@ The text has at most {{instructions.maxLength}} characters. A change applies to 
 
 ## How it works
 
-The server keeps the text in `persist/config/instructions.md` and puts it into the assistant's prompt before every model request. Subagents get it too. Instructions about chat messages and reply style do not apply to a subagent's report.
+The server keeps the text in `persist/config/instructions.md` and puts it into the assistant's prompt before every model request. Agents get it too. Instructions about chat messages and reply style do not apply to an agent's report.
 
 Instructions can change how the assistant works and how it replies. They do not change the other rules of the prompt, for example the rules for secrets.
 

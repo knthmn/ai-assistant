@@ -38,7 +38,7 @@ The server stores each request in `persist/db/app.sqlite`, runs the handler if t
 
 The input starts with its local time, then a `[webhook NAME]` line, the purpose and the request ID. The handler note, the method, the query, the headers and the body follow in a block marked untrusted. Bodies over {{webhooks.inputBodyMax}} characters are cut, and binary bodies are summarized. The assistant uses `copy` to read the full request.
 
-A webhook adds nothing to the chat. The assistant decides whether to tell you. Stored requests that the assistant did not get yet are delivered after a restart. Subagents cannot manage webhooks.
+A webhook adds nothing to the chat. The assistant decides whether to tell you. Stored requests that the assistant did not get yet are delivered after a restart. Agents cannot manage webhooks.
 
 ### Limits
 

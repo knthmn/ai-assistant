@@ -62,11 +62,11 @@ function describeTool(tool: {
   ].join("\n");
 }
 
-function offersSubagentTool(context: ModelContext): boolean {
+function offersAgentTool(context: ModelContext): boolean {
   return context.messages.some(
     (message) =>
       message.role === "system" &&
-      (message.toolsAdded ?? []).some((tool) => tool.name === "subagent"),
+      (message.toolsAdded ?? []).some((tool) => tool.name === "agent"),
   );
 }
 
@@ -92,7 +92,7 @@ describe("system prompt", () => {
     instructions.set("")._unsafeUnwrap();
   });
 
-  it("matches the main agent and subagent prompts", async () => {
+  it("matches the assistant and agent prompts", async () => {
     const { assistant, instructions, message, paths } = getContainer().cradle;
     instructions.set("Reply in German.")._unsafeUnwrap();
     await mkdir(join(paths.skills, "weather"), { recursive: true });
@@ -101,14 +101,14 @@ describe("system prompt", () => {
       "---\nname: weather\ndescription: Check the weather for a city.\n---\n",
     );
     let main = "";
-    let subagent = "";
+    let agent = "";
     let request = "";
     const childDone = Promise.withResolvers<undefined>();
     let mainCalls = 0;
     faux.setResponses(
       Array.from({ length: 10 }, () => (context: ModelContext) => {
-        if (!offersSubagentTool(context)) {
-          subagent = systemPrompt(context);
+        if (!offersAgentTool(context)) {
+          agent = systemPrompt(context);
           childDone.resolve(undefined);
           return fauxAssistantMessage(fauxText("Done."));
         }
@@ -117,7 +117,7 @@ describe("system prompt", () => {
           main = systemPrompt(context);
           request = JSON.stringify(context);
           return fauxAssistantMessage(
-            fauxToolCall("subagent", {
+            fauxToolCall("agent", {
               action: "start",
               tier: "small",
               name: "worker",
@@ -136,9 +136,7 @@ describe("system prompt", () => {
     await childDone.promise;
 
     await expect(main).toMatchFileSnapshot("__snapshots__/main-prompt.md");
-    await expect(subagent).toMatchFileSnapshot(
-      "__snapshots__/subagent-prompt.md",
-    );
+    await expect(agent).toMatchFileSnapshot("__snapshots__/agent-prompt.md");
     const linked = [...request.matchAll(/\/app\/docs\/([\w./-]+\.md)/gu)].map(
       (match) => match[1] ?? "",
     );

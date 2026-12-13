@@ -22,7 +22,7 @@ import {
   placedChatMessageIds,
   rootWorking,
   sameAgentState,
-  subagentsWorking,
+  agentsWorking,
 } from "@/server/agent/agentState";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
@@ -45,7 +45,7 @@ export type AgentReply =
 export type AgentHarness = {
   start(
     extensions: readonly Extension[],
-    options?: { mainExcluded?: readonly string[] },
+    options?: { assistantExcluded?: readonly string[] },
   ): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
@@ -81,7 +81,7 @@ export function createAgentHarness(options: {
   let opened: Promise<Opened> | undefined;
   let active: Opened | undefined;
   let published = IDLE_AGENT_STATE;
-  let mainExcluded: readonly string[] = [];
+  let assistantExcluded: readonly string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
 
   function publish() {
@@ -96,7 +96,7 @@ export function createAgentHarness(options: {
     const graph = await harness.taskGraph(context);
     const state = (): AgentState => ({
       working: rootWorking(view.value),
-      subagentsWorking: subagentsWorking(graph.value, root.id),
+      agentsWorking: agentsWorking(graph.value, root.id),
       ...chatProgress(view.value),
     });
     const unsubscribeView = view.subscribe(publish);
@@ -136,7 +136,7 @@ export function createAgentHarness(options: {
     );
     const root = await harness.root(context);
     await applyModel(root, options.activeModel());
-    await excludeFromMain(root);
+    await excludeFromAssistant(root);
     harness.resume();
     const observer = await observe(harness, root);
     return { harness, root, ...observer };
@@ -159,14 +159,14 @@ export function createAgentHarness(options: {
     );
   }
 
-  async function excludeFromMain(root: Conversation) {
+  async function excludeFromAssistant(root: Conversation) {
     const agent = await root.agent(context);
     const selected = new Set(
       agent.extensions.map((extension) => extension.name),
     );
-    if (!mainExcluded.some((name) => selected.has(name))) return;
+    if (!assistantExcluded.some((name) => selected.has(name))) return;
     await root.configure(
-      { extensions: { remove: mainExcluded.map((name) => ({ name })) } },
+      { extensions: { remove: assistantExcluded.map((name) => ({ name })) } },
       context,
     );
   }
@@ -212,9 +212,9 @@ export function createAgentHarness(options: {
       for (const extension of extensions) {
         registry.install(extension);
       }
-      mainExcluded = startOptions?.mainExcluded ?? [];
+      assistantExcluded = startOptions?.assistantExcluded ?? [];
       const current = await getOpened();
-      await excludeFromMain(current.root);
+      await excludeFromAssistant(current.root);
     },
     async submit(draft) {
       const current = await getOpened();

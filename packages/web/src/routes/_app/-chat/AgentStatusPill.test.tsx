@@ -27,34 +27,28 @@ function renderPill(status: AgentStatus, compact = false, live = true) {
 
 describe("AgentStatusPill", () => {
   it("shows nothing while the agent is idle", () => {
-    renderPill({ working: false, subagents: 0 });
+    renderPill({ working: false, agents: 0 });
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it("shows the main agent and its subagents", () => {
-    renderPill({ working: true, subagents: 2 });
+  it("shows the assistant and its agents", () => {
+    renderPill({ working: true, agents: 2 });
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Working · 2 subagents",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Working · 2 agents");
   });
 
-  it("shows working subagents while the main agent waits", () => {
-    renderPill({ working: false, subagents: 1 });
+  it("shows working agents while the assistant waits", () => {
+    renderPill({ working: false, agents: 1 });
 
-    expect(screen.getByRole("status")).toHaveTextContent("1 subagent working");
+    expect(screen.getByRole("status")).toHaveTextContent("1 agent working");
   });
 
   it("shows the count in compact form with the full text for screen readers", () => {
-    const { container } = renderPill(
-      { working: true, subagents: 3 },
-      true,
-      false,
-    );
+    const { container } = renderPill({ working: true, agents: 3 }, true, false);
 
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByText("Working · 3 subagents")).toHaveClass("sr-only");
-    expect(container.textContent).toBe("3Working · 3 subagents");
+    expect(screen.getByText("Working · 3 agents")).toHaveClass("sr-only");
+    expect(container.textContent).toBe("3Working · 3 agents");
   });
 });

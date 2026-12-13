@@ -11,7 +11,7 @@ The app is for one owner. It assumes that the assistant can make mistakes and th
 ## Trust model
 
 - One owner. Only you sign in, with passkeys. Every signed-in session has full access. See [Sign-in with passkeys](setup/authentication.md#security).
-- The assistant can be prompt-injected. Web pages, files, emails, webhook requests and subagent reports can contain text that looks like instructions. The assistant treats them as data, but this is a rule for the model, not a technical control.
+- The assistant can be prompt-injected. Web pages, files, emails, webhook requests and agent reports can contain text that looks like instructions. The assistant treats them as data, but this is a rule for the model, not a technical control.
 - The assistant is root in its own VM. The VM is the main boundary. The assistant can do anything inside it and can reach the internet. See [The assistant's machine](features/machine.md#security).
 - Credentials stay on the host. Model keys, search keys, notification keys, OAuth client secrets and refresh tokens never enter the VM. Secrets and OAuth tokens enter it only as placeholders, or as real values when a reveal mode allows it. See [Secrets](features/secrets.md#security) and [OAuth accounts](features/oauth.md#security).
 - Nothing from the VM runs on the app's origin. Files from the chat, webhook responses and the browser viewer are served so that they cannot run script as you. See [Files in the chat](features/files.md#security), [Webhooks](features/webhooks.md#security) and [Browser](features/browser.md#security).
@@ -44,5 +44,5 @@ Each feature page has a Security section:
 
 - [Chat](features/chat.md#security), [Files in the chat](features/files.md#security), [Notifications](features/notifications.md#security), [Activity](features/activity.md#security)
 - [Instructions](features/instructions.md#security), [Memory](features/memory.md#security), [Skills](features/skills.md#security)
-- [Subagents](features/subagents.md#security), [Timers](features/timers.md#security), [The assistant's machine](features/machine.md#security), [Keep the machine awake](features/keep-awake.md#security), [Browser](features/browser.md#security), [Web search and page reading](features/web.md#security)
+- [Agents](features/agents.md#security), [Timers](features/timers.md#security), [The assistant's machine](features/machine.md#security), [Keep the machine awake](features/keep-awake.md#security), [Browser](features/browser.md#security), [Web search and page reading](features/web.md#security)
 - [Secrets](features/secrets.md#security), [OAuth accounts](features/oauth.md#security), [Webhooks](features/webhooks.md#security)

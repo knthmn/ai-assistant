@@ -15,6 +15,11 @@ import {
 } from "@/definitions/message.defn";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
+import {
+  createAgentsExtension,
+  createSubagentRunExtension,
+  SUBAGENT_RUN_EXTENSION_NAME,
+} from "@/server/agent/agentsExtension";
 import type { AgentState } from "@/server/agent/agentState";
 import {
   type AssistantReply,
@@ -39,11 +44,6 @@ import {
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
-import {
-  createSubagentExtension,
-  createSubagentRunExtension,
-  SUBAGENT_RUN_EXTENSION_NAME,
-} from "@/server/agent/subagentExtension";
 import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
 import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
@@ -73,7 +73,7 @@ export class AssistantService {
     this.#started ??= this.#extensions()
       .then((extensions) =>
         this.deps.agent.start(extensions, {
-          mainExcluded: [SUBAGENT_RUN_EXTENSION_NAME],
+          assistantExcluded: [SUBAGENT_RUN_EXTENSION_NAME],
         }),
       )
       .then(() => {
@@ -148,7 +148,7 @@ export class AssistantService {
         logger: this.deps.logger,
       }),
       createActivityExtension({ activity: this.deps.activity }),
-      createSubagentExtension({
+      createAgentsExtension({
         hold: () => this.deps.sandbox.hold(),
         redactor,
         logger: this.deps.logger,
@@ -293,13 +293,13 @@ export class AssistantService {
     }
     if (
       state.working === this.#status.working &&
-      state.subagentsWorking === this.#status.subagents
+      state.agentsWorking === this.#status.agents
     ) {
       return;
     }
     this.#status = {
       working: state.working,
-      subagents: state.subagentsWorking,
+      agents: state.agentsWorking,
     };
     this.deps.chatEvents.publish("chat", { type: "status", ...this.#status });
   }

@@ -6,28 +6,24 @@ import type { AgentStatus } from "@/definitions/message.defn";
 import { useStreamState } from "./streamContext";
 
 function isAgentBusy(status: AgentStatus): boolean {
-  return status.working || status.subagents > 0;
+  return status.working || status.agents > 0;
 }
 
 function AgentStatusText({ status }: { status: AgentStatus }) {
-  const { working, subagents } = status;
-  if (working && subagents > 0) {
+  const { working, agents } = status;
+  if (working && agents > 0) {
     return (
       <Plural
-        value={subagents}
-        one="Working · # subagent"
-        other="Working · # subagents"
+        value={agents}
+        one="Working · # agent"
+        other="Working · # agents"
       />
     );
   }
   if (working) return <Trans>Working</Trans>;
-  if (subagents > 0) {
+  if (agents > 0) {
     return (
-      <Plural
-        value={subagents}
-        one="# subagent working"
-        other="# subagents working"
-      />
+      <Plural value={agents} one="# agent working" other="# agents working" />
     );
   }
   return null;
@@ -52,7 +48,7 @@ export function AgentStatusPill({
       />
       {compact ? (
         <>
-          {status.subagents > 0 && <span aria-hidden>{status.subagents}</span>}
+          {status.agents > 0 && <span aria-hidden>{status.agents}</span>}
           <span className="sr-only">
             <AgentStatusText status={status} />
           </span>

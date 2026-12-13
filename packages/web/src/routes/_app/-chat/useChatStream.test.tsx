@@ -684,7 +684,7 @@ describe("useChatStream", () => {
     render();
     await flush();
     await flush(STALL_TIMEOUT_MS - 1);
-    connections[0]?.push({ type: "status", working: false, subagents: 0 });
+    connections[0]?.push({ type: "status", working: false, agents: 0 });
     await flush(STALL_TIMEOUT_MS - 1);
     expect(connections).toHaveLength(1);
 
@@ -766,11 +766,11 @@ describe("useChatStream", () => {
     const { result } = render();
     await flush();
 
-    connections[0]?.push({ type: "status", working: true, subagents: 2 });
+    connections[0]?.push({ type: "status", working: true, agents: 2 });
     connections[0]?.push({ type: "replyFailed", messageId: "a" });
     await flush();
     expect(result.current).toEqual({
-      status: { working: true, subagents: 2 },
+      status: { working: true, agents: 2 },
       mainUnread: false,
       mainReadUpToId: undefined,
       readFresh: false,

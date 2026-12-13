@@ -43,7 +43,7 @@ import {
   WEBHOOK_SECRET_MIN_LENGTH,
   WEBHOOKS_MAX,
 } from "@/definitions/webhook.defn";
-import { SUBAGENTS_SECTION_MAX } from "@/server/agent/subagentExtension";
+import { AGENTS_SECTION_MAX } from "@/server/agent/agentsExtension";
 import { THREADS_SECTION_MAX } from "@/server/agent/threadsExtension";
 import { WEBHOOK_INPUT_BODY_MAX_CHARS } from "@/server/agent/webhookExtension";
 import {
@@ -205,7 +205,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "skills.descriptionMaxLength": formatCount(SKILL_DESCRIPTION_MAX_LENGTH),
   "skills.fileMaxSize": formatBytes(SKILL_FILE_MAX_BYTES),
   "skills.scannedMax": formatCount(SKILLS_SCANNED_MAX),
-  "subagents.sectionMax": formatCount(SUBAGENTS_SECTION_MAX),
+  "agents.sectionMax": formatCount(AGENTS_SECTION_MAX),
   "threads.promptMax": formatCount(THREADS_SECTION_MAX),
   "threads.titleMaxLength": formatCount(THREAD_TITLE_MAX_LENGTH),
   "timers.max": formatCount(TIMERS_MAX),

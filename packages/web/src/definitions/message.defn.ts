@@ -114,11 +114,11 @@ export type ChatStreamInput = z.infer<typeof ChatStreamInput>;
 
 export const AgentStatus = z.object({
   working: z.boolean(),
-  subagents: z.number().int().nonnegative(),
+  agents: z.number().int().nonnegative(),
 });
 export type AgentStatus = z.infer<typeof AgentStatus>;
 
-export const IDLE_AGENT_STATUS: AgentStatus = { working: false, subagents: 0 };
+export const IDLE_AGENT_STATUS: AgentStatus = { working: false, agents: 0 };
 
 export const MessageReadDto = z.object({ id: z.uuid(), readAt: z.date() });
 export type MessageReadDto = z.infer<typeof MessageReadDto>;

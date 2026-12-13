@@ -282,7 +282,7 @@ describe("chatRouter.stream", () => {
     await expect(next()).resolves.toEqual({
       type: "status",
       working: false,
-      subagents: 0,
+      agents: 0,
     });
   });
 
@@ -314,14 +314,14 @@ describe("chatRouter.stream", () => {
 
     const live = append("live");
     chatEvents.publish("chat", { type: "messageAdded" });
-    chatEvents.publish("chat", { type: "status", working: true, subagents: 1 });
+    chatEvents.publish("chat", { type: "status", working: true, agents: 1 });
     chatEvents.publish("chat", { type: "replyFailed", messageId: live.id });
 
     await expect(next()).resolves.toEqual({ type: "message", message: live });
     await expect(next()).resolves.toEqual({
       type: "status",
       working: true,
-      subagents: 1,
+      agents: 1,
     });
     await expect(next()).resolves.toEqual({
       type: "replyFailed",
@@ -469,7 +469,7 @@ describe("chatRouter.stream", () => {
       await expect(next()).resolves.toEqual({
         type: "status",
         working: false,
-        subagents: 0,
+        agents: 0,
       });
     } finally {
       vi.useRealTimers();
@@ -604,7 +604,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({ unread: false });
     expect(chatPresence.isOpen()).toBe(false);
 
-    chatEvents.publish("chat", { type: "status", working: true, subagents: 1 });
+    chatEvents.publish("chat", { type: "status", working: true, agents: 1 });
     const reply = message.append({
       author: "assistant",
       level: "normal",

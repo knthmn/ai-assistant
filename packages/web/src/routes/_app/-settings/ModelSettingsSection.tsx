@@ -271,9 +271,9 @@ const tierLabels: Record<ModelTier, MessageDescriptor> = {
 };
 
 const tierHelp: Record<ModelTier, MessageDescriptor> = {
-  small: msg`Subagents for bulk or mechanical work.`,
-  medium: msg`The assistant, and subagents for normal work.`,
-  large: msg`Subagents for debugging, decisions with consequences or a second opinion.`,
+  small: msg`Agents for bulk or mechanical work.`,
+  medium: msg`The assistant, and agents for normal work.`,
+  large: msg`Agents for debugging, decisions with consequences or a second opinion.`,
 };
 
 const slotTitles: Record<ModelTier, Record<TierSlotRole, MessageDescriptor>> = {
@@ -357,11 +357,11 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
       title={<Trans>Models</Trans>}
       description={
         <Trans>
-          The assistant uses the medium tier and chooses a tier for each
-          subagent. A small or large tier without a model uses the medium
-          models. When the primary model of a tier fails, the tier uses its
-          fallback model for 10 minutes before it tries the primary again. A
-          conversation that is too long for the model does not switch.
+          The assistant uses the medium tier and chooses a tier for each agent.
+          A small or large tier without a model uses the medium models. When the
+          primary model of a tier fails, the tier uses its fallback model for 10
+          minutes before it tries the primary again. A conversation that is too
+          long for the model does not switch.
         </Trans>
       }
     >
