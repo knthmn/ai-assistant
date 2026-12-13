@@ -24,6 +24,7 @@ import {
   sameAgentState,
   agentsWorking,
 } from "@/server/agent/agentState";
+import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
@@ -33,7 +34,7 @@ export function failedReplyNotice(failed: SubmissionId): InputSubmissionDraft {
     content:
       "[notice] Your last reply failed. Answer the messages that are still open.",
     requestId: `notice:${failed}`,
-    whenBusy: "followUp",
+    whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
     entry: { kind: "chat.notice", data: { failedSubmission: failed } },
   };
 }

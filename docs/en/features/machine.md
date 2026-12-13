@@ -32,6 +32,8 @@ Build the guest image once before the first use (see [Install with Docker](../se
 
 The folders in `/app` belong to the app: the app defines what they contain and how they are laid out. `/workspace` has no fixed layout. The assistant sees only these paths. The server never gives it host paths.
 
+When the main assistant reads a file in `/app/skills` or `/app/docs` with `read`, the server reads it from the host folder and does not start or wait for the VM. The tool, the paths and the output are the same as a read in the VM. Such a read stays inside its folder: a symbolic link that points outside it fails like a missing file, and so does an absolute link to a VM path, such as `/app/skills/other/SKILL.md`; use relative links inside skills. Host reads work only on Linux hosts; on other hosts the assistant reads these folders in the VM. Agents that the assistant starts, and `write`, `edit` and `bash`, always use the VM.
+
 ### Stops and saves
 
 The VM stops after `sandbox.idleStopSeconds` (default {{sandbox.idleStop}}, configurable) without a tool call or a reply in progress. When that time ends and the [browser](browser.md) has open tabs, the VM stays up and the server checks again after the same time. An empty tab does not count. When the server cannot read the tabs, it also checks again, and stops the VM after three failed checks in a row. A running VM holds its memory (`sandbox.memory`) on the host. Background processes and `/tmp` do not survive a stop. To keep long background work running, the assistant can keep the machine awake (see [Keep the machine awake](keep-awake.md)).

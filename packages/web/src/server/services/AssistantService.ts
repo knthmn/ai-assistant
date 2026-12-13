@@ -33,7 +33,12 @@ import { createCompactionLogExtension } from "@/server/agent/compactionLogExtens
 import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
 import { stageEnvFiles } from "@/server/agent/envFiles";
+import {
+  createHostReadTool,
+  isMainAgentCall,
+} from "@/server/agent/hostReadTool";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
+import { USER_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
@@ -51,6 +56,7 @@ import { createWebExtension } from "@/server/agent/webExtension";
 import { createWebhookExtension } from "@/server/agent/webhookExtension";
 import type { Cradle } from "@/server/cradle";
 import { docsIndex } from "@/server/docs/docsIndex";
+import { AGENT_SKILLS_VM_DIR, DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
 import type { MessageEditError } from "@/server/services/MessageService";
 import { userTimeZone } from "@/server/timers/schedule";
 import { checkImageReferences } from "@/server/uploads/imageReferences";
@@ -162,7 +168,16 @@ export class AssistantService {
       defineExtension({
         name: "coding-tools",
         tools: [
-          createReadTool(images === undefined ? {} : { images }),
+          createHostReadTool(
+            createReadTool(images === undefined ? {} : { images }),
+            {
+              folders: [
+                { vmDir: AGENT_SKILLS_VM_DIR, hostDir: this.deps.paths.skills },
+                { vmDir: DOCS_VM_DIR, hostDir: this.deps.paths.docs },
+              ],
+              useHost: isMainAgentCall,
+            },
+          ),
           createWriteTool(),
           createEditTool(),
           createSecretBashTool(this.deps.secretRuntime),
@@ -317,7 +332,7 @@ export class AssistantService {
             : (this.deps.thread.get(message.threadId) ?? null),
         ),
         requestId: message.id,
-        whenBusy: "steer",
+        whenBusy: USER_INPUT_WHEN_BUSY,
         entry: { kind: "chat.user", data: { messageId: message.id } },
       });
       if (reply.status === "unanswered") {
