@@ -19,9 +19,10 @@ describe("threads extension", () => {
   });
 
   function setup() {
-    const { thread, activity, logger } = getContainer().cradle;
+    const { thread, activity, logger, moveSuggestion } = getContainer().cradle;
     const extension = createThreadsExtension({
       thread,
+      moveSuggestion,
       activity,
       redactor: { redact: (text) => text.replaceAll("hunter2", "[secret]") },
       logger,
@@ -220,5 +221,111 @@ describe("threads extension", () => {
     expect(describeOpenThreads([])).toBe(
       "There are no open threads. Everything is in main.",
     );
+  });
+
+  it("suggests a move to a new thread without moving or writing a message", async () => {
+    const first = append("Tokyo flights?");
+    const second = append("Window seat please");
+
+    const result = await run("suggest_move", {
+      messageIds: [second.id, first.id],
+      newTitle: "Tokyo hunter2",
+    });
+
+    expect(result).toEqual({
+      isError: false,
+      text: 'The user sees a suggestion to move 2 messages to a new thread "Tokyo [secret]".',
+    });
+    const { moveSuggestion, message } = getContainer().cradle;
+    expect(moveSuggestion.list()).toMatchObject([
+      {
+        thread: "main",
+        messageIds: [first.id, second.id].sort(),
+        target: { kind: "new", title: "Tokyo [secret]" },
+      },
+    ]);
+    expect(message.list({ thread: "main", limit: 10 }).messages).toHaveLength(
+      2,
+    );
+  });
+
+  it("replaces the suggestion of a thread and withdraws it", async () => {
+    const { thread, moveSuggestion } = getContainer().cradle;
+    const target = thread.create({ title: "Trip" });
+    const first = append("one");
+    const second = append("two");
+    await run("suggest_move", { messageIds: [first.id], newTitle: "A" });
+
+    const replaced = await run("suggest_move", {
+      messageIds: [second.id],
+      thread: target.id,
+    });
+
+    expect(replaced.text).toBe(
+      `Replaced the earlier suggestion in that thread. The user sees a suggestion to move 1 messages to ${target.id} "Trip".`,
+    );
+    expect(moveSuggestion.list()).toMatchObject([
+      {
+        messageIds: [second.id],
+        target: { kind: "thread", thread: target.id },
+      },
+    ]);
+    await expect(
+      run("withdraw_move_suggestion", { thread: "main" }),
+    ).resolves.toEqual({ isError: false, text: "Withdrew the suggestion." });
+    expect(moveSuggestion.list()).toEqual([]);
+    await expect(
+      run("withdraw_move_suggestion", { thread: "main" }),
+    ).resolves.toEqual({
+      isError: false,
+      text: "That thread has no suggestion.",
+    });
+  });
+
+  it("rejects invalid suggestions", async () => {
+    const { thread } = getContainer().cradle;
+    const other = thread.create({ title: "Other" });
+    const inMain = append("main");
+    const inOther = append("other", other.id);
+
+    await expect(
+      run("suggest_move", { messageIds: [inMain.id] }),
+    ).resolves.toEqual({
+      isError: true,
+      text: "Give either thread or newTitle.",
+    });
+    await expect(
+      run("suggest_move", {
+        messageIds: [inMain.id, inOther.id],
+        newTitle: "X",
+      }),
+    ).resolves.toMatchObject({
+      isError: true,
+      text: expect.stringContaining("more than one thread") as string,
+    });
+    await expect(
+      run("suggest_move", { messageIds: [inMain.id], thread: "main" }),
+    ).resolves.toEqual({
+      isError: true,
+      text: "The messages are already in that thread.",
+    });
+    await expect(
+      run("suggest_move", { messageIds: [inMain.id], thread: missing }),
+    ).resolves.toMatchObject({ isError: true });
+    await expect(
+      run("suggest_move", { messageIds: [missing], newTitle: "X" }),
+    ).resolves.toMatchObject({
+      isError: true,
+      text: expect.stringContaining(missing) as string,
+    });
+  });
+
+  it("drops a suggestion when the assistant moves one of its messages", async () => {
+    const message = append("one");
+    await run("suggest_move", { messageIds: [message.id], newTitle: "A" });
+
+    await run("create_thread", { title: "B", messageIds: [message.id] });
+
+    expect(getContainer().cradle.moveSuggestion.list()).toEqual([]);
   });
 });

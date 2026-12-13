@@ -15,10 +15,19 @@ import {
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { PROMPT_LINE_ESCAPING } from "@/server/agent/promptText";
 import type { Redactor } from "@/server/agent/redaction";
-import { THREAD_NOT_FOUND_TEXT, threadLabel } from "@/server/agent/threadLabel";
+import {
+  THREAD_NOT_FOUND_TEXT,
+  threadLabel,
+  threadLabelOf,
+} from "@/server/agent/threadLabel";
 import { toolSourceId } from "@/server/agent/toolSourceId";
 import { DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
 import type { ActivityService } from "@/server/services/ActivityService";
+import {
+  describeTarget,
+  type MoveSuggestionService,
+  type SuggestError,
+} from "@/server/services/MoveSuggestionService";
 import type {
   MoveResult,
   ThreadError,
@@ -80,6 +89,10 @@ export function createThreadsExtension(deps: {
     ThreadService,
     "create" | "get" | "list" | "search" | "update" | "move"
   >;
+  moveSuggestion: Pick<
+    MoveSuggestionService,
+    "suggest" | "withdraw" | "dropMoved"
+  >;
   activity: Pick<ActivityService, "append">;
   redactor: Pick<Redactor, "redact">;
   logger: Logger;
@@ -99,6 +112,10 @@ export function createThreadsExtension(deps: {
   }
 
   function logMove(result: MoveResult, sourceId: string) {
+    deps.moveSuggestion.dropMoved(
+      result.moved.map((entry) => entry.id),
+      { notify: false },
+    );
     if (result.moved.length === 0) return;
     const sources = [...new Set(result.moved.map((entry) => entry.from))]
       .map(label)
@@ -180,6 +197,65 @@ export function createThreadsExtension(deps: {
           if (result.isErr()) return errorResult(errorText(result.error));
           logMove(result.value, await toolSourceId(api, "move", context));
           return textResult(moveText(result.value));
+        },
+      }),
+      defineTool({
+        name: "suggest_move",
+        description: `Suggest that the user moves chat messages to a new thread or another thread. The app shows the suggestion as a banner with Move and Dismiss in the thread of the messages; it is not a chat message, so do not also mention it in a reply. The messages must all be in one thread. Each thread has at most one suggestion: a new one replaces the old one. You get a [notice] when the user selects Move or Dismiss. ${DOCS_VM_DIR}/features/threads.md describes threads.`,
+        parameters: Type.Object({
+          messageIds: messageIdsParameter,
+          thread: Type.Optional(
+            Type.String({
+              minLength: 1,
+              description: `The target: "${MAIN_THREAD}" or a thread ID. Leave it out to suggest a new thread with newTitle.`,
+            }),
+          ),
+          newTitle: Type.Optional(
+            Type.String({
+              minLength: 1,
+              maxLength: THREAD_TITLE_MAX_LENGTH,
+              description: "A short title for the new thread.",
+            }),
+          ),
+        }),
+        replay: "unsafe",
+        execute: (args) => {
+          if ((args.thread === undefined) === (args.newTitle === undefined)) {
+            return Promise.resolve(
+              errorResult("Give either thread or newTitle."),
+            );
+          }
+          const result = deps.moveSuggestion.suggest(
+            args.messageIds,
+            args.newTitle === undefined
+              ? (args.thread ?? MAIN_THREAD)
+              : { new: { title: title(args.newTitle) ?? "" } },
+          );
+          if (result.isErr()) {
+            return Promise.resolve(errorResult(suggestErrorText(result.error)));
+          }
+          const { suggestion, replaced } = result.value;
+          return Promise.resolve(
+            textResult(
+              `${replaced ? "Replaced the earlier suggestion in that thread. " : ""}The user sees a suggestion to move ${String(suggestion.messageIds.length)} messages to ${describeTarget(suggestion.target, (id) => threadLabelOf(thread, id))}.`,
+            ),
+          );
+        },
+      }),
+      defineTool({
+        name: "withdraw_move_suggestion",
+        description:
+          "Remove your move suggestion from a thread when it no longer fits. The user gets no message.",
+        parameters: Type.Object({ thread: threadParameter }),
+        replay: "unsafe",
+        execute: (args) => {
+          return Promise.resolve(
+            textResult(
+              deps.moveSuggestion.withdraw(args.thread)
+                ? "Withdrew the suggestion."
+                : "That thread has no suggestion.",
+            ),
+          );
         },
       }),
       defineTool({
@@ -274,6 +350,17 @@ function errorText(error: ThreadError): string {
       return THREAD_NOT_FOUND_TEXT;
     case "MESSAGE_NOT_FOUND":
       return `No messages with the IDs ${error.data.ids.join(", ")}. Nothing was moved.`;
+  }
+}
+
+function suggestErrorText(error: SuggestError): string {
+  switch (error.type) {
+    case "MESSAGES_IN_SEVERAL_THREADS":
+      return "The messages are in more than one thread. Suggest a move for the messages of one thread.";
+    case "ALREADY_THERE":
+      return "The messages are already in that thread.";
+    default:
+      return errorText(error);
   }
 }
 

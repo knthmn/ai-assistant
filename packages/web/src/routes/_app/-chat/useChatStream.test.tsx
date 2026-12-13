@@ -23,7 +23,11 @@ import {
 import { orpc } from "@/lib/orpc";
 
 import { clearChatSession } from "./chatSession";
-import { messagesOptions, threadsOptions } from "./chatView";
+import {
+  messagesOptions,
+  suggestionsOptions,
+  threadsOptions,
+} from "./chatView";
 import type { ThreadData } from "./threadData";
 import {
   RECONNECT_DELAY_MS,
@@ -209,6 +213,25 @@ describe("useChatStream", () => {
         .getQueryData<ThreadData>(other.queryKey)
         ?.pages[0]?.messages.map((entry) => entry.id),
     ).toEqual(["a"]);
+  });
+
+  it("applies move suggestions from the stream", async () => {
+    render();
+    await flush();
+    const suggestion = {
+      id: "01a14f17-5803-72d8-a315-baecbb39deb4",
+      thread: "main",
+      messageIds: ["01a14f17-5803-72d8-a315-baecbb39deb5"],
+      target: { kind: "new" as const, title: "Trip" },
+      createdAt: new Date(0),
+    };
+
+    connections[0]?.push({ type: "suggestions", suggestions: [suggestion] });
+    await flush();
+
+    expect(queryClient.getQueryData(suggestionsOptions().queryKey)).toEqual([
+      suggestion,
+    ]);
   });
 
   it("marks the media and link lists stale on messages that can change them", async () => {

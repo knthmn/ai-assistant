@@ -74,8 +74,10 @@ export function MessageList({
   onLatestSeen,
   unreadAfter,
   label,
+  markedIds,
 }: {
   label?: string | undefined;
+  markedIds?: ReadonlySet<string> | undefined;
   onSelect?: ((message: MessageDto) => void) | undefined;
   onInfo?: ((message: MessageDto) => void) | undefined;
   selection?:
@@ -537,7 +539,10 @@ export function MessageList({
                         showRead={
                           message.author === "user" && message.readAt !== null
                         }
-                        highlighted={message.id === highlightedId}
+                        highlighted={
+                          message.id === highlightedId ||
+                          markedIds?.has(message.id) === true
+                        }
                         searchHighlight={messageHighlight(
                           search?.pattern,
                           search?.currentId,
@@ -555,7 +560,10 @@ export function MessageList({
                       showRead={
                         message.author === "user" && message.readAt !== null
                       }
-                      highlighted={message.id === highlightedId}
+                      highlighted={
+                        message.id === highlightedId ||
+                        markedIds?.has(message.id) === true
+                      }
                       searchHighlight={messageHighlight(
                         search?.pattern,
                         search?.currentId,

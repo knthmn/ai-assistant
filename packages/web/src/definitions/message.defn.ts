@@ -7,6 +7,7 @@ import {
   FILES_PER_MESSAGE_MAX,
 } from "./attachment.defn";
 import { LinkCardDto, LinkPreviewDto } from "./linkPreview.defn";
+import { MoveSuggestionDto } from "./moveSuggestion.defn";
 import { ThreadRef, ThreadSummaryDto, ThreadTarget } from "./thread.defn";
 
 export const messageAuthors = ["user", "assistant"] as const;
@@ -137,6 +138,10 @@ export const ChatEventDto = z.discriminatedUnion("type", [
     mainReadUpToId: z.uuid().nullable(),
   }),
   z.object({ type: z.literal("updated"), message: MessageDto }),
+  z.object({
+    type: z.literal("suggestions"),
+    suggestions: z.array(MoveSuggestionDto),
+  }),
   z.object({
     type: z.literal("moved"),
     messages: z.array(MessageDto),

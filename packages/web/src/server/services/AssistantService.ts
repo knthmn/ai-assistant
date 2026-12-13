@@ -154,6 +154,7 @@ export class AssistantService {
       }),
       createThreadsExtension({
         thread: this.deps.thread,
+        moveSuggestion: this.deps.moveSuggestion,
         activity: this.deps.activity,
         redactor: this.deps.redactor,
         logger: this.deps.logger,
