@@ -30,6 +30,7 @@ import type { MediaService } from "@/server/services/MediaService";
 import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { ModelSettingsService } from "@/server/services/ModelSettingsService";
+import type { MoveSuggestionService } from "@/server/services/MoveSuggestionService";
 import type { OAuthService } from "@/server/services/OAuthService";
 import type { PushService } from "@/server/services/PushService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
@@ -50,6 +51,7 @@ import type { WebTransport } from "@/server/web/transport";
 export type ChatSignal =
   | { type: "messageAdded" }
   | { type: "threads" }
+  | { type: "suggestions" }
   | { type: "updated"; messageId: string }
   | {
       type: "moved";
@@ -95,6 +97,7 @@ export type Cradle = {
   linkPreview: LinkPreviewService;
   linkPreviewHttp: PublicHttp;
   thread: ThreadService;
+  moveSuggestion: MoveSuggestionService;
   activity: ActivityService;
   memory: MemoryService;
   instructions: InstructionsService;

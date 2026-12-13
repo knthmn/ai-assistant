@@ -266,6 +266,10 @@ describe("chatRouter.stream", () => {
       mainReadUpToId: null,
     });
     await expect(next()).resolves.toEqual({ type: "agents", agents: [] });
+    await expect(next()).resolves.toEqual({
+      type: "suggestions",
+      suggestions: [],
+    });
     return next;
   }
 
@@ -383,11 +387,11 @@ describe("chatRouter.stream", () => {
       opened.push(events);
 
       const received: unknown[] = [];
-      for (let index = 0; index < 4; index++) {
+      for (let index = 0; index < 5; index++) {
         received.push((await events.next()).value);
       }
 
-      expect(received.slice(3)).toEqual([
+      expect(received.slice(4)).toEqual([
         { type: "updated", message: message.listByIds([recent.id])[0] },
       ]);
     } finally {
@@ -672,11 +676,13 @@ describe("chatRouter with a failing agent", () => {
 });
 
 describe("chatRouter threads", () => {
-  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+  const { getContainer, nukeAppState, signedInHeaders, agentSubmissions } =
+    useTestDependencies();
   const missing = "0198f2a0-0000-7000-8000-000000000000";
 
   afterEach(() => {
     nukeAppState();
+    agentSubmissions.length = 0;
   });
 
   function context() {
@@ -912,6 +918,84 @@ describe("chatRouter threads", () => {
     ).resolves.toEqual({ found: true, threadId: moved.threadId });
   });
 
+  it("accepts a move suggestion without the assistant", async () => {
+    const { message, moveSuggestion } = getContainer().cradle;
+    const topic = message.append({
+      author: "user",
+      level: "normal",
+      text: "Topic",
+    });
+    const { suggestion } = moveSuggestion
+      .suggest([topic.id], { new: { title: "Trip" } })
+      ._unsafeUnwrap();
+    await expect(
+      call(chatRouter.suggestions, undefined, context()),
+    ).resolves.toEqual([suggestion]);
+
+    const moved = await call(
+      chatRouter.acceptSuggestion,
+      { id: suggestion.id },
+      context(),
+    );
+
+    await expect(
+      call(chatRouter.locate, { messageId: topic.id }, context()),
+    ).resolves.toEqual({ found: true, threadId: moved.threadId });
+    await expect(
+      call(chatRouter.suggestions, undefined, context()),
+    ).resolves.toEqual([]);
+    await expect(
+      call(chatRouter.acceptSuggestion, { id: suggestion.id }, context()),
+    ).rejects.toMatchObject({ code: "SUGGESTION_NOT_FOUND" });
+    expect(agentSubmissions.map((entry) => entry.requestId)).toEqual([
+      `move-suggestion:${suggestion.id}:accepted`,
+    ]);
+  });
+
+  it("dismisses a move suggestion", async () => {
+    const { message, moveSuggestion } = getContainer().cradle;
+    const topic = message.append({
+      author: "user",
+      level: "normal",
+      text: "Topic",
+    });
+    const { suggestion } = moveSuggestion
+      .suggest([topic.id], { new: { title: "Trip" } })
+      ._unsafeUnwrap();
+
+    await call(chatRouter.dismissSuggestion, { id: suggestion.id }, context());
+
+    await expect(
+      call(chatRouter.locate, { messageId: topic.id }, context()),
+    ).resolves.toEqual({ found: true, threadId: null });
+    await expect(
+      call(chatRouter.dismissSuggestion, { id: suggestion.id }, context()),
+    ).rejects.toMatchObject({ code: "SUGGESTION_NOT_FOUND" });
+  });
+
+  it("drops a suggestion when the user moves one of its messages", async () => {
+    const { message, moveSuggestion } = getContainer().cradle;
+    const topic = message.append({
+      author: "user",
+      level: "normal",
+      text: "Topic",
+    });
+    const { suggestion } = moveSuggestion
+      .suggest([topic.id], { new: { title: "Trip" } })
+      ._unsafeUnwrap();
+
+    await call(
+      chatRouter.moveMessage,
+      { messageIds: [topic.id], to: { new: {} } },
+      context(),
+    );
+
+    expect(moveSuggestion.list()).toEqual([]);
+    expect(agentSubmissions.map((entry) => entry.requestId)).toEqual([
+      `move-suggestion:${suggestion.id}:dropped`,
+    ]);
+  });
+
   it("rejects an empty move", async () => {
     await expect(
       call(chatRouter.moveMessage, { messageIds: [], to: "main" }, context()),
@@ -943,6 +1027,7 @@ describe("chatRouter threads", () => {
         mainUnread: false,
         mainReadUpToId: null,
       });
+      await next();
       await next();
       await next();
       const { thread, message } = getContainer().cradle;

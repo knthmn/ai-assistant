@@ -18,6 +18,10 @@ import {
   MessageSearchResultDto,
 } from "@/definitions/message.defn";
 import {
+  MoveSuggestionDto,
+  MoveSuggestionInput,
+} from "@/definitions/moveSuggestion.defn";
+import {
   MAIN_THREAD,
   MessageLocateInput,
   MessageLocationDto,
@@ -45,6 +49,10 @@ const THREAD_NOT_FOUND = { status: 404, message: "The thread does not exist" };
 const MESSAGE_NOT_FOUND = {
   status: 404,
   message: "The message does not exist",
+};
+const SUGGESTION_NOT_FOUND = {
+  status: 404,
+  message: "The suggestion does not exist",
 };
 const ATTACHMENT_NOT_FOUND = {
   status: 404,
@@ -179,10 +187,44 @@ export const chatRouter = {
           ),
         errors,
       );
+      context.cradle.moveSuggestion.dropMoved(
+        result.moved.map((entry) => entry.id),
+        { notify: true },
+      );
       if (result.to !== null && !unreadBefore) {
         thread.markRead(result.to, newest);
       }
       return { threadId: result.to };
+    }),
+  suggestions: authedProcedure
+    .output(z.array(MoveSuggestionDto))
+    .handler(({ context }) => context.cradle.moveSuggestion.list()),
+  acceptSuggestion: authedProcedure
+    .errors({ SUGGESTION_NOT_FOUND, THREAD_NOT_FOUND, MESSAGE_NOT_FOUND })
+    .input(MoveSuggestionInput)
+    .output(MessageMoveResultDto)
+    .handler(({ context, input, errors }) => {
+      const result = unwrapOrThrowORPC(
+        context.cradle.moveSuggestion
+          .accept(input.id)
+          .mapErr((error) =>
+            error.type === "MESSAGE_NOT_FOUND"
+              ? { type: "MESSAGE_NOT_FOUND" as const }
+              : error,
+          ),
+        errors,
+      );
+      return { threadId: result.to };
+    }),
+  dismissSuggestion: authedProcedure
+    .errors({ SUGGESTION_NOT_FOUND })
+    .input(MoveSuggestionInput)
+    .output(z.void())
+    .handler(({ context, input, errors }) => {
+      unwrapOrThrowORPC(
+        context.cradle.moveSuggestion.dismiss(input.id),
+        errors,
+      );
     }),
   locate: authedProcedure
     .input(MessageLocateInput)
@@ -222,6 +264,7 @@ export const chatRouter = {
         agentLiveStatus,
         auth,
         thread,
+        moveSuggestion,
       } = context.cradle;
       const leave = chatPresence.enter();
       const openedAt = Date.now();
@@ -246,6 +289,12 @@ export const chatRouter = {
           mainReadUpToId: thread.mainReadUpToId(),
         } as const;
       }
+      function suggestions() {
+        return {
+          type: "suggestions",
+          suggestions: moveSuggestion.list(),
+        } as const;
+      }
       function status() {
         return { type: "status", ...assistant.status() } as const;
       }
@@ -253,6 +302,7 @@ export const chatRouter = {
       try {
         yield threads();
         yield { type: "agents", agents: agentLiveStatus.list() } as const;
+        yield suggestions();
         yield status();
         yield* newMessages();
         for (const edited of message.recentlyEdited(
@@ -275,6 +325,8 @@ export const chatRouter = {
             yield* newMessages();
           } else if (event.type === "threads") {
             yield threads();
+          } else if (event.type === "suggestions") {
+            yield suggestions();
           } else if (event.type === "updated") {
             yield* newMessages();
             const [updated] = message.listByIds([event.messageId]);

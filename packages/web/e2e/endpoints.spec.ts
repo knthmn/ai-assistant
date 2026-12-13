@@ -12,6 +12,7 @@ const expect = test.expect;
 
 type ChatRequest = {
   messages: { role: string }[];
+  tools?: unknown[];
 };
 
 function chunk(delta: Record<string, unknown>, finish: string | null = null) {
@@ -54,7 +55,9 @@ function startStub() {
     }
     void readBody(request).then((text) => {
       const body = JSON.parse(text) as ChatRequest;
-      const answered = body.messages.at(-1)?.role === "tool";
+      const answered =
+        body.messages.at(-1)?.role === "tool" ||
+        (body.tools ?? []).length === 0;
       response.setHeader("content-type", "text/event-stream");
       if (answered) {
         response.write(chunk({ role: "assistant", content: "Done." }));

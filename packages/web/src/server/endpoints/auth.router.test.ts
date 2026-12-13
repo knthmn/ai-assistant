@@ -261,6 +261,7 @@ describe("authRouter", () => {
     await events.next();
     await events.next();
     await events.next();
+    await events.next();
 
     revokeAll(getContainer().cradle.database, { passkeys: false });
     const next = events.next();

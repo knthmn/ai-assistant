@@ -12,6 +12,7 @@ import {
   messageLinkBackfillTable,
   messageLinkTable,
 } from "./messageLink.schema";
+import { moveSuggestionTable } from "./moveSuggestion.schema";
 import {
   oauthAccountTable,
   oauthFlowTable,
@@ -32,6 +33,7 @@ export const schema = {
   message: messageTable,
   messageLink: messageLinkTable,
   messageLinkBackfill: messageLinkBackfillTable,
+  moveSuggestion: moveSuggestionTable,
   oauthAccount: oauthAccountTable,
   oauthFlow: oauthFlowTable,
   oauthIntegration: oauthIntegrationTable,

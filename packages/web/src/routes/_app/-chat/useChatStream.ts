@@ -18,7 +18,11 @@ import {
   setReplyFailure,
   useReplyFailure,
 } from "./chatSession";
-import { messagesOptions, threadsOptions } from "./chatView";
+import {
+  messagesOptions,
+  suggestionsOptions,
+  threadsOptions,
+} from "./chatView";
 import { setLinkPreview } from "./mediaBrowser";
 import {
   insertMessage,
@@ -110,6 +114,11 @@ export function useChatStream(options: {
         unread: event.mainUnread,
         readUpToId: event.mainReadUpToId,
       });
+    } else if (event.type === "suggestions") {
+      queryClient.setQueryData(
+        suggestionsOptions().queryKey,
+        event.suggestions,
+      );
     } else if (event.type === "moved") {
       const ids = new Set(event.messages.map((message) => message.id));
       for (const ref of event.from) {

@@ -13,6 +13,7 @@ import { MediaService } from "@/server/services/MediaService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { ModelSettingsService } from "@/server/services/ModelSettingsService";
+import { MoveSuggestionService } from "@/server/services/MoveSuggestionService";
 import { OAuthService } from "@/server/services/OAuthService";
 import { PushService } from "@/server/services/PushService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
@@ -34,6 +35,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   link: asClass(LinkService).singleton(),
   linkPreview: asClass(LinkPreviewService).singleton(),
   thread: asClass(ThreadService).singleton(),
+  moveSuggestion: asClass(MoveSuggestionService).singleton(),
   push: asClass(PushService).singleton(),
   memory: asClass(MemoryService).singleton(),
   instructions: asClass(InstructionsService).singleton(),

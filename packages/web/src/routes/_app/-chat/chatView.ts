@@ -40,6 +40,14 @@ export function threadLocation(ref: ThreadRef, message?: string) {
       } as const);
 }
 
+export function suggestionsOptions() {
+  return orpc.chat.suggestions.queryOptions({
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function messagesOptions(thread: ThreadRef) {
   return orpc.chat.list.infiniteOptions({
     input: (before: string | undefined) => ({ thread, before }),

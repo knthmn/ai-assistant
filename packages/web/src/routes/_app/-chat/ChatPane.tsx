@@ -41,6 +41,7 @@ import {
   type ChatView,
   messagesOptions,
   threadLocation,
+  suggestionsOptions,
   threadsOptions,
   viewKey,
   viewRef,
@@ -53,6 +54,7 @@ import { MessageList } from "./MessageList";
 import { selectionText, useMessageSelection } from "./messageSelection";
 import { ModelNotice } from "./ModelNotice";
 import { MoveDialog } from "./MoveDialog";
+import { MoveSuggestionBanner } from "./MoveSuggestionBanner";
 import { PanelHeader } from "./PanelHeader";
 import { SelectionBar } from "./SelectionBar";
 import { useStreamState } from "./streamContext";
@@ -66,6 +68,7 @@ import {
 import { ThreadsButton } from "./ThreadsButton";
 import { ThreadTitle } from "./ThreadTitle";
 import { useAttachments } from "./useAttachments";
+import { useMarkJump } from "./useMarkJump";
 import { usePageVisible } from "./usePageVisible";
 import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
 import { useUnreadDivider } from "./useUnreadDivider";
@@ -164,9 +167,13 @@ export function ChatPane({
 
   const search = useChatSearch(currentRef);
   const { jumped } = search;
+  const markJump = useMarkJump();
+  const { done: markJumpDone } = markJump;
   const searchJump =
     focusMessageId === undefined ? search.jumpTarget : undefined;
-  const focusTarget = focusMessageId ?? searchJump;
+  const scrollJump =
+    searchJump ?? (focusMessageId === undefined ? markJump.target : undefined);
+  const focusTarget = focusMessageId ?? scrollJump;
   const location = useQuery({
     ...orpc.chat.locate.queryOptions({
       input: { messageId: focusTarget ?? "" },
@@ -182,12 +189,14 @@ export function ChatPane({
     });
   }, [navigate, currentRef]);
   const finishFocus = useCallback(() => {
-    if (searchJump === undefined) {
-      clearFocus();
-    } else {
+    if (searchJump !== undefined) {
       jumped(searchJump);
+    } else if (scrollJump !== undefined) {
+      markJumpDone();
+    } else {
+      clearFocus();
     }
-  }, [searchJump, clearFocus, jumped]);
+  }, [searchJump, scrollJump, clearFocus, jumped, markJumpDone]);
   const focusRef =
     location.data?.found === true
       ? threadRefOf(location.data.threadId)
@@ -210,7 +219,7 @@ export function ChatPane({
     focusTarget === undefined
       ? undefined
       : focusLocation({
-          fromSearch: searchJump !== undefined,
+          fromSearch: scrollJump !== undefined,
           failed: location.isError,
           found: location.data?.found,
           focusRef,
@@ -289,6 +298,27 @@ export function ChatPane({
       observer.disconnect();
     };
   }, [chatKey]);
+
+  const suggestions = useQuery(suggestionsOptions());
+  const suggestion =
+    currentRef === undefined
+      ? undefined
+      : suggestions.data?.find((entry) => entry.thread === currentRef);
+  const [markedSuggestion, setMarkedSuggestion] = useState<string>();
+  const markedIds =
+    suggestion !== undefined && markedSuggestion === suggestion.id
+      ? new Set(suggestion.messageIds)
+      : undefined;
+  const [suggestionNote, setSuggestionNote] = useState({ key: 0, text: "" });
+  function toggleMarked() {
+    if (suggestion === undefined) return;
+    if (markedSuggestion === suggestion.id) {
+      setMarkedSuggestion(undefined);
+      return;
+    }
+    setMarkedSuggestion(suggestion.id);
+    markJump.start(suggestion.messageIds[0]);
+  }
 
   const [moving, setMoving] = useState<readonly MessageDto[]>();
   const [moveFromSelection, setMoveFromSelection] = useState(false);
@@ -489,7 +519,7 @@ export function ChatPane({
               }}
               onJumpToLatest={focusComposer}
               focusMessageId={step === "show" ? focusTarget : undefined}
-              focusMode={searchJump === undefined ? "focus" : "scroll"}
+              focusMode={scrollJump === undefined ? "focus" : "scroll"}
               onMessageFocused={finishFocus}
               search={
                 search.open
@@ -544,12 +574,28 @@ export function ChatPane({
               onLatestSeen={setSeenId}
               unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}
+              markedIds={markedIds}
             />
           )}
           <div
             ref={bottomRef}
             className="pointer-events-none absolute inset-x-0 bottom-0"
           >
+            {suggestion !== undefined && !selection.active && (
+              <MoveSuggestionBanner
+                suggestion={suggestion}
+                threads={allThreads}
+                marked={markedSuggestion === suggestion.id}
+                onToggleMarked={toggleMarked}
+                onDone={(text) => {
+                  setSuggestionNote((note) => ({ key: note.key + 1, text }));
+                }}
+                onFocusLost={focusComposer}
+              />
+            )}
+            <div aria-live="polite" className="sr-only">
+              <p key={suggestionNote.key}>{suggestionNote.text}</p>
+            </div>
             <ModelNotice />
             <Composer
               ref={composerRef}
