@@ -29,6 +29,7 @@ import {
   answerText,
 } from "@/server/agent/assistantExtension";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
+import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
@@ -195,7 +196,7 @@ function createReporter(deps: AgentsDeps) {
                   content:
                     "[notice] Your last run failed. Continue with the instructions that are still open.",
                   requestId: `agent-notice:${String(task.id)}`,
-                  whenBusy: "followUp",
+                  whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
                 },
                 context,
               );
@@ -254,7 +255,7 @@ function createReporter(deps: AgentsDeps) {
                 type: "input",
                 content: report,
                 requestId: `agent-report:${String(task.id)}`,
-                whenBusy: "followUp",
+                whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
                 entry: {
                   kind: AGENT_REPORT_KIND,
                   data: { name: task.input.name },
