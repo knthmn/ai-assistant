@@ -1,10 +1,10 @@
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import type { Result } from "neverthrow";
+import { Type } from "typebox";
 
 import {
   type MemoryEntryDto,

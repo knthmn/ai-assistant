@@ -1,8 +1,9 @@
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type {
   Extension,
   ToolExecutionApi,
   ToolExecutionResult,
+  ToolPark,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 
@@ -239,7 +240,7 @@ export function redactTool<T extends ToolRegistration>(
         details: (value, detailsContext) =>
           api.details(redactJson(redactor, value), detailsContext),
       };
-      let result: ToolExecutionResult;
+      let result: ToolExecutionResult | ToolPark;
       try {
         result = await tool.execute(args, wrapped, context);
       } catch (error) {
@@ -252,6 +253,7 @@ export function redactTool<T extends ToolRegistration>(
         throw redacted;
       }
       stream.flush();
+      if (result.kind !== undefined) return result;
       return redactResult(redactor, result);
     },
   };

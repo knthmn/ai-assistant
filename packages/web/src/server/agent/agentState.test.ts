@@ -8,11 +8,12 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  chatProgress,
-  placedChatMessageIds,
-  REPLY_REMINDER,
-  rootWorking,
+  advanceChatHistory,
   agentsWorking,
+  NO_CHAT_HISTORY,
+  REPLY_REMINDER,
+  rewindChatHistory,
+  rootWorking,
 } from "@/server/agent/agentState";
 
 const ROOT = 1 as ConversationId;
@@ -56,12 +57,24 @@ function graph(nodes: Pick<TaskGraphNode, "kind" | "conversationId">[]) {
   } satisfies TaskGraph;
 }
 
-describe("chatProgress", () => {
+function progressBothWays(entries: Partial<EntryRecord>[]) {
+  const records = entries as EntryRecord[];
+  const forward = advanceChatHistory(NO_CHAT_HISTORY, records);
+  const backward = rewindChatHistory(NO_CHAT_HISTORY, [...records].reverse());
+  expect(backward.progress).toEqual(forward.progress);
+  expect(backward.placedIds).toEqual(forward.placedIds);
+  const { placed: _placed, ...progress } = forward.progress;
+  return progress;
+}
+
+describe("chat history", () => {
   it("waits for a reply to the newest chat message", () => {
     expect(
-      chatProgress(
-        view([chatUser("a"), toolResult("add_message"), chatUser("b")]),
-      ),
+      progressBothWays([
+        chatUser("a"),
+        toolResult("add_message"),
+        chatUser("b"),
+      ]),
     ).toEqual({
       lastPlacedChatMessageId: "b",
       awaitingReply: true,
@@ -71,16 +84,18 @@ describe("chatProgress", () => {
 
   it("counts only a successful add_message after it as a reply", () => {
     expect(
-      chatProgress(view([chatUser("a"), toolResult("add_message", true)])),
+      progressBothWays([chatUser("a"), toolResult("add_message", true)]),
     ).toEqual({
       lastPlacedChatMessageId: "a",
       awaitingReply: true,
       replyReminded: false,
     });
     expect(
-      chatProgress(
-        view([chatUser("a"), toolResult("bash"), toolResult("add_message")]),
-      ),
+      progressBothWays([
+        chatUser("a"),
+        toolResult("bash"),
+        toolResult("add_message"),
+      ]),
     ).toEqual({
       lastPlacedChatMessageId: "a",
       awaitingReply: false,
@@ -88,8 +103,8 @@ describe("chatProgress", () => {
     });
   });
 
-  it("knows no message when the view has none", () => {
-    expect(chatProgress(view([toolResult("add_message")]))).toEqual({
+  it("knows no message when there is none", () => {
+    expect(progressBothWays([toolResult("add_message")])).toEqual({
       lastPlacedChatMessageId: undefined,
       awaitingReply: false,
       replyReminded: false,
@@ -102,28 +117,37 @@ describe("chatProgress", () => {
       model: [{ role: "user", content: REPLY_REMINDER, timestamp: 0 }],
     };
 
-    expect(chatProgress(view([chatUser("a"), reminder]))).toMatchObject({
+    expect(progressBothWays([chatUser("a"), reminder])).toMatchObject({
       awaitingReply: true,
       replyReminded: true,
     });
     expect(
-      chatProgress(view([chatUser("a"), reminder, chatUser("b")])),
+      progressBothWays([chatUser("a"), reminder, chatUser("b")]),
     ).toMatchObject({ awaitingReply: true, replyReminded: false });
   });
-});
 
-describe("placedChatMessageIds", () => {
-  it("lists the chat messages in the view in order", () => {
-    expect(
-      placedChatMessageIds(
-        view([
-          chatUser("a"),
-          toolResult("add_message"),
-          { kind: "chat.user", data: {} },
-          chatUser("b"),
-        ]),
-      ),
-    ).toEqual(["a", "b"]);
+  it("lists the placed chat messages in order", () => {
+    const entries = [
+      chatUser("a"),
+      toolResult("add_message"),
+      { kind: "chat.user", data: {} },
+      chatUser("b"),
+    ] as EntryRecord[];
+    expect(advanceChatHistory(NO_CHAT_HISTORY, entries).placedIds).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
+  it("continues the history read backwards with later entries", () => {
+    const older = [chatUser("a"), toolResult("add_message")] as EntryRecord[];
+    const loaded = rewindChatHistory(NO_CHAT_HISTORY, [...older].reverse());
+    const next = advanceChatHistory(loaded, [chatUser("b")] as EntryRecord[]);
+    expect(next.placedIds).toEqual(["a", "b"]);
+    expect(next.progress).toMatchObject({
+      lastPlacedChatMessageId: "b",
+      awaitingReply: true,
+    });
   });
 });
 

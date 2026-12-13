@@ -1,5 +1,5 @@
-import type { Context } from "@earendil-works/chord";
-import { Type, type AssistantMessage } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
@@ -9,6 +9,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Result } from "neverthrow";
+import { Type } from "typebox";
 
 import { FILES_PER_MESSAGE_MAX } from "@/definitions/attachment.defn";
 import {
@@ -184,7 +185,9 @@ export function createAssistantExtension(deps: {
     hooks: [
       hook(GenerationTask, {
         onYield: () =>
-          deps.needsReplyReminder() ? { continue: REPLY_REMINDER } : undefined,
+          deps.needsReplyReminder()
+            ? { kind: "continue", continue: REPLY_REMINDER }
+            : undefined,
       }),
     ],
   });

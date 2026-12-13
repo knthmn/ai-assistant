@@ -1,4 +1,3 @@
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
@@ -8,6 +7,7 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
+import { Type } from "typebox";
 
 import {
   SECRET_GROUP_MAX_LENGTH,
@@ -140,12 +140,35 @@ export function createSecretsExtension(deps: SecretTools) {
 export function createSecretBashTool(
   runtime: Pick<SecretRuntime, "prepare">,
 ): ToolRegistration {
-  const base = createBashTool();
+  const base: Omit<
+    ReturnType<typeof createBashTool>,
+    "prepareArguments" | "cancel"
+  > = createBashTool();
+  const shell = base.parameters as {
+    properties: Record<string, object>;
+    required?: string[];
+  };
+  const command = shell.properties["command"];
+  const timeout = shell.properties["timeout"];
+  if (command === undefined || timeout === undefined) {
+    throw new Error("The bash tool has no command or timeout parameter.");
+  }
+  const required = new Set(shell.required ?? []);
+  const shellProperties = Object.fromEntries(
+    Object.entries(shell.properties).map(([key, schema]) => [
+      key,
+      required.has(key)
+        ? Type.Unsafe<unknown>(schema)
+        : Type.Optional(Type.Unsafe<unknown>(schema)),
+    ]),
+  );
   return defineTool({
     ...base,
     description: `${base.description} To give the command secrets, map environment variable names to secret keys in secrets.`,
     parameters: Type.Object({
-      ...base.parameters.properties,
+      ...shellProperties,
+      command: Type.Unsafe<string>(command),
+      timeout: Type.Optional(Type.Unsafe<number>(timeout)),
       secrets: Type.Optional(
         Type.Record(
           Type.String(),

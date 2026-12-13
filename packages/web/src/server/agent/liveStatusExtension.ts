@@ -1,5 +1,5 @@
-import type { Context, Draft } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import type { Draft } from "@earendil-works/chord/delta";
 import {
   type ConversationId,
   defineDoc,
@@ -13,6 +13,7 @@ import {
   type ToolRegistration,
   type Wrap,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 
 import {
   AGENT_DETAIL_DOMAINS_MAX,
@@ -51,6 +52,7 @@ export const LiveStatusDoc = defineDoc<LiveStatusState>({
   scope: "conversation",
   history: "latest",
   fork: "initial",
+  checkpointWhen: () => false,
   initial: () => ({ steps: [] }),
 });
 
@@ -295,6 +297,7 @@ export function createLiveStatusExtension(deps: {
     name: LIVE_STATUS_EXTENSION_NAME,
     sections: [section("live_status", () => STATUS_GUIDE)],
     wraps: [...new Set(deps.toolNames)].map((name): Wrap => ({
+      kind: "tool",
       tool: name,
       wrap: (tool: ToolRegistration) => withStepField(tool, deps),
     })),

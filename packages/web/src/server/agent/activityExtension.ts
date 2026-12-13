@@ -1,10 +1,10 @@
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
   type ToolExecutionResult,
   type Extension,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 
 import {
   ACTIVITY_SEARCH_MAX_LENGTH,

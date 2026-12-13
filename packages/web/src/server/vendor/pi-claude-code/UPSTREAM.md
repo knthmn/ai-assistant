@@ -24,7 +24,7 @@ Not copied: `index.ts` and `provider.ts` (pi coding agent glue), and the tests.
 
 ## Local changes
 
-- Upstream asks for `@earendil-works/pi-ai` `^1.5.0`; the app still uses `1.3.0`. The copied code compiles against it without changes.
+- Upstream asks for `@earendil-works/pi-ai` `^1.5.0`; the app uses `1.8.0`. The copied code compiles against it without changes.
 - Sources compile under `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`, `noUncheckedIndexedAccess` and `noImplicitOverride`, without `@ts-nocheck`.
 - `request-filters.ts` (new): `withoutUserEmailContext` removes the "# userEmail" section Claude Code adds when signed in with `claude auth login`; `withoutEnvironmentSections` removes "# Environment" and "# Environment update" sections. They read the system prompt, text blocks and the reminders at the end of tool results.
 - `turn-relay.ts`: records `originalRequestBody` after the request filters. `transformRequest` gets the unfiltered request, because it matches the request to the history, and its result is filtered before it is forwarded. `claude-cli.ts` filters stored `initialSystemMessages` before returning them, so filtered text is not stored.
