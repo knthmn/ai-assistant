@@ -4,6 +4,9 @@ import {
   createRegistry,
   type Conversation,
   type ConversationId,
+  type ConversationView,
+  type Cursor,
+  type EntryId,
   type Extension,
   Harness,
   InboxDoc,
@@ -20,10 +23,13 @@ import type { Logger } from "pino";
 import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
+  advanceChatHistory,
   type AgentState,
-  chatProgress,
+  type ChatHistory,
   IDLE_AGENT_STATE,
-  placedChatMessageIds,
+  NO_CHAT_HISTORY,
+  PLACED_IDS_LIMIT,
+  rewindChatHistory,
   rootWorking,
   sameAgentState,
   agentsWorking,
@@ -76,6 +82,8 @@ type Opened = {
 type AgentModel = { provider: string; modelId: string };
 
 export const COMPACTION_BACKGROUND_TOKENS = 49_152;
+const HISTORY_PAGE_SIZE = 100;
+const PLACED_REPAIR_PAGES = 10;
 
 export function createAgentHarness(options: {
   openStorage: () => Promise<Storage>;
@@ -105,29 +113,197 @@ export function createAgentHarness(options: {
     for (const listener of listeners) listener(next);
   }
 
+  async function historyProgress(
+    root: Conversation,
+    newest: EntryId | undefined,
+  ): Promise<ChatHistory> {
+    let history = NO_CHAT_HISTORY;
+    if (newest === undefined) return history;
+    let cursor: Cursor | undefined;
+    let pagesAfterPlaced = 0;
+    do {
+      const page = await root.entries(
+        { maxEntryId: newest },
+        HISTORY_PAGE_SIZE,
+        cursor,
+        context,
+      );
+      history = rewindChatHistory(history, page.items);
+      if (history.progress.placed) pagesAfterPlaced++;
+      if (
+        history.placedIds.length >= PLACED_IDS_LIMIT ||
+        pagesAfterPlaced > PLACED_REPAIR_PAGES
+      ) {
+        break;
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return history;
+  }
+
+  async function catchUp(
+    root: Conversation,
+    history: ChatHistory,
+    after: EntryId,
+    newest: EntryId,
+  ): Promise<ChatHistory> {
+    let next = history;
+    let cursor: Cursor | undefined;
+    do {
+      const page = await root.entries(
+        {
+          minEntryId: (after + 1) as EntryId,
+          maxEntryId: newest,
+          order: "ascending",
+        },
+        HISTORY_PAGE_SIZE,
+        cursor,
+        context,
+      );
+      next = advanceChatHistory(next, page.items);
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return next;
+  }
+
   async function observe(harness: Harness, root: Conversation) {
-    const view = await root.viewState(context);
-    const graph = await harness.taskGraph(context);
-    const state = (): AgentState => ({
-      working: rootWorking(view.value),
-      agentsWorking: agentsWorking(graph.value, root.id),
-      ...chatProgress(view.value),
-    });
-    const unsubscribeView = view.subscribe(publish);
-    const unsubscribeGraph = graph.subscribe(() => {
-      publish();
-      publishWork();
-    });
-    return {
-      graph: () => graph.value,
-      state,
-      placed: () => placedChatMessageIds(view.value),
-      dispose: () => {
-        unsubscribeView();
-        unsubscribeGraph();
-        view.dispose();
-        graph.dispose();
+    let view: ConversationView | undefined;
+    let graph: TaskGraph | undefined;
+    let history = NO_CHAT_HISTORY;
+    let seen: EntryId | undefined;
+    let loading: Promise<void> | undefined;
+    let pending = false;
+    let detached = false;
+    let scheduled = false;
+
+    function schedule(work: boolean) {
+      if (work) queueMicrotask(publishWork);
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        publish();
+      });
+    }
+
+    function reportLoadError(error: unknown) {
+      options.logger.error(
+        { err: redactErrorForLog(options.redactor, error) },
+        "Could not read the chat progress of the agent",
+      );
+    }
+
+    function load(): Promise<void> {
+      if (loading !== undefined) {
+        pending = true;
+        return loading;
+      }
+      const current = view;
+      const newest = current?.entries.at(-1)?.id ?? current?.before;
+      const read =
+        seen === undefined || newest === undefined
+          ? historyProgress(root, newest)
+          : catchUp(root, history, seen, newest);
+      const run = read.then(
+        (loaded) => {
+          loading = undefined;
+          if (detached) return;
+          history = loaded;
+          seen = newest;
+          if (pending || (view !== undefined && view !== current)) {
+            pending = false;
+            if (view !== undefined) advance(view);
+          }
+          schedule(false);
+        },
+        (error: unknown) => {
+          loading = undefined;
+          pending = false;
+          throw error;
+        },
+      );
+      loading = run;
+      return run;
+    }
+
+    function advance(current: ConversationView) {
+      view = current;
+      if (loading !== undefined) {
+        pending = true;
+        return;
+      }
+      if (seen === undefined || (current.before ?? 0) > seen) {
+        pending = true;
+        queueMicrotask(() => {
+          if (detached || loading !== undefined || !pending) return;
+          pending = false;
+          load().catch(reportLoadError);
+        });
+        return;
+      }
+      const after = seen;
+      history = advanceChatHistory(
+        history,
+        current.entries.filter((entry) => entry.id > after),
+      );
+      seen = current.entries.at(-1)?.id ?? seen;
+    }
+
+    const conversation = await harness.observeConversation(
+      root.id,
+      {
+        advance: (call) => {
+          if (call.kind !== "value") return;
+          advance(call.value);
+          schedule(false);
+        },
+        end: () => undefined,
       },
+      context,
+    );
+    const tasks = await harness
+      .observeTaskGraph(
+        {
+          advance: (call) => {
+            if (call.kind !== "value") return;
+            graph = call.value;
+            schedule(true);
+          },
+          end: () => undefined,
+        },
+        context,
+      )
+      .catch((error: unknown) => {
+        conversation.detach();
+        throw error;
+      });
+    view ??= conversation.value;
+    graph ??= tasks.value;
+    function dispose() {
+      detached = true;
+      conversation.detach();
+      tasks.detach();
+    }
+    try {
+      await load();
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+
+    const state = (): AgentState => {
+      const { placed: _placed, ...chat } = history.progress;
+      return {
+        working: view === undefined ? false : rootWorking(view),
+        agentsWorking: graph === undefined ? 0 : agentsWorking(graph, root.id),
+        ...chat,
+      };
+    };
+    return {
+      graph: () => graph ?? { tasks: {} },
+      state,
+      placed: () => [...history.placedIds],
+      dispose,
     };
   }
 
@@ -142,10 +318,11 @@ export function createAgentHarness(options: {
           steeringMode: "all",
         },
         env: () => options.env,
-        onReport: (error) => {
+        onReport: (report) => {
           options.logger.error(
             {
-              err: redactErrorForLog(options.redactor, error),
+              kind: report.kind,
+              err: redactErrorForLog(options.redactor, report.error),
             },
             "Agent harness reported an error",
           );
@@ -157,7 +334,12 @@ export function createAgentHarness(options: {
     await applyModel(root, options.activeModel());
     await excludeFromAssistant(root);
     harness.resume();
-    const observer = await observe(harness, root);
+    const observer = await observe(harness, root).catch(
+      async (error: unknown) => {
+        await harness.close(context);
+        throw error;
+      },
+    );
     return { harness, root, ...observer };
   }
 

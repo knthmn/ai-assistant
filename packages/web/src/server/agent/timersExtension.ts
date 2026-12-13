@@ -1,9 +1,9 @@
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 
 import { TIMER_NOTE_MAX_LENGTH, type TimerDto } from "@/definitions/timer.defn";
 import { DOCS_VM_DIR, WORKSPACE_VM_DIR } from "@/server/sandbox/vmPaths";

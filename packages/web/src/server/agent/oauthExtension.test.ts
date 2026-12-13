@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
   createModels,
   fauxAssistantMessage,
@@ -10,7 +10,11 @@ import {
   fauxToolCall,
   type Message,
 } from "@earendil-works/pi-ai";
-import { MemoryStorage, type StorageWrite } from "@earendil-works/pi-durable";
+import {
+  MemoryStorage,
+  type Seq,
+  type StorageWrite,
+} from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -27,9 +31,13 @@ const writes: string[] = [];
 const machineDir = await mkdtemp(join(tmpdir(), "ai-assistant-oauth-tools-"));
 
 class RecordingStorage extends MemoryStorage {
-  override commit(changes: readonly StorageWrite[], context: Context) {
-    writes.push(JSON.stringify(changes));
-    return super.commit(changes, context);
+  override commit(
+    batches: readonly (readonly StorageWrite[])[],
+    receive: (index: number, seq: Seq) => void,
+    context: Context,
+  ) {
+    writes.push(JSON.stringify(batches));
+    return super.commit(batches, receive, context);
   }
 }
 

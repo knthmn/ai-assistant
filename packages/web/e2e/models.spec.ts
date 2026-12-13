@@ -24,7 +24,7 @@ test.describe("Model settings", () => {
     page,
   }) => {
     const key = "e2e-groq-secret";
-    const model = "Llama 3.3 70B";
+    const model = "GPT OSS 120B";
     const notice = page.getByRole("link", {
       name: "Choose a model in Settings",
     });
@@ -61,7 +61,7 @@ test.describe("Model settings", () => {
     });
     await primary.getByRole("combobox", { name: "Provider" }).click();
     await page.getByRole("option", { name: "Groq", exact: true }).click();
-    await primary.getByLabel("Model", { exact: true }).fill("70B");
+    await primary.getByLabel("Model", { exact: true }).fill("120B");
     await page.getByRole("option", { name: model }).first().click();
     await primary.getByRole("button", { name: "Save" }).click();
     await expect(primary).toBeHidden();

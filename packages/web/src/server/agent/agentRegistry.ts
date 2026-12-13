@@ -26,5 +26,6 @@ export const AgentsDoc = defineDoc<{ agents: AgentRecord[] }>({
   scope: "conversation",
   history: "latest",
   fork: "initial",
+  checkpointWhen: () => false,
   initial: () => ({ agents: [] }),
 });

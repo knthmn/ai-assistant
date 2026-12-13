@@ -14,7 +14,6 @@ import {
   fauxToolCall,
   type Message,
   type ToolCall,
-  Type,
 } from "@earendil-works/pi-ai";
 import {
   configure,
@@ -33,6 +32,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { ok } from "neverthrow";
 import type { Logger } from "pino";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
@@ -1429,7 +1429,7 @@ describe("agent extension", () => {
       if (harness === undefined) return [];
       const root = await harness.root(context);
       const registry = await harness.snapshot(AgentsDoc, root.id, context);
-      const graph = await harness.taskGraph(context);
+      const graph = await harness.watchTaskGraph(context);
       try {
         return await readLiveStatuses(
           harness,
@@ -1438,7 +1438,7 @@ describe("agent extension", () => {
           context,
         );
       } finally {
-        graph.dispose();
+        await graph.stop();
       }
     }
 

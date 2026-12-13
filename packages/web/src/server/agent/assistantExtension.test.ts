@@ -329,7 +329,7 @@ describe("assistant replies", () => {
         | undefined
     )?.handlers.onYield;
 
-    expect(onYield?.()).toEqual({ continue: REPLY_REMINDER });
+    expect(onYield?.()).toEqual({ kind: "continue", continue: REPLY_REMINDER });
     remind = false;
     expect(onYield?.()).toBeUndefined();
   });

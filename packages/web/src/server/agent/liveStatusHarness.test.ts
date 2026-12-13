@@ -11,11 +11,11 @@ import {
   fauxText,
   fauxToolCall,
   type Message,
-  Type,
 } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { pino } from "pino";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
