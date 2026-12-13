@@ -265,6 +265,7 @@ describe("chatRouter.stream", () => {
       mainUnread: false,
       mainReadUpToId: null,
     });
+    await expect(next()).resolves.toEqual({ type: "agents", agents: [] });
     return next;
   }
 
@@ -382,11 +383,11 @@ describe("chatRouter.stream", () => {
       opened.push(events);
 
       const received: unknown[] = [];
-      for (let index = 0; index < 3; index++) {
+      for (let index = 0; index < 4; index++) {
         received.push((await events.next()).value);
       }
 
-      expect(received.slice(2)).toEqual([
+      expect(received.slice(3)).toEqual([
         { type: "updated", message: message.listByIds([recent.id])[0] },
       ]);
     } finally {
@@ -942,6 +943,7 @@ describe("chatRouter threads", () => {
         mainUnread: false,
         mainReadUpToId: null,
       });
+      await next();
       await next();
       const { thread, message } = getContainer().cradle;
       const created = thread.create({ title: "T" });

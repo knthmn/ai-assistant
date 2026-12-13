@@ -7,6 +7,7 @@ import { SpoolIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { useThreadAgents, WorkingIcon } from "./AgentLiveStatus";
 import { ThreadTitle, UnreadDot } from "./ThreadTitle";
 
 export function ThreadCard({
@@ -17,6 +18,7 @@ export function ThreadCard({
   className?: string | undefined;
 }) {
   const { i18n } = useLingui();
+  const working = useThreadAgents(thread.id).length;
   const time =
     thread.lastMessageAt === null
       ? undefined
@@ -42,6 +44,18 @@ export function ThreadCard({
             <ThreadTitle title={thread.title} />
           </span>
           {thread.unread && <UnreadDot />}
+          {working > 0 && (
+            <>
+              <WorkingIcon />
+              <span className="sr-only">
+                <Plural
+                  value={working}
+                  one="# agent working"
+                  other="# agents working"
+                />
+              </span>
+            </>
+          )}
           {thread.archivedAt !== null && (
             <Badge variant="muted">
               <Trans>Archived</Trans>

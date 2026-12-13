@@ -36,6 +36,10 @@ import { stageEnvFiles } from "@/server/agent/envFiles";
 import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
+import {
+  createLiveStatusExtension,
+  LIVE_STATUS_EXTENSION_NAME,
+} from "@/server/agent/liveStatusExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
 import { createOAuthExtension } from "@/server/agent/oauthExtension";
 import { redactErrorForLog, redactExtension } from "@/server/agent/redaction";
@@ -44,7 +48,7 @@ import {
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
-import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
+import { THREAD_NOT_FOUND_TEXT, threadLabel } from "@/server/agent/threadLabel";
 import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
@@ -73,13 +77,20 @@ export class AssistantService {
     this.#started ??= this.#extensions()
       .then((extensions) =>
         this.deps.agent.start(extensions, {
-          assistantExcluded: [SUBAGENT_RUN_EXTENSION_NAME],
+          assistantExcluded: [
+            SUBAGENT_RUN_EXTENSION_NAME,
+            LIVE_STATUS_EXTENSION_NAME,
+          ],
         }),
       )
       .then(() => {
         this.deps.agent.watch((state) => {
           this.#onAgentState(state);
         });
+        this.deps.agentLiveStatus.watch(() => {
+          this.#onAgentState(this.deps.agent.state());
+        });
+        this.deps.agentLiveStatus.start();
         this.#onAgentState(this.deps.agent.state(), true);
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
@@ -150,6 +161,16 @@ export class AssistantService {
       createActivityExtension({ activity: this.deps.activity }),
       createAgentsExtension({
         hold: () => this.deps.sandbox.hold(),
+        threads: {
+          exists: (id) => this.deps.thread.exists(id),
+          label: (id) =>
+            threadLabel(
+              id === null ? null : (this.deps.thread.get(id) ?? null),
+            ),
+        },
+        onChange: () => {
+          this.deps.agentLiveStatus.refresh();
+        },
         redactor,
         logger: this.deps.logger,
       }),
@@ -192,7 +213,21 @@ export class AssistantService {
         maxMinutes: this.deps.config.sandbox.maxKeepAwakeMinutes,
       }),
     ];
-    return extensions.map((extension) => redactExtension(extension, redactor));
+    const redacted = extensions.map((extension) =>
+      redactExtension(extension, redactor),
+    );
+    return [
+      ...redacted,
+      createLiveStatusExtension({
+        toolNames: redacted.flatMap((extension) =>
+          (extension.tools ?? []).map((tool) => tool.name),
+        ),
+        redactor,
+        onChange: () => {
+          this.deps.agentLiveStatus.refresh();
+        },
+      }),
+    ];
   }
 
   public async sendReply(
@@ -291,16 +326,14 @@ export class AssistantService {
         );
       }
     }
+    const agents = this.deps.agentLiveStatus.withoutThread();
     if (
       state.working === this.#status.working &&
-      state.agentsWorking === this.#status.agents
+      agents === this.#status.agents
     ) {
       return;
     }
-    this.#status = {
-      working: state.working,
-      agents: state.agentsWorking,
-    };
+    this.#status = { working: state.working, agents };
     this.deps.chatEvents.publish("chat", { type: "status", ...this.#status });
   }
 

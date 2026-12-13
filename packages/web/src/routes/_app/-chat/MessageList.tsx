@@ -4,6 +4,7 @@ import { Trans, useLingui as useLinguiMacro } from "@lingui/react/macro";
 import { cn } from "cn";
 import { ArrowDownIcon } from "lucide-react";
 import {
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -62,6 +63,7 @@ export function MessageList({
   bottomInset = 0,
   scrollKey,
   cards = [],
+  footer,
   emptyText,
   onMove,
   onReply,
@@ -102,6 +104,7 @@ export function MessageList({
   bottomInset?: number;
   scrollKey: string;
   cards?: readonly ThreadSummaryDto[];
+  footer?: ReactNode;
   emptyText?: string | undefined;
   onMove?: ((message: MessageDto) => void) | undefined;
   onReply?: ((message: MessageDto) => void) | undefined;
@@ -586,6 +589,7 @@ export function MessageList({
               }}
             />
           ))}
+          {footer}
         </div>
         <div role="status" className="mx-auto max-w-4xl px-4 pb-6 text-sm">
           {replyFailed ? (

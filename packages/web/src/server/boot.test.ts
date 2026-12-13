@@ -13,6 +13,8 @@ describe("shutDown", () => {
       state: vi.fn(),
       watch: vi.fn(),
       placedChatMessageIds: vi.fn(),
+      liveStatuses: vi.fn(),
+      watchWork: vi.fn(),
       abortConversation: vi.fn(),
       close: vi.fn(() => {
         order.push("agent");

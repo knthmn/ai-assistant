@@ -10,11 +10,14 @@ import {
   type InputSubmissionDraft,
   type Storage,
   type SubmissionId,
+  type TaskGraph,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Logger } from "pino";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
+import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   type AgentState,
   chatProgress,
@@ -24,6 +27,7 @@ import {
   sameAgentState,
   agentsWorking,
 } from "@/server/agent/agentState";
+import { readLiveStatuses } from "@/server/agent/liveStatusExtension";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
 
@@ -51,6 +55,8 @@ export type AgentHarness = {
   enqueue(draft: InputSubmissionDraft): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
+  liveStatuses(): Promise<AgentLiveStatusDto[]>;
+  watchWork(listener: () => void): () => void;
   placedChatMessageIds(): string[];
   abortConversation(id: ConversationId): Promise<void>;
   close(): Promise<void>;
@@ -59,6 +65,7 @@ export type AgentHarness = {
 type Opened = {
   harness: Harness;
   root: Conversation;
+  graph: () => TaskGraph;
   state: () => AgentState;
   placed: () => string[];
   dispose: () => void;
@@ -83,6 +90,11 @@ export function createAgentHarness(options: {
   let published = IDLE_AGENT_STATE;
   let assistantExcluded: readonly string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
+  const workListeners = new Set<() => void>();
+
+  function publishWork() {
+    for (const listener of workListeners) listener();
+  }
 
   function publish() {
     const next = active?.state() ?? IDLE_AGENT_STATE;
@@ -100,8 +112,12 @@ export function createAgentHarness(options: {
       ...chatProgress(view.value),
     });
     const unsubscribeView = view.subscribe(publish);
-    const unsubscribeGraph = graph.subscribe(publish);
+    const unsubscribeGraph = graph.subscribe(() => {
+      publish();
+      publishWork();
+    });
     return {
+      graph: () => graph.value,
       state,
       placed: () => placedChatMessageIds(view.value),
       dispose: () => {
@@ -267,6 +283,28 @@ export function createAgentHarness(options: {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    async liveStatuses() {
+      if (active === undefined) return [];
+      const current = active;
+      const registry = await current.harness.snapshot(
+        AgentsDoc,
+        current.root.id,
+        context,
+      );
+      return readLiveStatuses(
+        current.harness,
+        registry?.agents ?? [],
+        current.graph(),
+        context,
+        { redact: (text) => options.redactor.redact(text) },
+      );
+    },
+    watchWork(listener) {
+      workListeners.add(listener);
+      return () => {
+        workListeners.delete(listener);
       };
     },
     placedChatMessageIds() {

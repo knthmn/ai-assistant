@@ -1,3 +1,4 @@
+import { AGENT_STEPS_SHOWN } from "@/definitions/agentStatus.defn";
 import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
@@ -206,6 +207,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "skills.fileMaxSize": formatBytes(SKILL_FILE_MAX_BYTES),
   "skills.scannedMax": formatCount(SKILLS_SCANNED_MAX),
   "agents.sectionMax": formatCount(AGENTS_SECTION_MAX),
+  "agents.stepsShown": formatCount(AGENT_STEPS_SHOWN),
   "threads.promptMax": formatCount(THREADS_SECTION_MAX),
   "threads.titleMaxLength": formatCount(THREAD_TITLE_MAX_LENGTH),
   "timers.max": formatCount(TIMERS_MAX),

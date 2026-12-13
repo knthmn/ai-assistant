@@ -762,15 +762,26 @@ describe("useChatStream", () => {
     expect(connections).toHaveLength(3);
   });
 
-  it("reports the status and clears a failed reply on the next message", async () => {
+  it("reports the status and the agents, and clears a failed reply on the next message", async () => {
     const { result } = render();
     await flush();
+    const agent = {
+      name: "flights",
+      threadId: null,
+      title: "Comparing flights",
+      steps: ["Searching"],
+      detail: null,
+      startedAt: new Date(0),
+      stepStartedAt: new Date(0),
+    };
 
     connections[0]?.push({ type: "status", working: true, agents: 2 });
+    connections[0]?.push({ type: "agents", agents: [agent] });
     connections[0]?.push({ type: "replyFailed", messageId: "a" });
     await flush();
     expect(result.current).toEqual({
       status: { working: true, agents: 2 },
+      agents: [agent],
       mainUnread: false,
       mainReadUpToId: undefined,
       readFresh: false,

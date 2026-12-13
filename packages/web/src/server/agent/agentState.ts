@@ -26,7 +26,7 @@ export const REPLY_REMINDER =
 
 export const CHAT_USER_ENTRY_KIND = "chat.user";
 const REPLY_TOOL_NAME = "add_message";
-const CONVERSATION_TASK_KINDS = new Set(["pi.generation", "pi.tool"]);
+export const CONVERSATION_TASK_KINDS = new Set(["pi.generation", "pi.tool"]);
 
 type InboxItem = { mode: string };
 

@@ -974,20 +974,42 @@ describe("AssistantService status", () => {
     );
   }
 
-  it("reports the agent state as status", async () => {
-    const { assistant } = getContainer().cradle;
+  it("reports the assistant's work and its agents without a thread as status", async () => {
+    const { assistant, agentLiveStatus } = getContainer().cradle;
     await assistant.start();
+    const status = (name: string, threadId: string | null) => ({
+      name,
+      threadId,
+      title: name,
+      steps: [],
+      detail: null,
+      startedAt: new Date(0),
+      stepStartedAt: new Date(0),
+    });
 
     agentState.setState({ working: true });
-    agentState.setState({ working: true, agentsWorking: 2 });
+    agentState.setLiveStatuses([
+      status("mail", null),
+      status("trip", "00000000-0000-7000-8000-000000000001"),
+      status("news", null),
+    ]);
+    await agentLiveStatus.update();
     agentState.setState({ replyReminded: true });
-    agentState.setState({ working: false, agentsWorking: 0 });
+    agentState.setLiveStatuses([]);
+    await agentLiveStatus.update();
+    agentState.setState({ working: false });
 
-    expect(events).toEqual([
+    expect(events.filter((event) => event.type === "status")).toEqual([
       { type: "status", working: true, agents: 0 },
       { type: "status", working: true, agents: 2 },
+      { type: "status", working: true, agents: 0 },
       { type: "status", working: false, agents: 0 },
     ]);
+    expect(
+      events
+        .filter((event) => event.type === "agents")
+        .map((event) => event.agents.map((agent) => agent.name)),
+    ).toEqual([["mail", "trip", "news"], []]);
     expect(assistant.status()).toEqual({ working: false, agents: 0 });
   });
 
