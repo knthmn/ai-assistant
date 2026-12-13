@@ -16,6 +16,7 @@ describe("shutDown", () => {
       liveStatuses: vi.fn(),
       watchWork: vi.fn(),
       abortConversation: vi.fn(),
+      abortTask: vi.fn(),
       close: vi.fn(() => {
         order.push("agent");
         return Promise.reject(new Error("storage locked"));

@@ -19,10 +19,31 @@ While an agent works, the chat shows its live status (see [Live status](#live-st
 The assistant manages agents with the `agent` tool:
 
 - `start` with a name, a model tier, a task, and optionally a `title`, a `thread` and `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
-- `send` with a name and new instructions, and optionally a new tier, `title` or `thread`. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions change its current work.
+- `send` with a name and new instructions, and optionally a new tier, `title` or `thread`. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions join its work after its current tool calls finish.
+- `interrupt` with a name and new instructions, and optionally a `title` or `thread`. It stops the agent's running tool calls at once, and the agent continues the same task with the new instructions. See [Interrupts](#interrupts).
 - `thread` with a name and a thread, to change where the agent's live status shows without sending work.
-- `cancel` with a name. It stops the current work and the running commands of the agent.
-- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, its thread, the time of its last task and the first line of its first task.
+- `cancel` with a name. It stops the current work and the running commands of the agent. The agent sends no report and waits until the next `send`.
+- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, its thread, the time of its last task and the first line of its first task. For a working agent it also shows its live status as the chat shows it: the title, the current step with its detail and how long it has run, and the earlier steps.
+- `peek` with a name. It lists the agent's latest tool calls, newest first, one line each: the tool, its arguments cut to {{agents.peekArgumentsMax}} characters, and how long it took or how long it has been running. It also shows the first {{agents.peekAnswerMax}} characters of an answer the agent is writing. It lists {{agents.peekDefault}} calls by default; `count` sets up to {{agents.peekMax}}, and `before` with a call reference from an earlier `peek` lists older calls.
+
+## Interrupts
+
+When you change work that an agent is doing, the assistant checks `status` or `peek` and chooses one of these:
+
+- **Answer** a question from what it sees, and let the work continue.
+- **Steer** with `send` when the current step can finish. The agent reads the new instructions after its current tool calls.
+- **Interrupt** when the current step is now wrong or wasted.
+- **Cancel** when the work is no longer wanted.
+
+An interrupt works like this:
+
+- The agent's running tool calls stop within a few seconds. Each returns its output so far with a note that it was stopped. A running command is killed; the agent starts it again if it still needs it.
+- If the agent is writing an answer, it finishes that answer, and the tool calls the answer asks for are skipped.
+- The agent keeps its context, reads the new instructions and continues the same task. It sends one report at the end, which covers the whole task.
+- The result of `interrupt` names the tool calls it stopped and how long they ran, so the assistant can tell you how far the agent got.
+- An interrupt to an idle agent works like `send`.
+- An interrupt is kept across a restart of the app.
+- The app never interrupts an agent on its own, and there is no stop button. You change the work by telling the assistant.
 
 The assistant works as a dispatcher. It does these things itself: replies, threads, timers, notes, activity, webhooks, keep-awake, declaring secrets and OAuth integrations, and short lookups of a few quick tool calls, such as reading a file or one web search. It gives all other work to an agent at once.
 
@@ -55,7 +76,7 @@ An agent can run its own subagents with `run_subagent`, for a separate job insid
 - A new name starts a subagent with a tier and only the task the agent gives it. A known name continues that subagent with its earlier work, and can change its tier.
 - A subagent cannot run subagents, write to the chat or use the tools that agents lack.
 - A second call to a subagent that still works is rejected.
-- When the assistant cancels an agent, its running subagent stops too.
+- When the assistant cancels or interrupts an agent, its running subagent stops too.
 - The assistant's `status` does not list subagents. The agent names the subagents it used in its report.
 - After a restart, the waiting tool call continues with the same subagent and task.
 

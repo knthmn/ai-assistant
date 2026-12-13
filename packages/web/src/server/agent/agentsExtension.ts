@@ -9,16 +9,26 @@ import {
   defineExtension,
   defineTask,
   defineTool,
+  type EntryId,
   type DocumentReader,
+  type EntryRecord,
+  hook,
   section,
   InboxDoc,
+  type InputSubmissionDraft,
   LiveDoc,
   type TaskId,
+  type ToolExecutionApi,
   type ToolExecutionResult,
+  ToolTask,
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 
+import type {
+  AgentDetailDto,
+  AgentLiveStatusDto,
+} from "@/definitions/agentStatus.defn";
 import { ModelTier } from "@/definitions/models.defn";
 import { MAIN_THREAD, normalizeThreadTitle } from "@/definitions/thread.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
@@ -45,7 +55,16 @@ const AGENTS_EXTENSION_NAME = "agents";
 export const SUBAGENT_RUN_EXTENSION_NAME = "subagent-run";
 export const RUN_SUBAGENT_TOOL_NAME = "run_subagent";
 export const AGENT_REPORT_KIND = "agent.report";
+const AGENT_INTERRUPT_KIND = "agent.interrupt";
+const INTERRUPT_EXTENSION_NAME = "agent-interrupt";
+const INTERRUPT_TAG = "[interrupt]";
+export const PEEK_DEFAULT_COUNT = 5;
+export const PEEK_MAX_COUNT = 20;
+export const PEEK_ARGUMENTS_MAX_LENGTH = 100;
+export const PEEK_ANSWER_MAX_LENGTH = 300;
+const PEEK_SCAN_PAGE = 200;
 const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const CALL_REF_PATTERN = /^[0-9]+\.[0-9]+$/;
 const INSTRUCTION_MAX_LENGTH = 20_000;
 const FAILURE_DETAIL_MAX_LENGTH = 1000;
 const FIRST_TASK_MAX_LENGTH = 120;
@@ -84,6 +103,7 @@ type ReporterInput = {
   name: string;
   conversationId: ConversationId;
   instruction: string;
+  interrupt?: boolean;
 };
 
 type ReporterState =
@@ -97,7 +117,9 @@ type AgentsDeps = {
     label: (id: string | null) => string;
   };
   onChange?: () => void;
+  liveStatus?: (name: string) => AgentLiveStatusDto | undefined;
   abortConversation?: (id: ConversationId) => Promise<void>;
+  abortTask?: (id: TaskId) => Promise<void>;
   redactor: Pick<Redactor, "redact">;
   logger: Pick<Logger, "warn">;
 };
@@ -133,7 +155,7 @@ function createReporter(deps: AgentsDeps) {
     initial: () => ({ phase: "deliver" }),
     phases: {
       deliver: async (task, runtime, context) => {
-        const { name, conversationId, instruction } = task.input;
+        const { name, conversationId } = task.input;
         const release = deps.hold();
         try {
           const child = await runtime.conversation(conversationId, context);
@@ -163,14 +185,15 @@ function createReporter(deps: AgentsDeps) {
             );
           }, context);
           const submission = await child.submit(
-            {
-              type: "input",
-              content: instruction,
-              requestId: `agent:${String(task.id)}`,
-              whenBusy: "steer",
-            },
+            instructionDraft(task.id, task.input),
             context,
           );
+          if (
+            task.input.interrupt === true &&
+            (await submission.status(context)).status === "queued"
+          ) {
+            await abortRunningTools(runtime, conversationId, deps, context);
+          }
           const settled = await submission.wait(context);
           if (settled.status === "unanswered" && settled.reason !== "aborted") {
             const inbox = await runtime.snapshot(
@@ -285,6 +308,28 @@ function createReporter(deps: AgentsDeps) {
   });
 }
 
+function instructionDraft(
+  reporter: TaskId,
+  input: ReporterInput,
+): InputSubmissionDraft {
+  const requestId = `agent:${String(reporter)}`;
+  if (input.interrupt !== true) {
+    return {
+      type: "input",
+      content: input.instruction,
+      requestId,
+      whenBusy: "steer",
+    };
+  }
+  return {
+    type: "input",
+    content: `${INTERRUPT_TAG} The assistant stopped your running tool calls. Their results show the output so far. Continue the task with these new instructions:\n\n${input.instruction}`,
+    requestId,
+    whenBusy: "steer",
+    entry: { kind: AGENT_INTERRUPT_KIND, data: { name: input.name } },
+  };
+}
+
 export const MAIN_BROWSER_SESSION = "main";
 const SUBAGENT_SESSION_PREFIX = "subagent-";
 
@@ -309,14 +354,16 @@ export function createAgentsExtension(deps: AgentsDeps) {
 
   const tool = defineTool({
     name: "agent",
-    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, title, thread, message: the task, optional oneOff), send (name, message: new instructions, optional tier, title and thread; also resumes a finished or cancelled agent, and changes the current work of a working one), thread (name, thread: change where its live status shows, without new work), cancel (name: stops its current work and running commands), status (name, or all agents without one, newest use first). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
+    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, title, thread, message: the task, optional oneOff), send (name, message: new instructions that the agent reads after its current tool calls, optional tier, title and thread; also resumes a finished or cancelled agent), interrupt (name, message, optional title and thread: stops the agent's running tool calls at once and gives it new instructions; it keeps its context and continues the same task), thread (name, thread: change where its live status shows, without new work), cancel (name: stops its work and running commands; it stays idle until send), status (name, or all agents without one, newest use first; shows the live status of working agents), peek (name, optional count and before: its latest tool calls and the start of the answer it is writing). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
         Type.Literal("send"),
         Type.Literal("thread"),
+        Type.Literal("interrupt"),
         Type.Literal("cancel"),
         Type.Literal("status"),
+        Type.Literal("peek"),
       ]),
       name: Type.Optional(
         Type.String({
@@ -345,21 +392,35 @@ export function createAgentsExtension(deps: AgentsDeps) {
           minLength: 1,
           maxLength: TITLE_MAX_LENGTH,
           description:
-            "For start and send: a short label of the task for the user, such as Comparing flights to Tokyo. The user sees it in the agent's live status. send keeps the current title without one.",
+            "For start, send and interrupt: a short label of the task for the user, such as Comparing flights to Tokyo. The user sees it in the agent's live status. send and interrupt keep the current title without one.",
         }),
       ),
       thread: Type.Optional(
         Type.String({
           minLength: 1,
-          description: `For start, send and thread: "${MAIN_THREAD}" or the ID of the thread whose topic the work belongs to. The agent's live status shows in that thread; "${MAIN_THREAD}" shows it in the chat header. send keeps the current thread without one.`,
+          description: `For start, send, interrupt and thread: "${MAIN_THREAD}" or the ID of the thread whose topic the work belongs to. The agent's live status shows in that thread; "${MAIN_THREAD}" shows it in the chat header. send and interrupt keep the current thread without one.`,
         }),
       ),
       message: Type.Optional(
         Type.String({ minLength: 1, maxLength: INSTRUCTION_MAX_LENGTH }),
       ),
+      count: Type.Optional(
+        Type.Integer({
+          minimum: 1,
+          maximum: PEEK_MAX_COUNT,
+          description: `For peek: how many tool calls, default ${String(PEEK_DEFAULT_COUNT)}.`,
+        }),
+      ),
+      before: Type.Optional(
+        Type.String({
+          pattern: CALL_REF_PATTERN.source,
+          description:
+            "For peek: a call reference from an earlier peek, such as 812.0. Lists the calls before it.",
+        }),
+      ),
     }),
     execute: async (args, api, context) => {
-      const { action, name, tier, oneOff, message } = args;
+      const { action, name, tier, oneOff, message, count, before } = args;
       const title =
         args.title === undefined
           ? undefined
@@ -368,9 +429,12 @@ export function createAgentsExtension(deps: AgentsDeps) {
         (title !== undefined || args.thread !== undefined) &&
         action !== "start" &&
         action !== "send" &&
+        action !== "interrupt" &&
         action !== "thread"
       ) {
-        return failure("Only start, send and thread take a title or thread.");
+        return failure(
+          "Only start, send, interrupt and thread take a title or thread.",
+        );
       }
       if (title !== undefined && action === "thread") {
         return failure("thread changes only the thread. Use send for a title.");
@@ -395,6 +459,9 @@ export function createAgentsExtension(deps: AgentsDeps) {
       if (oneOff !== undefined && action !== "start") {
         return failure("Only start takes oneOff.");
       }
+      if ((count !== undefined || before !== undefined) && action !== "peek") {
+        return failure("Only peek takes count and before.");
+      }
       const registry = (await api.snapshot(
         AgentsDoc,
         api.conversationId,
@@ -412,10 +479,14 @@ export function createAgentsExtension(deps: AgentsDeps) {
           );
         }
         const lines = await Promise.all(
-          byNewestUse(agents).map(
-            async (agent) =>
-              `${describeRecord(agent)}: ${await agentStatus(api, agent.conversationId, context)}${describeThread(agent, deps.threads?.label)}${describeUse(agent)}`,
-          ),
+          byNewestUse(agents).map(async (agent) => {
+            const state = await agentStatus(api, agent.conversationId, context);
+            const live =
+              state === "working" && agent.oneOff !== true
+                ? describeLive(deps.liveStatus?.(agent.name))
+                : "";
+            return `${describeRecord(agent)}: ${state}${describeThread(agent, deps.threads?.label)}${live}${describeUse(agent)}`;
+          }),
         );
         return text(lines.join("\n"));
       }
@@ -443,6 +514,19 @@ export function createAgentsExtension(deps: AgentsDeps) {
         );
       }
 
+      if (action === "peek") {
+        if (existing === undefined) return failure(`No agent named ${name}.`);
+        return text(
+          await peekAgent(
+            api,
+            deps.redactor,
+            existing,
+            { count: count ?? PEEK_DEFAULT_COUNT, before },
+            context,
+          ),
+        );
+      }
+
       if (action === "cancel") {
         if (existing === undefined) {
           return failure(`No agent named ${name}.`);
@@ -455,9 +539,19 @@ export function createAgentsExtension(deps: AgentsDeps) {
       }
 
       if (message === undefined) return failure(`${action} needs a message.`);
-      if (action === "send" && existing === undefined) {
+      if (action !== "start" && existing === undefined) {
         return failure(`No agent named ${name}. Use start.`);
       }
+      const interrupting =
+        action === "interrupt" && existing !== undefined
+          ? await describeInterrupted(
+              api,
+              deps.redactor,
+              existing.conversationId,
+              deps.liveStatus?.(name),
+              context,
+            )
+          : undefined;
 
       const outcome = await api.commit(async (tx) => {
         const state = await tx.doc(AgentsDoc, api.conversationId);
@@ -501,7 +595,12 @@ export function createAgentsExtension(deps: AgentsDeps) {
         if (agent === undefined) return "missing" as const;
         await tx.createTask(
           reporter,
-          { name, conversationId: agent.conversationId, instruction: message },
+          {
+            name,
+            conversationId: agent.conversationId,
+            instruction: message,
+            ...(interrupting?.working === true ? { interrupt: true } : {}),
+          },
           { ownership: { kind: "conversation" }, background: true },
         );
         return "ok" as const;
@@ -518,6 +617,11 @@ export function createAgentsExtension(deps: AgentsDeps) {
         case "missing":
           return failure(`No agent named ${name}. Use start.`);
         case "ok":
+          if (interrupting !== undefined) {
+            return text(
+              `Interrupted ${name}. ${interrupting.text} Its report arrives when it finishes and covers the whole task.`,
+            );
+          }
           return text(
             action === "start"
               ? `Started ${name}. Its report arrives when it finishes.`
@@ -695,6 +799,376 @@ export function createSubagentRunExtension(deps: AgentsDeps) {
   });
 }
 
+async function abortRunningTools(
+  reader: DocumentReader,
+  conversationId: ConversationId,
+  deps: AgentsDeps,
+  context: Context,
+) {
+  const live = await reader.snapshot(LiveDoc, conversationId, context);
+  const running = (live?.tools ?? []).flatMap((slot) =>
+    slot.taskId !== undefined && slot.status !== "done" ? [slot.taskId] : [],
+  );
+  const abortTask = deps.abortTask;
+  if (abortTask === undefined) return;
+  await Promise.all(
+    running.map((taskId) =>
+      abortTask(taskId).catch((error: unknown) => {
+        deps.logger.warn(
+          { taskId, err: error },
+          "Could not stop a tool call of an interrupted agent",
+        );
+      }),
+    ),
+  );
+}
+
+export function createInterruptExtension() {
+  return defineExtension({
+    name: INTERRUPT_EXTENSION_NAME,
+    hooks: [
+      hook(ToolTask, {
+        beforeTool: async (_call, api, context) => {
+          const inbox = await api.snapshot(
+            InboxDoc,
+            api.conversationId,
+            context,
+          );
+          const interrupted = (inbox?.items ?? []).some(
+            (item) =>
+              item.mode === "steer" &&
+              item.entry?.kind === AGENT_INTERRUPT_KIND,
+          );
+          return interrupted
+            ? {
+                block:
+                  "the assistant interrupted your work. Read its new instructions.",
+              }
+            : undefined;
+        },
+      }),
+    ],
+  });
+}
+
+type PeekCall = {
+  ref: string;
+  entryId: number;
+  callId: string;
+  name: string;
+  args: string;
+};
+
+type ResultInfo = {
+  durationMs?: number;
+  isError: boolean;
+  aborted: boolean;
+  byTaskId?: TaskId;
+};
+
+function resultInfo(entry: EntryRecord): ResultInfo | undefined {
+  const message = entry.model?.[0];
+  if (message?.role !== "toolResult") return undefined;
+  const data = entry.data as
+    | { diagnostics?: { code?: string }[] }
+    | null
+    | undefined;
+  return {
+    ...(message.durationMs === undefined
+      ? {}
+      : { durationMs: message.durationMs }),
+    isError: message.isError,
+    aborted: (data?.diagnostics ?? []).some(
+      (diagnostic) => diagnostic.code === "aborted",
+    ),
+    ...(entry.byTaskId === undefined ? {} : { byTaskId: entry.byTaskId }),
+  };
+}
+
+async function stoppedState(
+  api: ToolExecutionApi,
+  result: ResultInfo,
+  context: Context,
+): Promise<string> {
+  const task =
+    result.byTaskId === undefined
+      ? undefined
+      : await api.getTask(result.byTaskId, context);
+  if (task?.kind !== ToolTask.definition.name || task.startedAt === undefined) {
+    return "skipped, not started";
+  }
+  return task.endedAt === undefined
+    ? "stopped"
+    : `stopped after ${formatElapsed(task.endedAt - task.startedAt)}`;
+}
+
+async function describeInterrupted(
+  api: ToolExecutionApi,
+  redactor: Pick<Redactor, "redact">,
+  conversationId: ConversationId,
+  status: AgentLiveStatusDto | undefined,
+  context: Context,
+): Promise<{ working: boolean; text: string }> {
+  const live = await api.snapshot(LiveDoc, conversationId, context);
+  if (live?.run === undefined) {
+    return {
+      working: false,
+      text: "It was idle, so nothing was running; it got the instructions as with send.",
+    };
+  }
+  const slots = (live.tools ?? []).filter((slot) => slot.status !== "done");
+  const calls = await Promise.all(
+    slots.map(async (slot) => {
+      const task =
+        slot.taskId === undefined
+          ? undefined
+          : await api.getTask(slot.taskId, context);
+      const input = task?.input as
+        | { kind?: string; assistant?: EntryId }
+        | undefined;
+      const args =
+        input?.assistant === undefined
+          ? ""
+          : await callArguments(
+              api,
+              redactor,
+              input.assistant,
+              slot.callId,
+              context,
+            );
+      const ran =
+        task?.startedAt === undefined
+          ? "had not started"
+          : `ran for ${formatElapsed(Date.now() - task.startedAt)}`;
+      return `${[slot.name, args].filter(Boolean).join(" ")} (${ran})`;
+    }),
+  );
+  const step = status === undefined ? undefined : currentStep(status);
+  const parts = [
+    ...(step === undefined ? [] : [`Its step was: ${step}.`]),
+    calls.length === 0
+      ? "No tool call was running."
+      : `Stopped: ${calls.join("; ")}.`,
+    ...(live.generation?.message === undefined
+      ? []
+      : [
+          "It was writing an answer; it finishes that answer, and the tool calls it asks for are skipped.",
+        ]),
+  ];
+  return { working: true, text: parts.join(" ") };
+}
+
+async function callArguments(
+  api: ToolExecutionApi,
+  redactor: Pick<Redactor, "redact">,
+  assistant: EntryId,
+  callId: string,
+  context: Context,
+): Promise<string> {
+  const entry = await api.commit((tx) => tx.entry(assistant), context);
+  const message = entry?.model?.[0];
+  if (message?.role !== "assistant") return "";
+  const found = message.content.find(
+    (part) => part.type === "toolCall" && part.id === callId,
+  );
+  return found?.type === "toolCall"
+    ? shortArguments(redactor, found.arguments)
+    : "";
+}
+
+function shortArguments(
+  redactor: Pick<Redactor, "redact">,
+  args: unknown,
+): string {
+  const json = redactor.redact(JSON.stringify(args) ?? "");
+  return json.length > PEEK_ARGUMENTS_MAX_LENGTH
+    ? `${json.slice(0, PEEK_ARGUMENTS_MAX_LENGTH)}…`
+    : json;
+}
+
+function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${String(seconds)} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${String(minutes)} min ${String(seconds % 60)} s`;
+  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+}
+
+async function peekAgent(
+  api: ToolExecutionApi,
+  redactor: Pick<Redactor, "redact">,
+  agent: AgentRecord,
+  options: { count: number; before: string | undefined },
+  context: Context,
+): Promise<string> {
+  const conversationId = agent.conversationId;
+  const live = await api.snapshot(LiveDoc, conversationId, context);
+  const runningSlots = new Map(
+    (live?.tools ?? [])
+      .filter((slot) => slot.status !== "done")
+      .map((slot) => [slot.callId, slot.taskId] as const),
+  );
+  const [beforeEntry, beforeIndex] =
+    options.before === undefined
+      ? [undefined, undefined]
+      : options.before.split(".").map(Number);
+  const calls: PeekCall[] = [];
+  const results = new Map<string, ResultInfo>();
+  let more = false;
+  let cursor: Parameters<Tx["scanEntries"]>[2];
+  scan: for (;;) {
+    const page = await api.commit(
+      (tx) =>
+        tx.scanEntries(
+          {
+            conversationId,
+            order: "descending",
+            ...(beforeEntry === undefined
+              ? {}
+              : { maxEntryId: beforeEntry as EntryId }),
+          },
+          PEEK_SCAN_PAGE,
+          cursor,
+        ),
+      context,
+    );
+    for (const entry of page.items) {
+      const message = entry.model?.[0];
+      if (message?.role === "toolResult") {
+        const info = resultInfo(entry);
+        if (info !== undefined) results.set(message.toolCallId, info);
+        continue;
+      }
+      if (message?.role !== "assistant") continue;
+      const toolCalls = message.content.flatMap((part, index) =>
+        part.type === "toolCall" ? [{ part, index }] : [],
+      );
+      for (const { part, index } of toolCalls.reverse()) {
+        if (
+          beforeIndex !== undefined &&
+          Number(entry.id) === beforeEntry &&
+          index >= beforeIndex
+        ) {
+          continue;
+        }
+        if (calls.length === options.count) {
+          more = true;
+          break scan;
+        }
+        calls.push({
+          ref: `${String(entry.id)}.${String(index)}`,
+          entryId: Number(entry.id),
+          callId: part.id,
+          name: part.name,
+          args: shortArguments(redactor, part.arguments),
+        });
+      }
+    }
+    if (page.next === undefined) break;
+    cursor = page.next;
+  }
+  await findMissingResults(api, conversationId, calls, results, context);
+  const lines = await Promise.all(
+    calls.map(async (call) => {
+      const { callId } = call;
+      const result = results.get(callId);
+      let state: string;
+      if (result !== undefined) {
+        state = result.aborted
+          ? await stoppedState(api, result, context)
+          : [
+              result.durationMs === undefined
+                ? "done"
+                : formatElapsed(result.durationMs),
+              ...(result.isError ? ["error"] : []),
+            ].join(", ");
+      } else if (runningSlots.has(callId)) {
+        const taskId = runningSlots.get(callId);
+        const task =
+          taskId === undefined ? undefined : await api.getTask(taskId, context);
+        state =
+          task?.startedAt === undefined
+            ? "waiting to start"
+            : `running for ${formatElapsed(Date.now() - task.startedAt)}`;
+      } else {
+        state = "no result";
+      }
+      return `- ${call.ref} ${[call.name, call.args].filter(Boolean).join(" ")} · ${state}`;
+    }),
+  );
+  const partial =
+    options.before === undefined
+      ? partialAnswer(redactor, live?.generation?.message)
+      : "";
+  const header =
+    calls.length === 0
+      ? options.before === undefined
+        ? `${agent.name} has made no tool calls.`
+        : `${agent.name} has no tool calls before ${options.before}.`
+      : `Tool calls of ${agent.name}, newest first:`;
+  return [
+    header,
+    ...lines,
+    ...(more && calls.length > 0
+      ? [`Older calls: peek with before ${calls.at(-1)?.ref ?? ""}.`]
+      : []),
+    ...(partial === "" ? [] : [`Answer in progress: ${partial}`]),
+  ].join("\n");
+}
+
+async function findMissingResults(
+  api: ToolExecutionApi,
+  conversationId: ConversationId,
+  calls: readonly PeekCall[],
+  results: Map<string, ResultInfo>,
+  context: Context,
+) {
+  const missing = calls.filter((call) => !results.has(call.callId));
+  const entries = [...new Set(missing.map((call) => call.entryId))];
+  for (const entryId of entries) {
+    const page = await api.commit(
+      (tx) =>
+        tx.scanEntries(
+          {
+            conversationId,
+            order: "ascending",
+            minEntryId: (entryId + 1) as EntryId,
+          },
+          PEEK_SCAN_PAGE,
+        ),
+      context,
+    );
+    for (const entry of page.items) {
+      const message = entry.model?.[0];
+      if (message?.role === "assistant") break;
+      if (message?.role !== "toolResult") continue;
+      const info = resultInfo(entry);
+      if (info !== undefined) results.set(message.toolCallId, info);
+    }
+  }
+}
+
+export function partialAnswer(
+  redactor: Pick<Redactor, "redact">,
+  message: unknown,
+): string {
+  const content = (message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return "";
+  const joined = redactor.redact(
+    content
+      .flatMap((part: { type?: string; text?: string }) =>
+        part.type === "text" && typeof part.text === "string"
+          ? [part.text]
+          : [],
+      )
+      .join("")
+      .trim(),
+  );
+  return joined.length > PEEK_ANSWER_MAX_LENGTH
+    ? `${joined.slice(0, PEEK_ANSWER_MAX_LENGTH)}…`
+    : joined;
+}
+
 async function taskLive(tx: Tx, taskId: TaskId): Promise<boolean> {
   const task = await tx.task(taskId);
   return (
@@ -731,6 +1205,52 @@ function describeThread(
 ): string {
   const threadId = agent.threadId ?? null;
   return `. Thread: ${label?.(threadId) ?? threadId ?? MAIN_THREAD}`;
+}
+
+function describeLive(status: AgentLiveStatusDto | undefined): string {
+  if (status === undefined) return "";
+  const now = Date.now();
+  const step = currentStep(status) ?? "";
+  const earlier = status.steps.slice(0, -1).reverse();
+  return [
+    `. Working on "${status.title}" for ${formatElapsed(now - status.startedAt.getTime())}`,
+    `. Step: ${step === "" ? "none yet" : step} (for ${formatElapsed(now - status.stepStartedAt.getTime())})`,
+    ...(earlier.length === 0 ? [] : [`. Before: ${earlier.join("; ")}`]),
+  ].join("");
+}
+
+function currentStep(status: AgentLiveStatusDto): string | undefined {
+  const detail = status.detail === null ? "" : describeDetail(status.detail);
+  const step = [status.steps.at(-1), detail].filter(Boolean).join(" · ");
+  return step === "" ? undefined : step;
+}
+
+function describeDetail(detail: AgentDetailDto): string {
+  const many = detail.count > 1;
+  const domains =
+    detail.domains.length === 0 ? "" : ` (${detail.domains.join(", ")})`;
+  switch (detail.kind) {
+    case "search":
+      return many ? `searching ${String(detail.count)} times` : "searching";
+    case "fetch":
+      return `${many ? `reading ${String(detail.count)} pages` : "reading a page"}${domains}`;
+    case "browser":
+      return `using the browser${domains}`;
+    case "command":
+      return many
+        ? `running ${String(detail.count)} commands`
+        : "running a command";
+    case "read":
+      return many ? `reading ${String(detail.count)} files` : "reading a file";
+    case "edit":
+      return many ? `editing ${String(detail.count)} files` : "editing a file";
+    case "subagent":
+      return `asking the subagent ${detail.name ?? "(unnamed)"}`;
+    case "notes":
+      return "checking notes";
+    case "other":
+      return "working";
+  }
 }
 
 function describeUse(agent: AgentRecord): string {
