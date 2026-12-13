@@ -17,6 +17,7 @@ import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
   createAgentsExtension,
+  createInterruptExtension,
   createSubagentRunExtension,
   SUBAGENT_RUN_EXTENSION_NAME,
 } from "@/server/agent/agentsExtension";
@@ -161,6 +162,8 @@ export class AssistantService {
       createActivityExtension({ activity: this.deps.activity }),
       createAgentsExtension({
         hold: () => this.deps.sandbox.hold(),
+        abortTask: (id) => this.deps.agent.abortTask(id),
+        liveStatus: (name) => this.deps.agentLiveStatus.get(name),
         threads: {
           exists: (id) => this.deps.thread.exists(id),
           label: (id) =>
@@ -180,6 +183,7 @@ export class AssistantService {
         redactor,
         logger: this.deps.logger,
       }),
+      createInterruptExtension(),
       defineExtension({
         name: "coding-tools",
         tools: [

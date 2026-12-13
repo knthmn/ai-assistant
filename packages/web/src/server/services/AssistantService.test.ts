@@ -944,6 +944,7 @@ describe("AssistantService status", () => {
         enqueue: () => Promise.resolve(),
         ...agentState,
         abortConversation: () => Promise.resolve(),
+        abortTask: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
     },
@@ -1083,6 +1084,7 @@ describe("AssistantService timers", () => {
       enqueue: () => Promise.resolve(),
       ...agentStateStub(),
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     timerScheduler: {
@@ -1116,6 +1118,7 @@ describe("AssistantService start", () => {
       enqueue: () => Promise.resolve(),
       ...agentState,
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });
@@ -1150,6 +1153,7 @@ describe("AssistantService sandbox recovery", () => {
       enqueue: () => Promise.resolve(),
       ...agentStateStub(),
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     sandbox: {

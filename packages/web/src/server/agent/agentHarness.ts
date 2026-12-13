@@ -11,6 +11,7 @@ import {
   type Storage,
   type SubmissionId,
   type TaskGraph,
+  type TaskId,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -59,6 +60,7 @@ export type AgentHarness = {
   watchWork(listener: () => void): () => void;
   placedChatMessageIds(): string[];
   abortConversation(id: ConversationId): Promise<void>;
+  abortTask(id: TaskId): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -137,6 +139,7 @@ export function createAgentHarness(options: {
         registry,
         settings: {
           compaction: { backgroundTokens: COMPACTION_BACKGROUND_TOKENS },
+          steeringMode: "all",
         },
         env: () => options.env,
         onReport: (error) => {
@@ -315,6 +318,11 @@ export function createAgentHarness(options: {
       const current = await opened;
       const conversation = await current.harness.conversation(id, context);
       await conversation?.abort(context);
+    },
+    async abortTask(id) {
+      if (opened === undefined) return;
+      const current = await opened;
+      await current.harness.abortTask(id, context);
     },
     async close() {
       const closing = opened;

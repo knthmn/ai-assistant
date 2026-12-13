@@ -35,12 +35,15 @@ import { ok } from "neverthrow";
 import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   createAgentsExtension,
+  createInterruptExtension,
   createSubagentRunExtension,
   describeAgents,
+  partialAnswer,
   SUBAGENT_RUN_EXTENSION_NAME,
   AGENT_REPORT_KIND,
 } from "@/server/agent/agentsExtension";
@@ -78,6 +81,16 @@ function lastText(messages: Message[]): string {
   return last.content
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("");
+}
+
+function lastUser(messages: Message[]): string {
+  const user = messages.findLast((message) => message.role === "user");
+  if (user === undefined) return "";
+  return typeof user.content === "string"
+    ? user.content
+    : user.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("");
 }
 
 function toolNames(messages: Message[]): string[] {
@@ -146,6 +159,7 @@ describe("agent extension", () => {
   let harness: Harness | undefined;
   let liveChanges = 0;
   const childRequests: Request[] = [];
+  const liveStatuses = new Map<string, AgentLiveStatusDto>();
   const subagentRequests: Request[] = [];
 
   const route: FauxResponseFactory = (transcript, options, _state, used) => {
@@ -171,6 +185,7 @@ describe("agent extension", () => {
     holds = { active: 0, total: 0 };
     warnings = [];
     childRequests.length = 0;
+    liveStatuses.clear();
     liveChanges = 0;
     subagentRequests.length = 0;
     main = ({ text }) => answer(`main saw: ${text}`);
@@ -297,8 +312,13 @@ describe("agent extension", () => {
         ],
       }),
     );
+    registry.install(createInterruptExtension());
     registry.install(
       createAgentsExtension({
+        abortTask: async (id) => {
+          await harness?.abortTask(id, context);
+        },
+        liveStatus: (name) => liveStatuses.get(name),
         threads: {
           exists: (id) => id === TRIP,
           label: (id) => id ?? "main",
@@ -348,7 +368,7 @@ describe("agent extension", () => {
     const env = new NodeExecutionEnv({ cwd: dir });
     harness = await Harness.open(
       storage,
-      { models, registry, env: () => env },
+      { models, registry, env: () => env, settings: { steeringMode: "all" } },
       context,
     );
     harness.resume();
@@ -381,6 +401,14 @@ describe("agent extension", () => {
     return page.items
       .filter((entry) => entry.kind === AGENT_REPORT_KIND)
       .map((entry) => lastText((entry.model ?? []) as Message[]));
+  }
+
+  async function bashRunning(): Promise<boolean> {
+    const graph = await harness?.inspect(context);
+    return (graph?.tasks ?? []).some(
+      (task) =>
+        task.record.kind === "pi.tool" && task.record.startedAt !== undefined,
+    );
   }
 
   async function toolResults(root: Conversation): Promise<string[]> {
@@ -851,6 +879,400 @@ describe("agent extension", () => {
     });
   });
 
+  describe("interrupt", () => {
+    it("stops a long command at once and continues the same task with the new instructions", async () => {
+      const marker = join(dir, "marker");
+      child = ({ messages }) => {
+        if (lastUser(messages).includes("[interrupt]")) {
+          return answer("searched trains instead");
+        }
+        return call("bash", {
+          command: `echo partial-output && sleep 30 && touch ${marker}`,
+        });
+      };
+      scriptMain({
+        start: {
+          action: "start",
+          tier: "medium",
+          name: "trip",
+          message: "Search flights",
+        },
+        stop: {
+          action: "interrupt",
+          name: "trip",
+          message: "Search trains instead",
+        },
+      });
+      const root = await open(new MemoryStorage());
+
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const started = Date.now();
+      await say(root, "stop");
+
+      await expect
+        .poll(() => reports(root), { timeout: 5000 })
+        .toEqual([report("trip", "finished", "searched trains instead")]);
+      expect(Date.now() - started).toBeLessThan(5000);
+      const results = await toolResults(root);
+      expect(results.at(-1)).toMatch(
+        /^Interrupted trip\. Stopped: bash \{"command":"echo partial-output.*\(ran for \d+ s\)\. Its report arrives when it finishes and covers the whole task\.$/,
+      );
+      const continued = childRequests.at(-1);
+      const toolResult = continued?.messages.findLast(
+        (message) => message.role === "toolResult",
+      );
+      expect(JSON.stringify(toolResult)).toContain("partial-output");
+      expect(lastUser(continued?.messages ?? [])).toContain(
+        "Search trains instead",
+      );
+      expect(JSON.stringify(continued?.messages)).toContain("Search flights");
+      await root.waitForIdle(context);
+      expect(await reports(root)).toHaveLength(1);
+      expect(existsSync(marker)).toBe(false);
+      await expect.poll(() => holds.active).toBe(0);
+    });
+
+    it("places an interrupt queued behind a send in the next model call", async () => {
+      const marker = join(dir, "marker");
+      child = ({ messages }) => {
+        if (lastUser(messages).includes("[interrupt]")) {
+          const users = messages.filter((message) => message.role === "user");
+          return answer(`saw ${String(users.length)} instructions`);
+        }
+        return call("bash", { command: `sleep 30 && touch ${marker}` });
+      };
+      scriptMain({
+        start: { action: "start", tier: "medium", name: "w", message: "go" },
+        more: { action: "send", name: "w", message: "also this" },
+        stop: { action: "interrupt", name: "w", message: "stop that" },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await say(root, "more");
+      await say(root, "stop");
+
+      await expect
+        .poll(() => reports(root), { timeout: 5000 })
+        .toEqual([report("w", "finished", "saw 3 instructions")]);
+      expect(childRequests).toHaveLength(2);
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it("names the agent's current step in the result", async () => {
+      child = ({ messages }) =>
+        lastUser(messages).includes("[interrupt]")
+          ? answer("ok")
+          : call("bash", { command: "sleep 30" });
+      scriptMain({
+        start: { action: "start", tier: "medium", name: "w", message: "go" },
+        stop: { action: "interrupt", name: "w", message: "other" },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      liveStatuses.set("w", {
+        name: "w",
+        threadId: null,
+        title: "go",
+        steps: ["Checking prices"],
+        detail: { kind: "command", count: 1, domains: [], name: null },
+        startedAt: new Date(),
+        stepStartedAt: new Date(),
+      });
+      await say(root, "stop");
+
+      expect((await toolResults(root)).at(-1)).toMatch(
+        /^Interrupted w\. Its step was: Checking prices · running a command\. Stopped: bash /,
+      );
+      await expect.poll(() => reports(root)).toHaveLength(1);
+    });
+
+    it("gives an idle agent the instructions as send does", async () => {
+      child = ({ text }) => answer(`did: ${text}`);
+      scriptMain({
+        start: { action: "start", tier: "medium", name: "w", message: "one" },
+        stop: { action: "interrupt", name: "w", message: "two" },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "start");
+      await expect.poll(() => reports(root)).toHaveLength(1);
+
+      await say(root, "stop");
+
+      await expect.poll(() => reports(root)).toHaveLength(2);
+      expect((await reports(root)).at(-1)).toBe(
+        report("w", "finished", "did: two"),
+      );
+      expect((await toolResults(root)).at(-1)).toContain(
+        "It was idle, so nothing was running",
+      );
+    });
+
+    it("skips the tool calls of an answer that was in progress", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      const marker = join(dir, "marker");
+      child = async ({ messages }) => {
+        if (lastUser(messages).includes("[interrupt]")) {
+          return answer("switched");
+        }
+        await gate.promise;
+        return call("bash", { command: `touch ${marker}` });
+      };
+      scriptMain({
+        start: { action: "start", tier: "medium", name: "w", message: "go" },
+        stop: { action: "interrupt", name: "w", message: "other" },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+
+      await say(root, "stop");
+      gate.resolve(undefined);
+
+      await expect
+        .poll(() => reports(root))
+        .toEqual([report("w", "finished", "switched")]);
+      expect(existsSync(marker)).toBe(false);
+      const blocked = childRequests
+        .at(-1)
+        ?.messages.findLast((message) => message.role === "toolResult");
+      expect(JSON.stringify(blocked)).toContain(
+        "the assistant interrupted your work",
+      );
+    });
+
+    it("delivers an interrupt and skips the interrupted round after a restart", async () => {
+      const file = join(dir, "agent.sqlite");
+      const marker = join(dir, "marker");
+      child = ({ signal }) =>
+        new Promise((resolve) => {
+          signal?.addEventListener("abort", () => {
+            resolve(
+              fauxAssistantMessage(fauxText(""), {
+                stopReason: "aborted",
+                errorMessage: "aborted",
+              }),
+            );
+          });
+        });
+      scriptMain({
+        start: { action: "start", tier: "medium", name: "w", message: "go" },
+        stop: { action: "interrupt", name: "w", message: "other" },
+      });
+      let root = await open(await openNodeSqliteStorage(file));
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await say(root, "stop");
+      await harness?.close(context);
+
+      child = ({ messages }) =>
+        lastUser(messages).includes("[interrupt]")
+          ? answer("switched")
+          : call("bash", { command: `touch ${marker}` });
+      root = await open(await openNodeSqliteStorage(file));
+
+      await expect
+        .poll(() => reports(root))
+        .toEqual([report("w", "finished", "switched")]);
+      expect(existsSync(marker)).toBe(false);
+    });
+  });
+
+  describe("peek", () => {
+    it("lists the latest tool calls newest first and pages back to the first call", async () => {
+      child = ({ messages }) => {
+        const results = messages.filter(
+          (message) => message.role === "toolResult",
+        ).length;
+        return results < 8
+          ? call("bash", { command: `echo step-${String(results)}` })
+          : answer("done");
+      };
+      const root = await open(new MemoryStorage());
+      const peeks: string[] = [];
+      main = ({ messages }) => {
+        const last = messages.findLast((message) => message.role !== "system");
+        const text = lastText(messages);
+        if (last?.role === "toolResult") {
+          peeks.push(text);
+          return answer("ok");
+        }
+        if (text === "start") {
+          return call("agent", {
+            action: "start",
+            tier: "medium",
+            name: "w",
+            message: "go",
+          });
+        }
+        if (text.startsWith("peek")) {
+          const [, before] = text.split(" ");
+          return call("agent", {
+            action: "peek",
+            name: "w",
+            ...(before === undefined ? {} : { before }),
+          });
+        }
+        return answer("?");
+      };
+
+      await say(root, "start");
+      await expect.poll(() => reports(root)).toHaveLength(1);
+      await say(root, "peek");
+
+      const first = peeks.at(-1) ?? "";
+      const lines = first.split("\n");
+      expect(lines[0]).toBe("Tool calls of w, newest first:");
+      for (const [index, step] of [7, 6, 5, 4, 3].entries()) {
+        expect(lines[index + 1]).toMatch(
+          new RegExp(
+            `^- \\d+\\.0 bash \\{"command":"echo step-${String(step)}"\\} · \\d+ s$`,
+          ),
+        );
+      }
+      const older = /Older calls: peek with before (\S+)\./.exec(first)?.[1];
+      expect(older).toBeDefined();
+
+      await say(root, `peek ${older ?? ""}`);
+      const second = peeks.at(-1) ?? "";
+      expect(second).toContain("step-2");
+      expect(second).toContain("step-0");
+      expect(second).not.toContain("step-3");
+      expect(second).not.toContain("Older calls");
+    });
+
+    it("pages from a call inside an answer with several calls, with a count, and shows a stopped call", async () => {
+      child = async ({ messages }) => {
+        if (lastUser(messages).includes("[interrupt]")) return answer("ok");
+        const results = messages.filter(
+          (message) => message.role === "toolResult",
+        ).length;
+        if (results < 3) {
+          return fauxAssistantMessage(
+            [
+              fauxToolCall("bash", { command: "echo a" }),
+              fauxToolCall("bash", { command: "echo b" }),
+              fauxToolCall("bash", { command: "echo c" }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        const slow = call("bash", { command: "sleep 30" });
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        return slow;
+      };
+      const peeks: string[] = [];
+      main = ({ messages }) => {
+        const last = messages.findLast((message) => message.role !== "system");
+        const text = lastText(messages);
+        if (last?.role === "toolResult") {
+          peeks.push(text);
+          return answer("ok");
+        }
+        const [verb, arg] = text.split(" ");
+        if (verb === "start") {
+          return call("agent", {
+            action: "start",
+            tier: "medium",
+            name: "w",
+            message: "go",
+          });
+        }
+        if (verb === "stop") {
+          return call("agent", {
+            action: "interrupt",
+            name: "w",
+            message: "stop",
+          });
+        }
+        if (verb === "peek") {
+          return call("agent", {
+            action: "peek",
+            name: "w",
+            count: 2,
+            ...(arg === undefined ? {} : { before: arg }),
+          });
+        }
+        return answer("?");
+      };
+      const root = await open(new MemoryStorage());
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(2);
+      await expect.poll(() => bashRunning(), { timeout: 5000 }).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await say(root, "stop");
+      await expect.poll(() => reports(root)).toHaveLength(1);
+
+      await say(root, "peek");
+      const first = (peeks.at(-1) ?? "").split("\n");
+      expect(first[1]).toMatch(
+        /^- \d+\.0 bash \{"command":"sleep 30"\} · stopped after [01] s$/,
+      );
+      expect(first[2]).toMatch(/^- (\d+)\.2 bash \{"command":"echo c"\} · /);
+      const ref = /^- (\d+\.2) /.exec(first[2] ?? "")?.[1] ?? "";
+      expect(first[3]).toBe(`Older calls: peek with before ${ref}.`);
+
+      await say(root, `peek ${ref}`);
+      const second = (peeks.at(-1) ?? "").split("\n");
+      expect(second.slice(1)).toEqual([
+        expect.stringMatching(/^- \d+\.1 bash \{"command":"echo b"\} · /),
+        expect.stringMatching(/^- \d+\.0 bash \{"command":"echo a"\} · /),
+      ]);
+    });
+
+    it("shows a running call", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      child = async ({ messages }) => {
+        const last = messages.findLast((message) => message.role !== "system");
+        if (last?.role === "toolResult") return answer("done");
+        await gate.promise;
+        return call("bash", { command: "sleep 30" });
+      };
+      const peeks: string[] = [];
+      main = ({ messages }) => {
+        const last = messages.findLast((message) => message.role !== "system");
+        const text = lastText(messages);
+        if (last?.role === "toolResult") {
+          peeks.push(text);
+          return answer("ok");
+        }
+        if (text === "start") {
+          return call("agent", {
+            action: "start",
+            tier: "medium",
+            name: "w",
+            message: "go",
+          });
+        }
+        if (text === "peek")
+          return call("agent", { action: "peek", name: "w" });
+        if (text === "cancel") {
+          return call("agent", { action: "cancel", name: "w" });
+        }
+        return answer("?");
+      };
+      const root = await open(new MemoryStorage());
+
+      await say(root, "start");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await say(root, "peek");
+      expect(peeks.at(-1)).toBe("w has made no tool calls.");
+
+      gate.resolve(undefined);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await say(root, "peek");
+      expect(peeks.at(-1)).toMatch(
+        /^Tool calls of w, newest first:\n- \d+\.0 bash \{"command":"sleep 30"\} · running for \d+ s$/,
+      );
+      await say(root, "cancel");
+    });
+  });
+
   it("runs several agents at the same time", async () => {
     const gate = Promise.withResolvers<undefined>();
     child = async ({ text }) => {
@@ -912,6 +1334,43 @@ describe("agent extension", () => {
     await expect
       .poll(() => reports(root))
       .toEqual([report("worker", "finished", "the password is [secret]")]);
+  });
+
+  it("shows the live status of a working agent", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    child = async () => {
+      await gate.promise;
+      return answer("done");
+    };
+    scriptMain({
+      start: {
+        action: "start",
+        tier: "medium",
+        name: "flights",
+        message: "Compare flights",
+      },
+      show: { action: "status", name: "flights" },
+    });
+    const root = await open(new MemoryStorage());
+    await say(root, "start");
+    await expect.poll(() => childRequests.length).toBe(1);
+    const now = Date.now();
+    liveStatuses.set("flights", {
+      name: "flights",
+      threadId: null,
+      title: "Comparing flights to Tokyo",
+      steps: ["Searching flight sites", "Checking prices on Skyscanner"],
+      detail: { kind: "fetch", count: 3, domains: ["jal.co.jp"], name: null },
+      startedAt: new Date(now - 125_000),
+      stepStartedAt: new Date(now - 40_000),
+    });
+
+    await say(root, "show");
+    gate.resolve(undefined);
+
+    expect((await toolResults(root)).at(-1)).toMatch(
+      /^flights \(medium\): working\. Thread: main\. Working on "Comparing flights to Tokyo" for 2 min \d+ s\. Step: Checking prices on Skyscanner · reading 3 pages \(jal\.co\.jp\) \(for 4\d s\)\. Before: Searching flight sites\. Last task [^\n]+\. First task: Compare flights$/,
+    );
   });
 
   it("lists agents with their state", async () => {
@@ -1487,6 +1946,28 @@ describe("agent extension", () => {
     await root.waitForIdle(context);
     const page = await root.entries({}, 500, undefined, context);
     expect(page.items.map((entry) => entry.kind)).not.toContain("chat.notice");
+  });
+});
+
+describe("partialAnswer", () => {
+  const redactor = {
+    redact: (text: string) => text.replaceAll("hunter2", "[secret]"),
+  };
+
+  it("joins the text parts, redacts them before cutting, and cuts after 300 characters", () => {
+    const text = `${"a".repeat(295)}hunter2${"b".repeat(50)}`;
+    const result = partialAnswer(redactor, {
+      content: [
+        { type: "thinking", thinking: "hidden" },
+        { type: "text", text },
+      ],
+    });
+    expect(result).toBe(`${"a".repeat(295)}[secr…`);
+  });
+
+  it("returns nothing without an answer in progress", () => {
+    expect(partialAnswer(redactor, undefined)).toBe("");
+    expect(partialAnswer(redactor, { content: [] })).toBe("");
   });
 });
 
