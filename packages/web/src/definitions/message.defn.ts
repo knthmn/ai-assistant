@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { AgentLiveStatusDto } from "./agentStatus.defn";
 import {
   AttachmentDto,
   FILE_MAX_BYTES,
@@ -126,6 +127,7 @@ export type MessageReadDto = z.infer<typeof MessageReadDto>;
 export const ChatEventDto = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), message: MessageDto }),
   AgentStatus.extend({ type: z.literal("status") }),
+  z.object({ type: z.literal("agents"), agents: z.array(AgentLiveStatusDto) }),
   z.object({ type: z.literal("replyFailed"), messageId: z.uuid() }),
   z.object({ type: z.literal("read"), messages: z.array(MessageReadDto) }),
   z.object({

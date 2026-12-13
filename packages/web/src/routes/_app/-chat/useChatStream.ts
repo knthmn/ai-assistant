@@ -1,6 +1,7 @@
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import type { LinkPageDto } from "@/definitions/link.defn";
 import {
   type AgentStatus,
@@ -31,6 +32,7 @@ import {
 } from "./threadData";
 
 export const RECONNECT_DELAY_MS = 2000;
+const NO_AGENTS: AgentLiveStatusDto[] = [];
 export const STALL_TIMEOUT_MS = CHAT_STREAM_HEARTBEAT_MS * 3;
 export const RESYNC_AFTER_MS = 2000;
 const MAY_HAVE_LINK = /https?:|www\./iu;
@@ -41,6 +43,7 @@ export function useChatStream(options: {
 }) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<AgentStatus>(IDLE_AGENT_STATUS);
+  const [agents, setAgents] = useState<AgentLiveStatusDto[]>(NO_AGENTS);
   const [mainRead, setMainRead] = useState<{
     unread: boolean;
     readUpToId: string | null;
@@ -94,6 +97,8 @@ export function useChatStream(options: {
       );
     } else if (event.type === "status") {
       setStatus({ working: event.working, agents: event.agents });
+    } else if (event.type === "agents") {
+      setAgents(event.agents);
     } else if (event.type === "read") {
       queryClient.setQueriesData<ThreadData>(
         { queryKey: orpc.chat.list.key() },
@@ -252,6 +257,7 @@ export function useChatStream(options: {
 
   return {
     status,
+    agents,
     mainUnread: mainRead?.unread === true,
     mainReadUpToId: mainRead?.readUpToId,
     readFresh: mainRead !== undefined,

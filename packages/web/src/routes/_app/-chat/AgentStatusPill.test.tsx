@@ -7,19 +7,29 @@ import type { AgentStatus } from "@/definitions/message.defn";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { StreamContext } from "./streamContext";
 
-function renderPill(status: AgentStatus, compact = false, live = true) {
+function renderPill(
+  status: AgentStatus,
+  compact = false,
+  live = true,
+  assistantOnly = false,
+) {
   return render(
     <ComponentTestingProvider>
       <StreamContext
         value={{
           status,
+          agents: [],
           mainUnread: false,
           mainReadUpToId: undefined,
           readFresh: false,
           failedMessageId: undefined,
         }}
       >
-        <AgentStatusPill compact={compact} live={live} />
+        <AgentStatusPill
+          compact={compact}
+          live={live}
+          assistantOnly={assistantOnly}
+        />
       </StreamContext>
     </ComponentTestingProvider>,
   );
@@ -50,5 +60,27 @@ describe("AgentStatusPill", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByText("Working · 3 agents")).toHaveClass("sr-only");
     expect(container.textContent).toBe("3Working · 3 agents");
+  });
+
+  it("shows only the assistant's own work in a thread header", () => {
+    const { container } = renderPill(
+      { working: true, agents: 3 },
+      true,
+      false,
+      true,
+    );
+
+    expect(container.textContent).toBe("Working");
+  });
+
+  it("shows nothing in a thread header while only agents work", () => {
+    const { container } = renderPill(
+      { working: false, agents: 3 },
+      true,
+      false,
+      true,
+    );
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -26,6 +26,7 @@ import {
 import { canShareText, isShareCancel, shareText } from "@/lib/fileActions";
 import { client, orpc } from "@/lib/orpc";
 
+import { ThreadLiveStatus } from "./AgentLiveStatus";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
@@ -383,6 +384,7 @@ export function ChatPane({
         />
       ) : inPanel ? (
         <PanelHeader
+          assistantOnly
           closeLabel={t`Close thread`}
           actions={
             summary !== undefined && (
@@ -422,7 +424,7 @@ export function ChatPane({
         <header
           className={cn(CHAT_HEADER_CLASS, "justify-between ps-16 md:ps-1")}
         >
-          <AgentStatusPill className="md:ms-2" />
+          <AgentStatusPill className="md:ms-2" details />
           <div className="flex items-center gap-1">
             <ChatSearchButton search={search} label={t`Search in the chat`} />
             <ThreadsButton threads={allThreads} />
@@ -496,6 +498,11 @@ export function ChatPane({
               }
               bottomInset={bottomInset}
               cards={view.kind === "main" ? allThreads : []}
+              footer={
+                view.kind === "thread" ? (
+                  <ThreadLiveStatus threadId={view.id} />
+                ) : undefined
+              }
               emptyText={
                 view.kind === "main"
                   ? undefined

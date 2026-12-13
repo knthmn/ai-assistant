@@ -214,8 +214,15 @@ export const chatRouter = {
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))
     .handler(async function* ({ context, input, signal }) {
-      const { chatEvents, chatPresence, message, assistant, auth, thread } =
-        context.cradle;
+      const {
+        chatEvents,
+        chatPresence,
+        message,
+        assistant,
+        agentLiveStatus,
+        auth,
+        thread,
+      } = context.cradle;
       const leave = chatPresence.enter();
       const openedAt = Date.now();
       let expired = false;
@@ -245,6 +252,7 @@ export const chatRouter = {
 
       try {
         yield threads();
+        yield { type: "agents", agents: agentLiveStatus.list() } as const;
         yield status();
         yield* newMessages();
         for (const edited of message.recentlyEdited(

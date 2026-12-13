@@ -14,6 +14,7 @@ import { pino } from "pino";
 import pinoPretty from "pino-pretty";
 import { afterAll, beforeAll, inject } from "vite-plus/test";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import type { AgentHarness } from "@/server/agent/agentHarness";
 import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
 import { createRedactor } from "@/server/agent/redaction";
@@ -228,6 +229,8 @@ export function agentStateStub(initial: Partial<AgentState> = {}) {
   let current: AgentState = { ...IDLE_AGENT_STATE, ...initial };
   let placed: string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
+  const workListeners = new Set<() => void>();
+  let statuses: AgentLiveStatusDto[] = [];
   return {
     state: () => current,
     placedChatMessageIds: () => placed,
@@ -243,6 +246,17 @@ export function agentStateStub(initial: Partial<AgentState> = {}) {
     setState: (change: Partial<AgentState>) => {
       current = { ...current, ...change };
       for (const listener of listeners) listener(current);
+    },
+    liveStatuses: () => Promise.resolve(statuses),
+    setLiveStatuses: (next: AgentLiveStatusDto[]) => {
+      statuses = next;
+      for (const listener of workListeners) listener();
+    },
+    watchWork: (listener: () => void) => {
+      workListeners.add(listener);
+      return () => {
+        workListeners.delete(listener);
+      };
     },
   };
 }
