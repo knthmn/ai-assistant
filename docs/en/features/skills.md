@@ -16,7 +16,7 @@ Open Behavior > Skills to see the skills, their instructions and their other fil
 
 ## How it works
 
-Skills are folders in `/app/skills` on the assistant's machine (`persist/skills/` on the host). The assistant manages them with its file tools. Each folder has the name of the skill and a `SKILL.md` file. Scripts and reference files go in the same folder. `SKILL.md` refers to them with paths relative to the folder.
+Skills are folders in `/app/skills` on the assistant's machine (`persist/skills/` on the host). The assistant manages them with its file tools. The main assistant reads skills straight from the host folder, so reading a skill does not start the machine (see [Paths](machine.md#paths)). Each folder has the name of the skill and a `SKILL.md` file. Scripts and reference files go in the same folder. `SKILL.md` refers to them with paths relative to the folder.
 
 `SKILL.md` starts with YAML frontmatter between `---` lines:
 

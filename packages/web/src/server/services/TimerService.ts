@@ -7,6 +7,7 @@ import {
   type TimerDto,
   type TimerKind,
 } from "@/definitions/timer.defn";
+import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import type { Cradle } from "@/server/cradle";
 import { timerTable } from "@/server/database/timer.schema";
 import {
@@ -170,7 +171,7 @@ export class TimerService {
         type: "input",
         content: wakeText(row, zone, new Date(), options.startedAt),
         requestId: `timer:${row.id}:${String(dueAt)}`,
-        whenBusy: "followUp",
+        whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
         entry: { kind: TIMER_WAKE_KIND, data: { timerId: row.id, dueAt } },
       });
       this.#advance(row, zone);

@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
+import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { redactErrorForLog } from "@/server/agent/redaction";
 import {
   formatWebhookInput,
@@ -157,7 +158,7 @@ export class WebhookDeliveryService {
         type: "input",
         content: redactor.redact(formatWebhookInput(target, request)),
         requestId: `webhook:${request.id}`,
-        whenBusy: "followUp",
+        whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
         entry: {
           kind: WEBHOOK_INPUT_KIND,
           data: { webhookId: target.id, requestId: request.id },
