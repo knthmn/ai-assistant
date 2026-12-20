@@ -50,13 +50,15 @@ function seedOldMessages(count: number) {
   const database = openDatabase();
   const ids: string[] = [];
   try {
-    const start =
-      Date.parse("2020-01-01T00:00:00Z") + Math.floor(Math.random() * 1e9);
+    const newest = database
+      .prepare("select max(created_at) as createdAt from message")
+      .get() as { createdAt: number | null };
+    const start = Math.max((newest.createdAt ?? 0) + 1, Date.now() - count);
     const insert = database.prepare(
       "insert into message (id, author, text, source_id, created_at) values (?, 'assistant', ?, null, ?)",
     );
     for (let index = 0; index < count; index++) {
-      const createdAt = start + index * 1000;
+      const createdAt = start + index;
       const id = v7({ msecs: createdAt });
       insert.run(id, `Old message ${id}`, createdAt);
       ids.push(id);
