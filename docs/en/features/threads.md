@@ -31,7 +31,8 @@ By default, the assistant:
 - replies in the thread of the message that it answers, and sends messages for background inputs to main unless they belong to a thread's topic,
 - moves messages and creates threads only when you ask, and can suggest a thread for a side topic,
 - moves your request with the topic when you ask it to move a topic, replies in the new thread and sends no confirmation where the topic was,
-- gives an untitled thread a short title after its first message.
+- gives an untitled thread a short title after its first message,
+- moves the [live status](agents.md#live-status) of a topic's agents with the topic.
 
 You can change these defaults with your [instructions](instructions.md). Each move by the assistant adds an entry to [Activity](activity.md). Moves that you make do not.
 

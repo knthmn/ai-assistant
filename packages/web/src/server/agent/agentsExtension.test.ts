@@ -36,22 +36,29 @@ import type { Logger } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
+import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   createAgentsExtension,
   createSubagentRunExtension,
   describeAgents,
   SUBAGENT_RUN_EXTENSION_NAME,
   AGENT_REPORT_KIND,
-  AgentsDoc,
 } from "@/server/agent/agentsExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
+import {
+  createLiveStatusExtension,
+  LIVE_STATUS_EXTENSION_NAME,
+  readLiveStatuses,
+} from "@/server/agent/liveStatusExtension";
+import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 import { FallbackState, tierModel, withTiers } from "@/server/models/tiers";
 
 const context = BACKGROUND_CONTEXT;
+const TRIP = "00000000-0000-7000-8000-000000000001";
 
 type Request = {
   text: string;
@@ -137,6 +144,7 @@ describe("agent extension", () => {
   let holds: { active: number; total: number };
   let warnings: Record<string, unknown>[];
   let harness: Harness | undefined;
+  let liveChanges = 0;
   const childRequests: Request[] = [];
   const subagentRequests: Request[] = [];
 
@@ -163,6 +171,7 @@ describe("agent extension", () => {
     holds = { active: 0, total: 0 };
     warnings = [];
     childRequests.length = 0;
+    liveChanges = 0;
     subagentRequests.length = 0;
     main = ({ text }) => answer(`main saw: ${text}`);
     child = () => answer("child done");
@@ -236,6 +245,15 @@ describe("agent extension", () => {
       defineExtension({ name: "coding-tools", tools: [createBashTool()] }),
     );
     registry.install(
+      createLiveStatusExtension({
+        toolNames: ["bash", "run_subagent"],
+        redactor: { redact: (text) => text.replaceAll("hunter2", "[secret]") },
+        onChange: () => {
+          liveChanges++;
+        },
+      }),
+    );
+    registry.install(
       createInstructionsExtension({
         instructions: { get: () => ok({ text: "Reply in German." }) },
       }),
@@ -281,6 +299,10 @@ describe("agent extension", () => {
     );
     registry.install(
       createAgentsExtension({
+        threads: {
+          exists: (id) => id === TRIP,
+          label: (id) => id ?? "main",
+        },
         hold: () => {
           holds.active++;
           holds.total++;
@@ -333,7 +355,12 @@ describe("agent extension", () => {
     return harness.root(context, {
       agent: {
         model: tierModel("medium"),
-        extensions: { remove: [{ name: SUBAGENT_RUN_EXTENSION_NAME }] },
+        extensions: {
+          remove: [
+            { name: SUBAGENT_RUN_EXTENSION_NAME },
+            { name: LIVE_STATUS_EXTENSION_NAME },
+          ],
+        },
       },
     });
   }
@@ -479,7 +506,7 @@ describe("agent extension", () => {
     ]);
     expect(await toolResults(root)).toContainEqual(
       expect.stringMatching(
-        /^old \(medium\): idle \(send resumes it\)\. Last task [^.]+\.$/,
+        /^old \(medium\): idle \(send resumes it\)\. Thread: main\. Last task [^.]+\.$/,
       ),
     );
   });
@@ -507,7 +534,7 @@ describe("agent extension", () => {
     ]);
     expect(await toolResults(root)).toContainEqual(
       expect.stringMatching(
-        /^worker \(large\): idle \(send resumes it\)\. Last task [^\n]+\. First task: First\nlight \(small\): idle \(send resumes it\)\. Last task [^\n]+\. First task: Hi$/,
+        /^worker \(large\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: First\nlight \(small\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: Hi$/,
       ),
     );
   });
@@ -583,7 +610,7 @@ describe("agent extension", () => {
     ).toBe(false);
     expect(await toolResults(root)).toContainEqual(
       expect.stringMatching(
-        /^once \(small, one-off\): idle \(send resumes it\)\. Last task [^\n]+\. First task: Review the draft\ntopic \(large\): /,
+        /^once \(small, one-off\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: Review the draft\ntopic \(large\): /,
       ),
     );
   });
@@ -614,7 +641,7 @@ describe("agent extension", () => {
 
     expect(await toolResults(root)).toContainEqual(
       expect.stringMatching(
-        /^c \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: task c\nb \(medium\): idle \(send resumes it\)\na \(medium\): idle \(send resumes it\)$/,
+        /^c \(medium\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: task c\nb \(medium\): idle \(send resumes it\)\. Thread: main\na \(medium\): idle \(send resumes it\)\. Thread: main$/,
       ),
     );
   });
@@ -927,15 +954,168 @@ describe("agent extension", () => {
     expect(results).toContain("No agents.");
     expect(results).toContainEqual(
       expect.stringMatching(
-        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast\nslow \(medium\): working\. Last task [^\n]+\. First task: slow$/,
+        /^fast \(medium\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: fast\nslow \(medium\): working\. Thread: main\. Last task [^\n]+\. First task: slow$/,
       ),
     );
     expect(results).toContainEqual(
       expect.stringMatching(
-        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast$/,
+        /^fast \(medium\): idle \(send resumes it\)\. Thread: main\. Last task [^\n]+\. First task: fast$/,
       ),
     );
     expect(results).toContain("No agent named nobody.");
+  });
+
+  describe("live status", () => {
+    async function statuses() {
+      if (harness === undefined) return [];
+      const root = await harness.root(context);
+      const registry = await harness.snapshot(AgentsDoc, root.id, context);
+      const graph = await harness.taskGraph(context);
+      try {
+        return await readLiveStatuses(
+          harness,
+          registry?.agents ?? [],
+          graph.value,
+          context,
+        );
+      } finally {
+        graph.dispose();
+      }
+    }
+
+    it("shows the title, thread, steps and detail of a working agent, and nothing once it is done", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      const steps: ToolCall["arguments"][] = [
+        { command: "true", step: "Searching flight sites" },
+        { command: "true", step: "Searching flight sites" },
+        { command: "true", step: "Checking prices with hunter2" },
+        { command: "agent-browser open https://www.east.example/en" },
+      ];
+      child = async ({ messages }) => {
+        const done = messages.filter((m) => m.role === "toolResult").length;
+        const next = steps[done];
+        if (next !== undefined) return call("bash", next);
+        await gate.promise;
+        return answer("flights compared");
+      };
+      scriptMain({
+        go: {
+          action: "start",
+          tier: "medium",
+          name: "flights",
+          title: "Comparing  flights to Tokyo",
+          thread: TRIP,
+          message: "Compare flights",
+        },
+      });
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect
+        .poll(async () => (await statuses())[0]?.detail?.kind)
+        .toBe("browser");
+      const [status] = await statuses();
+      expect(status).toMatchObject({
+        name: "flights",
+        threadId: TRIP,
+        title: "Comparing flights to Tokyo",
+        steps: ["Searching flight sites", "Checking prices with [secret]"],
+        detail: { kind: "browser", count: 1, domains: ["east.example"] },
+      });
+      expect(status?.stepStartedAt.getTime()).toBeGreaterThanOrEqual(
+        status?.startedAt.getTime() ?? 0,
+      );
+      expect(liveChanges).toBeGreaterThanOrEqual(4);
+      const bashCalls = childRequests
+        .flatMap((request) => request.messages)
+        .filter((message) => message.role === "toolResult");
+      expect(bashCalls.length).toBeGreaterThan(0);
+
+      gate.resolve(undefined);
+      await expect.poll(() => reports(root)).toHaveLength(1);
+      await expect.poll(statuses).toEqual([]);
+    });
+
+    it("shows the title and detail of an agent that sets no step, and clears it on cancel", async () => {
+      child = ({ text }) =>
+        text === "Run it"
+          ? call("bash", { command: "sleep 5" })
+          : answer("stopped");
+      scriptMain({
+        go: { action: "start", tier: "medium", name: "job", message: "Run it" },
+        stop: { action: "cancel", name: "job" },
+      });
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await expect
+        .poll(async () => (await statuses())[0]?.detail?.kind)
+        .toBe("command");
+      expect((await statuses())[0]).toMatchObject({
+        title: "Run it",
+        threadId: null,
+        steps: [],
+      });
+      await say(root, "stop");
+      await expect.poll(statuses).toEqual([]);
+    });
+
+    it("changes the thread and title with send and the thread action, and rejects unknown threads", async () => {
+      scriptMain({
+        go: {
+          action: "start",
+          tier: "medium",
+          name: "notes",
+          title: "Writing notes",
+          message: "Write",
+        },
+        move: { action: "thread", name: "notes", thread: TRIP },
+        retitle: {
+          action: "send",
+          name: "notes",
+          title: "Editing notes",
+          message: "Edit",
+        },
+        back: { action: "thread", name: "notes", thread: "main" },
+        missing: {
+          action: "thread",
+          name: "notes",
+          thread: "00000000-0000-7000-8000-000000000002",
+        },
+        titled: {
+          action: "thread",
+          name: "notes",
+          thread: TRIP,
+          title: "Nope",
+        },
+      });
+      const root = await open(new MemoryStorage());
+
+      await say(root, "go");
+      await say(root, "move");
+      let registry = await harness?.snapshot(AgentsDoc, root.id, context);
+      expect(registry?.agents[0]).toMatchObject({
+        threadId: TRIP,
+        title: "Writing notes",
+      });
+      await say(root, "retitle");
+      registry = await harness?.snapshot(AgentsDoc, root.id, context);
+      expect(registry?.agents[0]).toMatchObject({
+        threadId: TRIP,
+        title: "Editing notes",
+      });
+      await say(root, "back");
+      await say(root, "missing");
+      await say(root, "titled");
+      registry = await harness?.snapshot(AgentsDoc, root.id, context);
+      expect(registry?.agents[0]?.threadId).toBeNull();
+      const results = await toolResults(root);
+      expect(results).toContain(`Moved the live status of notes to ${TRIP}.`);
+      expect(results).toContain(
+        "thread changes only the thread. Use send for a title.",
+      );
+      expect(results).toContain(THREAD_NOT_FOUND_TEXT);
+    });
   });
 
   it("rejects a duplicate name and unknown agents", async () => {

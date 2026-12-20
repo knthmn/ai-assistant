@@ -35,7 +35,9 @@ export function PanelHeader({
   closeLabel,
   children,
   actions,
+  assistantOnly = false,
 }: {
+  assistantOnly?: boolean;
   closeLabel: string;
   children: ReactNode;
   actions?: ReactNode;
@@ -64,7 +66,12 @@ export function PanelHeader({
         )}
       </Link>
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
-      <AgentStatusPill compact live={!split} className="shrink-0" />
+      <AgentStatusPill
+        compact
+        assistantOnly={assistantOnly}
+        live={!split}
+        className="shrink-0"
+      />
       {actions}
     </header>
   );

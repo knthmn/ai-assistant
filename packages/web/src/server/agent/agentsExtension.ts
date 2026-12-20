@@ -6,13 +6,11 @@ import {
   AssistantEntry,
   type ConversationId,
   configure,
-  defineDoc,
   defineExtension,
   defineTask,
   defineTool,
   type DocumentReader,
   section,
-  type EntryId,
   InboxDoc,
   LiveDoc,
   type TaskId,
@@ -22,15 +20,22 @@ import {
 import type { Logger } from "pino";
 
 import { ModelTier } from "@/definitions/models.defn";
+import { MAIN_THREAD, normalizeThreadTitle } from "@/definitions/thread.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { failedReplyNotice } from "@/server/agent/agentHarness";
+import { type AgentRecord, AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
 } from "@/server/agent/assistantExtension";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
+import {
+  LIVE_STATUS_EXTENSION_NAME,
+  TITLE_MAX_LENGTH,
+} from "@/server/agent/liveStatusExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
+import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
@@ -55,26 +60,6 @@ const EXCLUDED_EXTENSIONS = [
   WEBHOOKS_EXTENSION_NAME,
 ];
 export const AGENT_REPORT_TAG = "agent_report";
-
-type AgentRecord = {
-  name: string;
-  conversationId: ConversationId;
-  tier?: ModelTier;
-  oneOff?: boolean;
-  firstTask?: string;
-  lastSentAt?: number;
-  activeTask?: TaskId;
-  reportedAnswers: EntryId[];
-};
-
-export const AgentsDoc = defineDoc<{ agents: AgentRecord[] }>({
-  kind: "agent.registry",
-  version: 1,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
-  initial: () => ({ agents: [] }),
-});
 
 const terminal = <R>(
   outcome: { status: "completed"; result: R } | { status: "aborted" },
@@ -107,6 +92,11 @@ type ReporterState =
 
 type AgentsDeps = {
   hold: () => () => void;
+  threads?: {
+    exists: (id: string) => boolean;
+    label: (id: string | null) => string;
+  };
+  onChange?: () => void;
   abortConversation?: (id: ConversationId) => Promise<void>;
   redactor: Pick<Redactor, "redact">;
   logger: Pick<Logger, "warn">;
@@ -319,11 +309,12 @@ export function createAgentsExtension(deps: AgentsDeps) {
 
   const tool = defineTool({
     name: "agent",
-    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, message: the task, optional oneOff), send (name, message: new instructions, optional tier; also resumes a finished or cancelled agent, and changes the current work of a working one), cancel (name: stops its current work and running commands), status (name, or all agents without one, newest use first). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
+    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, title, thread, message: the task, optional oneOff), send (name, message: new instructions, optional tier, title and thread; also resumes a finished or cancelled agent, and changes the current work of a working one), thread (name, thread: change where its live status shows, without new work), cancel (name: stops its current work and running commands), status (name, or all agents without one, newest use first). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
         Type.Literal("send"),
+        Type.Literal("thread"),
         Type.Literal("cancel"),
         Type.Literal("status"),
       ]),
@@ -349,12 +340,55 @@ export function createAgentsExtension(deps: AgentsDeps) {
             "For start: true for a single job that no later work builds on, such as reviewing a document or a second opinion. One-off agents are not in the agents section; status lists them, and send still works.",
         }),
       ),
+      title: Type.Optional(
+        Type.String({
+          minLength: 1,
+          maxLength: TITLE_MAX_LENGTH,
+          description:
+            "For start and send: a short label of the task for the user, such as Comparing flights to Tokyo. The user sees it in the agent's live status. send keeps the current title without one.",
+        }),
+      ),
+      thread: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description: `For start, send and thread: "${MAIN_THREAD}" or the ID of the thread whose topic the work belongs to. The agent's live status shows in that thread; "${MAIN_THREAD}" shows it in the chat header. send keeps the current thread without one.`,
+        }),
+      ),
       message: Type.Optional(
         Type.String({ minLength: 1, maxLength: INSTRUCTION_MAX_LENGTH }),
       ),
     }),
     execute: async (args, api, context) => {
       const { action, name, tier, oneOff, message } = args;
+      const title =
+        args.title === undefined
+          ? undefined
+          : normalizeThreadTitle(deps.redactor.redact(args.title));
+      if (
+        (title !== undefined || args.thread !== undefined) &&
+        action !== "start" &&
+        action !== "send" &&
+        action !== "thread"
+      ) {
+        return failure("Only start, send and thread take a title or thread.");
+      }
+      if (title !== undefined && action === "thread") {
+        return failure("thread changes only the thread. Use send for a title.");
+      }
+      if (title === "") return failure("The title is empty.");
+      const threadId =
+        args.thread === undefined || args.thread === MAIN_THREAD
+          ? args.thread === undefined
+            ? undefined
+            : null
+          : args.thread.toLowerCase();
+      if (
+        threadId !== undefined &&
+        threadId !== null &&
+        deps.threads?.exists(threadId) === false
+      ) {
+        return failure(THREAD_NOT_FOUND_TEXT);
+      }
       if (tier !== undefined && action !== "start" && action !== "send") {
         return failure("Only start and send take a tier.");
       }
@@ -380,7 +414,7 @@ export function createAgentsExtension(deps: AgentsDeps) {
         const lines = await Promise.all(
           byNewestUse(agents).map(
             async (agent) =>
-              `${describeRecord(agent)}: ${await agentStatus(api, agent.conversationId, context)}${describeUse(agent)}`,
+              `${describeRecord(agent)}: ${await agentStatus(api, agent.conversationId, context)}${describeThread(agent, deps.threads?.label)}${describeUse(agent)}`,
           ),
         );
         return text(lines.join("\n"));
@@ -394,6 +428,20 @@ export function createAgentsExtension(deps: AgentsDeps) {
         return failure(`${name} is reserved. Choose another name.`);
       }
       const existing = registry.agents.find((agent) => agent.name === name);
+
+      if (action === "thread") {
+        if (threadId === undefined) return failure("thread needs a thread.");
+        if (existing === undefined) return failure(`No agent named ${name}.`);
+        await api.commit(async (tx) => {
+          const state = await tx.doc(AgentsDoc, api.conversationId);
+          const agent = state.agents.find((entry) => entry.name === name);
+          if (agent !== undefined) agent.threadId = threadId;
+        }, context);
+        deps.onChange?.();
+        return text(
+          `Moved the live status of ${name} to ${deps.threads?.label(threadId) ?? threadId ?? MAIN_THREAD}.`,
+        );
+      }
 
       if (action === "cancel") {
         if (existing === undefined) {
@@ -440,10 +488,14 @@ export function createAgentsExtension(deps: AgentsDeps) {
             firstTask: firstLine(message),
             lastSentAt: Date.now(),
             reportedAnswers: [],
+            threadId: threadId ?? null,
+            title: title ?? null,
           };
           state.agents.push(agent);
         } else if (agent !== undefined) {
           if (tier !== undefined) agent.tier = tier;
+          if (threadId !== undefined) agent.threadId = threadId;
+          if (title !== undefined) agent.title = title;
           agent.lastSentAt = Date.now();
         }
         if (agent === undefined) return "missing" as const;
@@ -455,6 +507,7 @@ export function createAgentsExtension(deps: AgentsDeps) {
         return "ok" as const;
       }, context);
 
+      if (outcome === "ok") deps.onChange?.();
       switch (outcome) {
         case "noTier":
           return failure("start needs a tier.");
@@ -535,9 +588,11 @@ export function createSubagentRunExtension(deps: AgentsDeps) {
           });
           await configure(tx, child.id, {
             extensions: {
-              remove: [...EXCLUDED_EXTENSIONS, SUBAGENT_RUN_EXTENSION_NAME].map(
-                (excluded) => ({ name: excluded }),
-              ),
+              remove: [
+                ...EXCLUDED_EXTENSIONS,
+                SUBAGENT_RUN_EXTENSION_NAME,
+                LIVE_STATUS_EXTENSION_NAME,
+              ].map((excluded) => ({ name: excluded })),
             },
             instructions: subagentInstructions(name, child.id),
           });
@@ -668,6 +723,14 @@ function describeRecord(agent: AgentRecord): string {
   return agent.oneOff === true
     ? `${agent.name} (${recordTier(agent)}, one-off)`
     : `${agent.name} (${recordTier(agent)})`;
+}
+
+function describeThread(
+  agent: AgentRecord,
+  label: ((id: string | null) => string) | undefined,
+): string {
+  const threadId = agent.threadId ?? null;
+  return `. Thread: ${label?.(threadId) ?? threadId ?? MAIN_THREAD}`;
 }
 
 function describeUse(agent: AgentRecord): string {

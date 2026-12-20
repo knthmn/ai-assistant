@@ -1,6 +1,6 @@
 ---
 title: Agents
-description: How the assistant hands most of its work to agents, one per topic, so that it stays free to answer the user. Covers the agent tool, reports and limits.
+description: How the assistant hands most of its work to agents, one per topic, so that it stays free to answer the user. Covers the agent tool, the live status of agents in threads, reports and limits.
 order: 9
 ---
 
@@ -10,18 +10,19 @@ The assistant hands most of its work to agents and keeps answering in the chat. 
 
 ## How to use it
 
-You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done." When the assistant gives an agent work that you wait for, it tells you in one short message.
+You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done."
 
-The chat does not show agents. Ask the assistant what its agents do.
+While an agent works, the chat shows its live status (see [Live status](#live-status)). The assistant does not send messages that only say it started work. Ask the assistant for more about what its agents do.
 
 ## How it works
 
 The assistant manages agents with the `agent` tool:
 
-- `start` with a name, a model tier and a task, and optionally `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
-- `send` with a name and new instructions, and optionally a new tier. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions change its current work.
+- `start` with a name, a model tier, a task, and optionally a `title`, a `thread` and `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
+- `send` with a name and new instructions, and optionally a new tier, `title` or `thread`. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions change its current work.
+- `thread` with a name and a thread, to change where the agent's live status shows without sending work.
 - `cancel` with a name. It stops the current work and the running commands of the agent.
-- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, the time of its last task and the first line of its first task.
+- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, its thread, the time of its last task and the first line of its first task.
 
 The assistant works as a dispatcher. It does these things itself: replies, threads, timers, notes, activity, webhooks, keep-awake, declaring secrets and OAuth integrations, and short lookups of a few quick tool calls, such as reading a file or one web search. It gives all other work to an agent at once.
 
@@ -31,6 +32,21 @@ The assistant works as a dispatcher. It does these things itself: replies, threa
 - **Approval** for work outside the machine, such as sending an email, comes from you first. The assistant puts what you approved in the task, because an agent acts outside the machine only when its task says so.
 
 An agent starts with only its task. It does not see the chat, so the task must contain everything it needs. It uses the same machine, the same files and most of the same tools, such as secrets, OAuth, the browser, the web tools, memory and skills. It writes or updates a skill for a procedure that works, and it saves notes only for stable facts it finds in its own work. It names both in its report. It cannot write to the chat, start background agents, set timers, manage webhooks, write activity or keep the machine awake.
+
+## Live status
+
+Each working agent has a live status. It leaves nothing in the chat or its history, and it disappears when the agent finishes, fails or is cancelled.
+
+- **Title:** a short label of the task, such as "Comparing flights to Tokyo". The assistant gives it with `start` or `send`. Without one, the status shows the first line of the agent's first task.
+- **Steps:** the actions that the agent names, such as "Checking prices on Skyscanner". The agent sets them with an optional `step` field on any tool call. A step equal to the current one is ignored. The status shows the current step and up to {{agents.stepsShown}} steps in total, the oldest dropping out.
+- **Detail:** what the agent's tool calls do since the current step started, built by the app, such as "Reading 3 pages: east.example, west.example" or "Running a command". It costs no model call. An agent that never sets a step still shows its title and the detail. While a subagent runs, the detail names it, for example "Asking a subagent: cold-read". Subagents have no status of their own.
+
+Each agent has a thread, which decides only where its status shows. It does not let the agent write to the chat. The assistant gives the thread of the topic with `start` or `send`, usually the thread of your message. When a topic moves to another thread, the assistant moves the thread of its agents with the `thread` action.
+
+- **In a thread**, the status of each of its working agents shows after the newest message and scrolls with the messages. With two or more agents, each shows only its title and current step.
+- **In main**, the chat header shows when the assistant works and how many agents without a thread work. Select it to see their statuses. A thread card in main shows a green dot while one of the thread's agents works. The header of a thread shows only the assistant's own work.
+
+After a restart, the statuses of the agents that still work come back. The app keeps a status while the agent's run lasts, in `persist/db/agent.sqlite`.
 
 ## Subagents
 
