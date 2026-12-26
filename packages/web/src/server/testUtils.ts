@@ -262,6 +262,7 @@ function createRecordingAgent(
     },
     ...agentStateStub(),
     abortConversation: () => Promise.resolve(),
+    abortTask: () => Promise.resolve(),
     close: () => Promise.resolve(),
   };
 }

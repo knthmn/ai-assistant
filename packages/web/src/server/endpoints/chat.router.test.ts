@@ -640,6 +640,7 @@ describe("chatRouter with a failing agent", () => {
       enqueue: () => Promise.reject(new Error("agent down")),
       ...agentStateStub(),
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });

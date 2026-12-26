@@ -914,6 +914,75 @@ describe("AssistantService", () => {
     expect(chat().at(-1)).toBe("assistant: The research is done");
   });
 
+  it("interrupts a running command and skips the tool calls of an answer in progress", async () => {
+    await withMachineDir(async (dir) => {
+      const gate = Promise.withResolvers<undefined>();
+      const marker = join(dir, "marker");
+      const childInputs: string[] = [];
+      const bash = (command: string) =>
+        fauxAssistantMessage(fauxToolCall("bash", { command }), {
+          stopReason: "toolUse",
+        });
+      const agent = (action: string, message: string) =>
+        fauxAssistantMessage(
+          fauxToolCall("agent", {
+            action,
+            name: "trip",
+            message,
+            ...(action === "start" ? { tier: "medium" } : {}),
+          }),
+          { stopReason: "toolUse" },
+        );
+      const route: FauxResponseFactory = async (transcript) => {
+        const messages = transcript.messages;
+        const isMain = JSON.stringify(messages).includes(
+          '"name":"add_message"',
+        );
+        const user = JSON.stringify(
+          messages.findLast((message) => message.role === "user")?.content,
+        );
+        if (!isMain) {
+          childInputs.push(user);
+          if (user.includes("Third plan")) {
+            return fauxAssistantMessage(fauxText("third done"));
+          }
+          if (user.includes("Second plan")) {
+            await gate.promise;
+            return bash(`touch ${marker}`);
+          }
+          return bash(`touch ${marker}.started && sleep 30`);
+        }
+        const last = messages.findLast((message) => message.role !== "system");
+        if (last?.role === "toolResult") {
+          return JSON.stringify(last.content).includes("sent")
+            ? endTurn()
+            : addMessage("ok");
+        }
+        if (user.includes("Begin")) return agent("start", "First plan");
+        if (user.includes("Change one")) {
+          return agent("interrupt", "Second plan");
+        }
+        if (user.includes("Change two")) {
+          return agent("interrupt", "Third plan");
+        }
+        return addMessage(user.includes("third done") ? "reported" : "?");
+      };
+      faux.setResponses(Array.from({ length: 30 }, () => route));
+
+      await sendUserMessage("Begin");
+      await expect.poll(() => readdirSync(dir)).toEqual(["marker.started"]);
+      await sendUserMessage("Change one");
+      await expect
+        .poll(() => childInputs.at(-1), { timeout: 5000 })
+        .toContain("Second plan");
+      await sendUserMessage("Change two");
+      gate.resolve(undefined);
+
+      await expect.poll(() => chat().at(-1)).toBe("assistant: reported");
+      expect(readdirSync(dir)).toEqual(["marker.started"]);
+    });
+  });
+
   it("answers both messages when the second arrives while the agent is busy", async () => {
     faux.setResponses([addMessage("First reply"), addMessage("Second reply")]);
 
@@ -944,6 +1013,7 @@ describe("AssistantService status", () => {
         enqueue: () => Promise.resolve(),
         ...agentState,
         abortConversation: () => Promise.resolve(),
+        abortTask: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
     },
@@ -1061,6 +1131,7 @@ describe("AssistantService timers", () => {
       enqueue: () => Promise.resolve(),
       ...agentStateStub(),
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     timerScheduler: {
@@ -1094,6 +1165,7 @@ describe("AssistantService start", () => {
       enqueue: () => Promise.resolve(),
       ...agentState,
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
   });
@@ -1128,6 +1200,7 @@ describe("AssistantService sandbox recovery", () => {
       enqueue: () => Promise.resolve(),
       ...agentStateStub(),
       abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
       close: () => Promise.resolve(),
     }),
     sandbox: {

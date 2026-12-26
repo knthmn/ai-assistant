@@ -17,6 +17,7 @@ import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
   createAgentsExtension,
+  createInterruptExtension,
   createSubagentRunExtension,
   SUBAGENT_RUN_EXTENSION_NAME,
 } from "@/server/agent/agentsExtension";
@@ -41,6 +42,10 @@ import { createImageProcessor } from "@/server/agent/imageProcessor";
 import { USER_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { createKeepAwakeExtension } from "@/server/agent/keepAwakeExtension";
+import {
+  createLiveStatusExtension,
+  LIVE_STATUS_EXTENSION_NAME,
+} from "@/server/agent/liveStatusExtension";
 import { createMemoryExtension } from "@/server/agent/memoryExtension";
 import { createOAuthExtension } from "@/server/agent/oauthExtension";
 import { redactErrorForLog, redactExtension } from "@/server/agent/redaction";
@@ -79,7 +84,10 @@ export class AssistantService {
     this.#started ??= this.#extensions()
       .then((extensions) =>
         this.deps.agent.start(extensions, {
-          assistantExcluded: [SUBAGENT_RUN_EXTENSION_NAME],
+          assistantExcluded: [
+            SUBAGENT_RUN_EXTENSION_NAME,
+            LIVE_STATUS_EXTENSION_NAME,
+          ],
         }),
       )
       .then(() => {
@@ -156,6 +164,7 @@ export class AssistantService {
       createActivityExtension({ activity: this.deps.activity }),
       createAgentsExtension({
         hold: () => this.deps.sandbox.hold(),
+        abortTask: (id) => this.deps.agent.abortTask(id),
         redactor,
         logger: this.deps.logger,
       }),
@@ -165,6 +174,7 @@ export class AssistantService {
         redactor,
         logger: this.deps.logger,
       }),
+      createInterruptExtension(),
       defineExtension({
         name: "coding-tools",
         tools: [
@@ -207,7 +217,18 @@ export class AssistantService {
         maxMinutes: this.deps.config.sandbox.maxKeepAwakeMinutes,
       }),
     ];
-    return extensions.map((extension) => redactExtension(extension, redactor));
+    const redacted = extensions.map((extension) =>
+      redactExtension(extension, redactor),
+    );
+    return [
+      ...redacted,
+      createLiveStatusExtension({
+        toolNames: redacted.flatMap((extension) =>
+          (extension.tools ?? []).map((tool) => tool.name),
+        ),
+        redactor,
+      }),
+    ];
   }
 
   public async sendReply(
