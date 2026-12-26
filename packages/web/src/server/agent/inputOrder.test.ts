@@ -100,4 +100,56 @@ describe("input order", () => {
     expect(seen).toEqual(["first", "user", "webhook", "timer", "report"]);
     await harness.close();
   });
+
+  it("places all queued user messages in the same model call", async () => {
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const model = faux.getModel();
+    const harness = createAgentHarness({
+      openStorage: () => Promise.resolve(new MemoryStorage()),
+      models,
+      activeModel: () => ({ provider: model.provider, modelId: model.id }),
+      logger: pino({ level: "silent" }),
+      redactor: { redact: (text: string) => text },
+    });
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const seen: string[] = [];
+    faux.setResponses([
+      async () => {
+        started.resolve(undefined);
+        await gate.promise;
+        return fauxAssistantMessage("first reply");
+      },
+      (context) => {
+        seen.push(JSON.stringify(context.messages.slice(-2)));
+        return fauxAssistantMessage("both");
+      },
+    ]);
+    await harness.start([defineExtension({ name: "test" })]);
+
+    const first = harness.submit({
+      type: "input",
+      content: "first",
+      requestId: "m1",
+    });
+    await started.promise;
+    const queued = ["second", "third"].map((content) =>
+      harness.submit({
+        type: "input",
+        content,
+        requestId: content,
+        whenBusy: USER_INPUT_WHEN_BUSY,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    gate.resolve(undefined);
+    await Promise.all([first, ...queued]);
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("second");
+    expect(seen[0]).toContain("third");
+    await harness.close();
+  });
 });

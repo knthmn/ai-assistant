@@ -43,7 +43,14 @@ import {
   WEBHOOK_SECRET_MIN_LENGTH,
   WEBHOOKS_MAX,
 } from "@/definitions/webhook.defn";
-import { AGENTS_SECTION_MAX } from "@/server/agent/agentsExtension";
+import {
+  AGENTS_SECTION_MAX,
+  PEEK_ANSWER_MAX_LENGTH,
+  PEEK_ARGUMENTS_MAX_LENGTH,
+  PEEK_DEFAULT_COUNT,
+  PEEK_MAX_COUNT,
+} from "@/server/agent/agentsExtension";
+import { LIVE_STATUS_STEPS_MAX } from "@/server/agent/liveStatusExtension";
 import { THREADS_SECTION_MAX } from "@/server/agent/threadsExtension";
 import { WEBHOOK_INPUT_BODY_MAX_CHARS } from "@/server/agent/webhookExtension";
 import {
@@ -206,6 +213,11 @@ export const docValues: Readonly<Record<string, string>> = {
   "skills.fileMaxSize": formatBytes(SKILL_FILE_MAX_BYTES),
   "skills.scannedMax": formatCount(SKILLS_SCANNED_MAX),
   "agents.sectionMax": formatCount(AGENTS_SECTION_MAX),
+  "agents.stepsShown": formatCount(LIVE_STATUS_STEPS_MAX),
+  "agents.peekDefault": formatCount(PEEK_DEFAULT_COUNT),
+  "agents.peekMax": formatCount(PEEK_MAX_COUNT),
+  "agents.peekArgumentsMax": formatCount(PEEK_ARGUMENTS_MAX_LENGTH),
+  "agents.peekAnswerMax": formatCount(PEEK_ANSWER_MAX_LENGTH),
   "threads.promptMax": formatCount(THREADS_SECTION_MAX),
   "threads.titleMaxLength": formatCount(THREAD_TITLE_MAX_LENGTH),
   "timers.max": formatCount(TIMERS_MAX),
