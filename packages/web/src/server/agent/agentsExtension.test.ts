@@ -45,6 +45,7 @@ import {
   AgentsDoc,
 } from "@/server/agent/agentsExtension";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
+import { USER_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
@@ -1270,6 +1271,62 @@ describe("agent extension", () => {
     expect(JSON.stringify((await root.context(context)).messages)).toContain(
       "Your last reply failed",
     );
+  });
+
+  it("places a user message before a report that waits for the assistant's turn", async () => {
+    const childGate = Promise.withResolvers<undefined>();
+    const mainGate = Promise.withResolvers<undefined>();
+    const busy = Promise.withResolvers<undefined>();
+    const seen: string[] = [];
+    child = async () => {
+      await childGate.promise;
+      return answer("done");
+    };
+    main = async ({ text, messages }) => {
+      seen.push(text);
+      const last = messages.findLast((message) => message.role !== "system");
+      if (text === "go") {
+        return call("agent", {
+          action: "start",
+          tier: "medium",
+          name: "w",
+          message: "x",
+        });
+      }
+      if (text === "busy") {
+        busy.resolve(undefined);
+        await mainGate.promise;
+        return call("agent", { action: "list" });
+      }
+      return answer(last?.role === "toolResult" ? "ok" : "seen");
+    };
+    const root = await open(new MemoryStorage());
+    const queued = async () =>
+      (await harness?.snapshot(InboxDoc, root.id, context))?.items.length;
+
+    await say(root, "go");
+    const working = say(root, "busy");
+    await busy.promise;
+    childGate.resolve(undefined);
+    await expect.poll(queued).toBe(1);
+    const user = (
+      await root.submit(
+        {
+          type: "input",
+          content: "user",
+          whenBusy: USER_INPUT_WHEN_BUSY,
+        },
+        context,
+      )
+    ).wait(context);
+    await expect.poll(queued).toBe(2);
+    mainGate.resolve(undefined);
+    await Promise.all([working, user]);
+    await root.waitForIdle(context);
+
+    const report = seen.findIndex((text) => text.includes("<agent_report"));
+    expect(seen.indexOf("user")).toBeGreaterThan(seen.indexOf("busy"));
+    expect(report).toBeGreaterThan(seen.indexOf("user"));
   });
 
   it("logs a report that the assistant did not handle", async () => {

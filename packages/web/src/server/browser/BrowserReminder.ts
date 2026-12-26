@@ -1,3 +1,4 @@
+import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { redactErrorForLog } from "@/server/agent/redaction";
 import { formatBrowserReminderInput } from "@/server/browser/browserReminderInput";
 import type { Cradle } from "@/server/cradle";
@@ -64,7 +65,7 @@ export class BrowserReminder {
       type: "input",
       content: redactor.redact(formatBrowserReminderInput(tabs, unusedMs)),
       requestId: `browser-tabs:${String(now)}`,
-      whenBusy: "followUp",
+      whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
       entry: { kind: BROWSER_TABS_INPUT_KIND, data: { tabs: tabs.length } },
     });
   }
