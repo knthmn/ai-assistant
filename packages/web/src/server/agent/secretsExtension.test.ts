@@ -296,6 +296,7 @@ describe("secrets extension", () => {
         enqueue: () => Promise.resolve(),
         ...agentStateStub(),
         abortConversation: () => Promise.resolve(),
+        abortTask: () => Promise.resolve(),
         close: () => Promise.resolve(),
       },
     });

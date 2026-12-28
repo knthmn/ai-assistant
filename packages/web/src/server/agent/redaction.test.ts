@@ -33,6 +33,28 @@ function collect(
   return out;
 }
 
+describe("redactPartial", () => {
+  const redactor = createRedactor({
+    revision: 0,
+    redactions: () => new Map([["hunter2-long", "door"]]),
+  });
+
+  it("holds back an unfinished secret at the end", () => {
+    expect(redactor.redactPartial("key: hunter2")).toBe("key: ");
+    expect(redactor.redactPartial("key: h")).toBe("key: ");
+  });
+
+  it("keeps other text and redacts complete secrets", () => {
+    expect(redactor.redactPartial("hunter2 is fine")).toBe("hunter2 is fine");
+    expect(redactor.redactPartial("key: hunter2-long")).toBe(
+      "key: [secret door]",
+    );
+    expect(redactor.redactPartial("hunter2-long, hunt")).toBe(
+      "[secret door], ",
+    );
+  });
+});
+
 describe("createRedactor", () => {
   it("replaces exact values with the secret key", () => {
     const { redactor } = redactorFor({ "tok-123": "notion" });

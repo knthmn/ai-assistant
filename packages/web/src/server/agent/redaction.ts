@@ -10,6 +10,7 @@ type Skipped = Parameters<ToolExecutionApi["output"]>[1];
 
 export type Redactor = {
   redact(text: string): string;
+  redactPartial(text: string): string;
   createStream(emit: (text: string, skipped: Skipped) => void): RedactingStream;
 };
 
@@ -95,6 +96,20 @@ export function createRedactor(source: RedactionSource): Redactor {
 
   return {
     redact: (text) => redactWith(matcher(), text),
+    redactPartial(text) {
+      const current = matcher();
+      if (current === undefined) return text;
+      const matches = findMatches(text, current.known);
+      let cut = partialMatchStart(text, current);
+      const covering = matches.find(
+        (match) => match.start <= cut && match.end > cut,
+      );
+      if (covering !== undefined) cut = covering.end;
+      return replaceMatches(
+        text.slice(0, cut),
+        matches.filter((match) => match.end <= cut),
+      );
+    },
     createStream(emit) {
       const decoder = new TextDecoder();
       let pending = "";
@@ -152,6 +167,21 @@ export function createRedactor(source: RedactionSource): Redactor {
       };
     },
   };
+}
+
+function partialMatchStart(text: string, matcher: Matcher): number {
+  const first = Math.max(0, text.length - (matcher.longest - 1));
+  for (let start = first; start < text.length; start++) {
+    const tail = text.slice(start);
+    if (
+      matcher.known.some(
+        ({ value }) => value.length > tail.length && value.startsWith(tail),
+      )
+    ) {
+      return start;
+    }
+  }
+  return text.length;
 }
 
 function isHighSurrogate(text: string, index: number): boolean {
