@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createModels,
@@ -9,9 +13,12 @@ import {
   type ConversationId,
   defineExtension,
   Harness,
+  section,
   MemoryStorage,
+  type Storage,
 } from "@earendil-works/pi-durable";
-import { pino } from "pino";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { type Logger, pino } from "pino";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
@@ -24,10 +31,7 @@ import {
   withTiers,
 } from "@/server/models/tiers";
 
-function setup(
-  openStorage: () => Promise<MemoryStorage>,
-  faux = fauxProvider(),
-) {
+function setup(openStorage: () => Promise<Storage>, faux = fauxProvider()) {
   const models = createModels();
   models.setProvider(faux.provider);
   const model = faux.getModel();
@@ -300,6 +304,133 @@ describe("createAgentHarness", () => {
     expect(harness.placedChatMessageIds()).toEqual([]);
   });
 
+  it("logs a harness report with its kind and a redacted error", async () => {
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage("ok")]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const model = faux.getModel();
+    const error = vi.fn();
+    const harness = createAgentHarness({
+      openStorage: () => Promise.resolve(new MemoryStorage()),
+      models,
+      activeModel: () => ({ provider: model.provider, modelId: model.id }),
+      logger: { error } as unknown as Logger,
+      redactor: { redact: (text) => text.replaceAll("hunter2", "[secret]") },
+    });
+    await harness.start([
+      defineExtension({
+        name: "broken",
+        sections: [
+          section("broken", () => {
+            throw new Error("section failed with hunter2");
+          }),
+        ],
+      }),
+    ]);
+
+    await harness.submit({ type: "input", content: "hi", requestId: "1" });
+    await harness.close();
+
+    expect(error).toHaveBeenCalledWith(
+      {
+        kind: "extension_error",
+        err: expect.objectContaining({
+          message: "section failed with [secret]",
+        }) as unknown,
+      },
+      "Agent harness reported an error",
+    );
+  });
+
+  it("keeps the chat progress when more entries than the view window follow the newest chat message", async () => {
+    const opened: Harness[] = [];
+    const open = Harness.open.bind(Harness);
+    const spy = vi
+      .spyOn(Harness, "open")
+      .mockImplementation(async (...args) => {
+        const harness = await open(...args);
+        opened.push(harness);
+        return harness;
+      });
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage("ok")]);
+    const dir = await mkdtemp(join(tmpdir(), "ai-assistant-harness-"));
+    const storage = () => openNodeSqliteStorage(join(dir, "agent.sqlite"));
+    const progress = {
+      lastPlacedChatMessageId: "m1",
+      awaitingReply: false,
+      replyReminded: false,
+    };
+
+    try {
+      const harness = setup(storage, faux);
+      await harness.start([extension]);
+      await harness.submit({
+        type: "input",
+        content: "hello",
+        requestId: "m1",
+        entry: { kind: "chat.user", data: { messageId: "m1" } },
+      });
+      const inner = opened[0];
+      if (inner === undefined) throw new Error("harness not opened");
+      const root = await inner.root(BACKGROUND_CONTEXT);
+      await inner.commit(
+        (tx) =>
+          tx.appendEntry(root.id, {
+            kind: "test.reply",
+            model: [
+              {
+                role: "toolResult",
+                toolCallId: "call",
+                toolName: "add_message",
+                content: [],
+                isError: false,
+                timestamp: 0,
+              },
+            ],
+          }),
+        BACKGROUND_CONTEXT,
+      );
+      for (let index = 0; index < 120; index++) {
+        await inner.commit(
+          (tx) => tx.appendEntry(root.id, { kind: "test.note" }),
+          BACKGROUND_CONTEXT,
+        );
+      }
+      await expect.poll(() => harness.state()).toMatchObject(progress);
+      expect(harness.placedChatMessageIds()).toEqual(["m1"]);
+
+      await inner.commit(async (tx) => {
+        await tx.appendEntry(root.id, {
+          kind: "chat.user",
+          data: { messageId: "m2" },
+        });
+        for (let index = 0; index < 150; index++) {
+          await tx.appendEntry(root.id, { kind: "test.note" });
+        }
+      }, BACKGROUND_CONTEXT);
+      const later = {
+        lastPlacedChatMessageId: "m2",
+        awaitingReply: true,
+        replyReminded: false,
+      };
+
+      await expect.poll(() => harness.state()).toMatchObject(later);
+      expect(harness.placedChatMessageIds()).toEqual(["m1", "m2"]);
+      await harness.close();
+
+      const reopened = setup(storage, faux);
+      await reopened.start([extension]);
+      expect(reopened.state()).toMatchObject(later);
+      expect(reopened.placedChatMessageIds()).toEqual(["m1", "m2"]);
+      await reopened.close();
+    } finally {
+      spy.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   describe("context budget", () => {
     const SUMMARIZER = "context summarization assistant";
     const tokens = (count: number) => "x".repeat(count * 3.5);
@@ -373,7 +504,7 @@ describe("createAgentHarness", () => {
       const { harness, send, info, logged, start } = budgetSetup();
       await start();
 
-      for (let index = 0; index < 3; index++) await send(22_000);
+      for (let index = 0; index < 3; index++) await send(28_000);
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       expect(logged(info, "Compacting the agent context")).toEqual([]);
@@ -384,7 +515,7 @@ describe("createAgentHarness", () => {
       const { harness, send, info, logged, summaries, start } = budgetSetup();
       await start();
 
-      for (let index = 0; index < 4; index++) await send(22_000);
+      for (let index = 0; index < 4; index++) await send(28_000);
       await vi.waitFor(() => {
         expect(summaries()).toBe(1);
       });
@@ -406,8 +537,8 @@ describe("createAgentHarness", () => {
       const { harness, send, info, logged, start } = budgetSetup();
       await start();
 
-      for (let index = 0; index < 3; index++) await send(22_000);
-      await send(75_000);
+      for (let index = 0; index < 3; index++) await send(28_000);
+      await send(85_000);
 
       expect(logged(info, "Compacting the agent context")).toEqual([
         expect.objectContaining({ reason: "threshold", blocking: true }),
@@ -426,7 +557,7 @@ describe("createAgentHarness", () => {
       summarizerGate.wait = gate.promise;
       await start();
 
-      for (let index = 0; index < 4; index++) await send(22_000);
+      for (let index = 0; index < 4; index++) await send(28_000);
       await vi.waitFor(() => {
         expect(logged(info, "Compacting the agent context")).toHaveLength(1);
       });

@@ -1,6 +1,6 @@
-import { Type } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { Result } from "neverthrow";
+import { Type } from "typebox";
 
 import { DOCS_VM_DIR } from "@/server/sandbox/vmPaths";
 import type { WebFailure, WebService } from "@/server/services/WebService";

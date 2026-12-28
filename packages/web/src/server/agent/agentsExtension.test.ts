@@ -14,7 +14,6 @@ import {
   fauxToolCall,
   type Message,
   type ToolCall,
-  Type,
 } from "@earendil-works/pi-ai";
 import {
   configure,
@@ -34,6 +33,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { ok } from "neverthrow";
 import type { Logger } from "pino";
+import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";

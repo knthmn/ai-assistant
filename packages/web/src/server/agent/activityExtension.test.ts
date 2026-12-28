@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type {
   ToolExecutionApi,
   ToolExecutionResult,
+  ToolPark,
 } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -46,7 +47,7 @@ describe("activity extension", () => {
     }).entries;
   }
 
-  function output(toolResult: ToolExecutionResult) {
+  function output(toolResult: ToolExecutionResult | ToolPark) {
     return toolResult.output
       ?.flatMap((block) => (block.type === "text" ? [block.text] : []))
       .join("");

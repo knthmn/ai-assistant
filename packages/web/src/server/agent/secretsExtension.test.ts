@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createModels,
@@ -12,12 +12,18 @@ import {
   fauxToolCall,
   type Message,
 } from "@earendil-works/pi-ai";
-import { MemoryStorage, type StorageWrite } from "@earendil-works/pi-durable";
+import {
+  MemoryStorage,
+  type Seq,
+  type StorageWrite,
+} from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { pino } from "pino";
 import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
+import { createSecretBashTool } from "@/server/agent/secretsExtension";
 import { AssistantService } from "@/server/services/AssistantService";
 import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
@@ -25,9 +31,13 @@ const faux = fauxProvider();
 const commits: string[] = [];
 
 class RecordingStorage extends MemoryStorage {
-  override commit(writes: readonly StorageWrite[], context: Context) {
-    commits.push(JSON.stringify(writes));
-    return super.commit(writes, context);
+  override commit(
+    batches: readonly (readonly StorageWrite[])[],
+    receive: (index: number, seq: Seq) => void,
+    context: Context,
+  ) {
+    commits.push(JSON.stringify(batches));
+    return super.commit(batches, receive, context);
   }
 }
 
@@ -91,6 +101,22 @@ describe("secrets extension", () => {
       .cradle.secret.declare({ key: name, mode, hosts })
       ._unsafeUnwrap();
   }
+
+  it("keeps every bash parameter and adds secrets", () => {
+    const base = createBashTool().parameters as {
+      properties: Record<string, unknown>;
+      required?: string[];
+    };
+    const wrapped = createSecretBashTool({
+      prepare: () => Promise.reject(new Error("unused")),
+    }).parameters as typeof base;
+
+    expect(wrapped.properties).toMatchObject(base.properties);
+    expect(Object.keys(wrapped.properties).sort()).toEqual(
+      [...Object.keys(base.properties), "secrets"].sort(),
+    );
+    expect(wrapped.required ?? []).toEqual(base.required ?? []);
+  });
 
   it("declares and lists secrets without values", async () => {
     const seen: string[] = [];

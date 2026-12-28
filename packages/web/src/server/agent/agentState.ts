@@ -70,38 +70,89 @@ function chatMessageId(entry: EntryRecord): string | undefined {
   return typeof data?.messageId === "string" ? data.messageId : undefined;
 }
 
-export function placedChatMessageIds(view: ConversationView): string[] {
-  return view.entries.flatMap((entry) => {
-    const id = chatMessageId(entry);
-    return id === undefined ? [] : [id];
-  });
-}
-
-export function chatProgress(
-  view: ConversationView,
-): Pick<
+export type ChatProgress = Pick<
   AgentState,
   "lastPlacedChatMessageId" | "awaitingReply" | "replyReminded"
-> {
-  let replied = false;
-  let reminded = false;
-  for (let index = view.entries.length - 1; index >= 0; index--) {
-    const entry = view.entries[index];
-    if (entry === undefined) continue;
-    if (entry.kind === CHAT_USER_ENTRY_KIND) {
-      return {
-        lastPlacedChatMessageId: chatMessageId(entry),
-        awaitingReply: !replied,
-        replyReminded: reminded,
-      };
-    }
-    if (isReplyResult(entry)) replied = true;
-    if (isReplyReminder(entry)) reminded = true;
-  }
-  return {
+> & { placed: boolean };
+
+export type ChatHistory = {
+  progress: ChatProgress;
+  placedIds: readonly string[];
+  repliedAfter: boolean;
+  remindedAfter: boolean;
+};
+
+export const PLACED_IDS_LIMIT = 200;
+
+export const NO_CHAT_HISTORY: ChatHistory = {
+  progress: {
     lastPlacedChatMessageId: undefined,
     awaitingReply: false,
     replyReminded: false,
+    placed: false,
+  },
+  placedIds: [],
+  repliedAfter: false,
+  remindedAfter: false,
+};
+
+function limitPlaced(ids: readonly string[]): readonly string[] {
+  return ids.length > PLACED_IDS_LIMIT ? ids.slice(-PLACED_IDS_LIMIT) : ids;
+}
+
+export function advanceChatHistory(
+  history: ChatHistory,
+  entries: readonly EntryRecord[],
+): ChatHistory {
+  let progress = history.progress;
+  const placedIds = [...history.placedIds];
+  for (const entry of entries) {
+    if (entry.kind === CHAT_USER_ENTRY_KIND) {
+      const id = chatMessageId(entry);
+      if (id !== undefined) placedIds.push(id);
+      progress = {
+        lastPlacedChatMessageId: id,
+        awaitingReply: true,
+        replyReminded: false,
+        placed: true,
+      };
+    } else if (progress.placed && isReplyResult(entry)) {
+      progress = { ...progress, awaitingReply: false };
+    } else if (progress.placed && isReplyReminder(entry)) {
+      progress = { ...progress, replyReminded: true };
+    }
+  }
+  return { ...history, progress, placedIds: limitPlaced(placedIds) };
+}
+
+export function rewindChatHistory(
+  history: ChatHistory,
+  newestFirst: readonly EntryRecord[],
+): ChatHistory {
+  let { progress, repliedAfter, remindedAfter } = history;
+  const older: string[] = [];
+  for (const entry of newestFirst) {
+    if (entry.kind === CHAT_USER_ENTRY_KIND) {
+      const id = chatMessageId(entry);
+      if (id !== undefined) older.unshift(id);
+      if (!progress.placed) {
+        progress = {
+          lastPlacedChatMessageId: id,
+          awaitingReply: !repliedAfter,
+          replyReminded: remindedAfter,
+          placed: true,
+        };
+      }
+    } else if (!progress.placed) {
+      if (isReplyResult(entry)) repliedAfter = true;
+      if (isReplyReminder(entry)) remindedAfter = true;
+    }
+  }
+  return {
+    progress,
+    placedIds: limitPlaced([...older, ...history.placedIds]),
+    repliedAfter,
+    remindedAfter,
   };
 }
 

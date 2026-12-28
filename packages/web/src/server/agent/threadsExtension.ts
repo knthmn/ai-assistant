@@ -1,4 +1,3 @@
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
@@ -6,6 +5,7 @@ import {
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
+import { Type } from "typebox";
 
 import {
   MAIN_THREAD,

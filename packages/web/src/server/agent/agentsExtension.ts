@@ -1,6 +1,7 @@
-import type { Context, JsonValue } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type AssistantMessage, Type } from "@earendil-works/pi-ai";
+import type { JsonValue } from "@earendil-works/chord/json";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   AgentDoc,
   AssistantEntry,
@@ -25,6 +26,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
+import { Type } from "typebox";
 
 import { ModelTier } from "@/definitions/models.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
@@ -100,6 +102,7 @@ export const AgentsDoc = defineDoc<{ agents: AgentRecord[] }>({
   scope: "conversation",
   history: "latest",
   fork: "initial",
+  checkpointWhen: () => false,
   initial: () => ({ agents: [] }),
 });
 

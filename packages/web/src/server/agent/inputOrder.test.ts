@@ -4,7 +4,6 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
-  Type,
 } from "@earendil-works/pi-ai";
 import {
   defineExtension,
@@ -12,6 +11,7 @@ import {
   MemoryStorage,
 } from "@earendil-works/pi-durable";
 import { pino } from "pino";
+import { Type } from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";

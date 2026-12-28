@@ -1,11 +1,11 @@
 import { posix } from "node:path";
 
-import { Type } from "@earendil-works/pi-ai";
 import {
   defineExtension,
   defineTool,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 
 import {
   WEBHOOK_BODY_DEFAULT_BYTES,
