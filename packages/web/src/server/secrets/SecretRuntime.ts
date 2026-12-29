@@ -62,7 +62,12 @@ export class SecretRuntime {
     return this.#revision;
   }
 
-  public publish(secrets: readonly ActiveSecret[], source = "secrets"): void {
+  public publish(
+    secrets: readonly ActiveSecret[],
+    source = "secrets",
+    pending: ReadonlyMap<string, string> = new Map(),
+  ): void {
+    for (const [value, key] of pending) this.#redactions.set(value, key);
     this.#sources.set(
       source,
       new Map(secrets.map((secret) => [secret.key, secret])),
@@ -82,6 +87,12 @@ export class SecretRuntime {
     return [...this.#sources.values()].flatMap((secrets) => [
       ...secrets.values(),
     ]);
+  }
+
+  public rememberForRedaction(value: string, key: string): void {
+    if (this.#redactions.has(value)) return;
+    this.#redactions.set(value, key);
+    this.#revision++;
   }
 
   public redactions(): ReadonlyMap<string, string> {
@@ -116,6 +127,14 @@ export class SecretRuntime {
       const { oauth, value } = ensured.value;
       reveals.push({ ref: binding.oauth, accountId: oauth.accountId, value });
       env[variable] = value;
+    }
+    if (reveals.length > 0) {
+      for (const [variable, binding] of Object.entries(bindings)) {
+        if (typeof binding !== "string") continue;
+        const current = this.#resolve(binding);
+        if (current.isErr()) return err(current.error);
+        env[variable] = current.value;
+      }
     }
     for (const reveal of reveals) {
       const current = this.#check(reveal.ref, true);

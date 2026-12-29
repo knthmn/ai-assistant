@@ -73,18 +73,21 @@ test.describe("Webhooks", () => {
 
       await page.goto("/settings/triggers");
       await waitForHydration(page);
-      const item = page.getByRole("article", { name });
-      await expect(item.getByText(/^Last request /)).toBeVisible();
-      await item.getByRole("button", { name, exact: true }).click();
+      const row = page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("button", { name, exact: true }) });
+      const item = page.getByRole("dialog", { name });
+      await expect(row.getByText(/^Last request /)).toBeVisible();
+      await row.getByRole("button", { name, exact: true }).click();
       await expect(item.getByText("Tell the user about pushes")).toBeVisible();
       await expect(item.getByText(`/api/webhooks/${token}`)).toBeVisible();
-      await expect(item.getByText(/· 5 requests$/)).toBeVisible();
+      await expect(item.getByText(/^5 requests$/)).toBeVisible();
       expect(summarizeViolations(await scanForA11yViolations(page))).toEqual(
         [],
       );
 
-      await item.getByRole("button", { name: `Actions for ${name}` }).click();
-      await page.getByRole("menuitem", { name: "Delete webhook" }).click();
+      await item.getByRole("button", { name: "Delete webhook" }).click();
+
       const dialog = page.getByRole("alertdialog");
       await dialog.getByRole("button", { name: "Delete webhook" }).click();
       await expect(page.getByText("Webhook deleted.")).toBeVisible();
@@ -106,8 +109,12 @@ test.describe("Webhooks", () => {
 
     await page.goto("/settings/triggers");
     await waitForHydration(page);
-    const item = page.getByRole("article", { name });
-    await expect(item.getByText("Needs a signing secret")).toBeVisible();
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name, exact: true }) });
+    const item = page.getByRole("dialog", { name });
+    await expect(row.getByText("Needs a signing secret")).toBeVisible();
+    await row.getByRole("button", { name: `Enter secret for ${name}` }).click();
     await item.getByRole("button", { name: "Save secret" }).click();
     await expect(item.getByText("Enter the signing secret.")).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
@@ -117,8 +124,8 @@ test.describe("Webhooks", () => {
     await expect(item.getByText("Secret saved.")).toBeVisible();
     expect(await page.content()).not.toContain("whsec_e2e_secret");
 
-    await item.getByRole("button", { name: `Actions for ${name}` }).click();
-    await page.getByRole("menuitem", { name: "Delete webhook" }).click();
+    await item.getByRole("button", { name: "Delete webhook" }).click();
+
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete webhook" })

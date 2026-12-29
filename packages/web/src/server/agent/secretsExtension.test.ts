@@ -20,7 +20,7 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { pino } from "pino";
-import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
 import { createSecretBashTool } from "@/server/agent/secretsExtension";
@@ -144,7 +144,7 @@ describe("secrets extension", () => {
     await send("Connect Notion");
 
     expect(seen[0]).toContain(
-      "Declared notion. Ask the user to enter its value in Settings.",
+      "Declared notion. Ask the user to enter the value in Settings, or propose a new value with set_secret_value.",
     );
     expect(seen[1]).toContain("Hosts: api.notion.com");
     expect(seen[1]).toContain("Group: Notion");
@@ -301,6 +301,219 @@ describe("secrets extension", () => {
 
     expect(toolText).toContain("[secret anki] [secret anki]");
     expect(toolText).not.toContain("secret-value");
+  });
+
+  async function runTool(
+    name: string,
+    args: Parameters<typeof fauxToolCall>[1],
+  ) {
+    let toolText = "";
+    faux.setResponses([
+      call(name, args),
+      (context) => {
+        toolText = lastToolText(context.messages);
+        return call("add_message", {
+          text: "ok",
+          thread: "main",
+          level: "normal",
+        });
+      },
+    ]);
+    await send("Go");
+    return toolText;
+  }
+
+  function find(name: string) {
+    return getContainer()
+      .cradle.secret.list()
+      .find((entry) => entry.key === name);
+  }
+
+  function approve(name: string) {
+    const current = find(name);
+    if (current === undefined) throw new Error(`no secret ${name}`);
+    getContainer()
+      .cradle.secret.approve({ id: current.id, revision: current.revision })
+      ._unsafeUnwrap();
+  }
+
+  function activeValue(name: string) {
+    return getContainer()
+      .cradle.secretRuntime.list()
+      .find((entry) => entry.key === name)?.value;
+  }
+
+  it("renames a secret without a value at once and retires the old key", async () => {
+    declare("anki", "reveal", []);
+
+    const toolText = await runTool("declare_secret", {
+      key: "anki",
+      newKey: "anki-password",
+      mode: "reveal",
+    });
+
+    expect(toolText).toContain("Renamed anki to anki-password.");
+    expect(toolText).toContain("Update the skills");
+    expect(find("anki")).toBeUndefined();
+    expect(find("anki-password")).toBeDefined();
+  });
+
+  it("asks for approval to rename a secret with a value", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "hunter2-very-secret");
+
+    const toolText = await runTool("declare_secret", {
+      key: "anki",
+      newKey: "anki-password",
+      mode: "reveal",
+    });
+
+    expect(toolText).toContain("waits until the user approves it");
+    expect(toolText).toContain("key anki-password");
+    expect(find("anki")?.pending?.key).toBe("anki-password");
+  });
+
+  it("deletes a secret without a value at once", async () => {
+    declare("anki", "reveal", []);
+
+    const toolText = await runTool("delete_secret", { key: "anki" });
+
+    expect(toolText).toContain("Deleted anki.");
+    expect(find("anki")).toBeUndefined();
+  });
+
+  it("asks for approval to delete a secret with a value and withdraws it", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "hunter2-very-secret");
+
+    const deleted = await runTool("delete_secret", { key: "anki" });
+    expect(deleted).toContain("its deletion waits");
+    expect(deleted).toContain("Pending, waiting for approval: deletion");
+
+    const withdrawn = await runTool("withdraw_secret_change", { key: "anki" });
+    expect(withdrawn).toContain("Withdrew the pending change of anki.");
+    expect(find("anki")?.pending).toBeNull();
+
+    const again = await runTool("withdraw_secret_change", { key: "anki" });
+    expect(again).toContain("anki has no pending change.");
+  });
+
+  it("proposes a generated value that the model never sees", async () => {
+    declare("db-password", "reveal", []);
+
+    const toolText = await runTool("set_secret_value", { key: "db-password" });
+
+    expect(toolText).toContain("Proposed a generated value for db-password.");
+    expect(find("db-password")).toMatchObject({
+      valueSet: false,
+      pending: { source: "generate" },
+    });
+    approve("db-password");
+    const value = activeValue("db-password") ?? "";
+    expect(value).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(toolText).not.toContain(value);
+    expect(commits.join("\n")).not.toContain(value);
+  });
+
+  it("proposes the standard output of a command without showing output or errors", async () => {
+    declare("cli-token", "reveal", []);
+
+    const toolText = await runTool("set_secret_value", {
+      key: "cli-token",
+      command:
+        "printf 'tok-%s%s\\n' abcd efgh1234; printf '%s%s' stderr- marker-text >&2",
+    });
+
+    expect(toolText).toContain("Proposed a command value for cli-token.");
+    expect(find("cli-token")?.pending?.source).toBe("command");
+    const stored = commits.join("\n");
+    for (const text of [toolText, stored]) {
+      expect(text).not.toContain("abcdefgh1234");
+      expect(text).not.toContain("tok-abcd");
+      expect(text).not.toContain("stderr-marker-text");
+    }
+    approve("cli-token");
+    expect(activeValue("cli-token")).toBe("tok-abcdefgh1234");
+  });
+
+  it("proposes nothing when the command fails and hides its output", async () => {
+    declare("cli-token", "reveal", []);
+
+    const toolText = await runTool("set_secret_value", {
+      key: "cli-token",
+      command:
+        "printf '%s%s' leak ed-stdout; printf '%s%s' leak ed-stderr >&2; exit 3",
+    });
+
+    expect(toolText).toContain("The command exited with code 3.");
+    expect(toolText).not.toContain("leaked-");
+    expect(commits.join("\n")).not.toContain("leaked-");
+    expect(find("cli-token")?.pending).toBeNull();
+  });
+
+  it("stops a command whose output is too long", async () => {
+    declare("cli-token", "reveal", []);
+
+    const toolText = await runTool("set_secret_value", {
+      key: "cli-token",
+      command: "yes overflow | sed s/$/-text/ | head -c 100000",
+    });
+
+    expect(toolText).toContain("so it was stopped");
+    expect(toolText).not.toContain("overflow-text");
+    expect(find("cli-token")?.pending).toBeNull();
+  });
+
+  it("limits stderr even when stdout fits", async () => {
+    declare("cli-token", "reveal", []);
+    const toolText = await runTool("set_secret_value", {
+      key: "cli-token",
+      command: "printf '%s%s' short -token; yes overflow | head -c 20000 >&2",
+    });
+    expect(toolText).toContain("so it was stopped");
+    expect(toolText).not.toContain("short-token");
+    expect(find("cli-token")?.pending).toBeNull();
+  });
+
+  it("redacts output from a stale command without proposing or retrying it", async () => {
+    declare("cli-token", "reveal", []);
+    const { secret, redactor } = getContainer().cradle;
+    const propose = secret.proposeValue.bind(secret);
+    const spy = vi
+      .spyOn(secret, "proposeValue")
+      .mockImplementationOnce((input) => {
+        setValue("cli-token", "user-input");
+        return propose(input);
+      });
+    try {
+      const text = await runTool("set_secret_value", {
+        key: "cli-token",
+        command: "printf '%s%s' issued -token",
+      });
+      expect(text).toContain("The command ran");
+      expect(text).not.toContain("issued-token");
+      expect(commits.join("\n")).not.toContain("issued-token");
+      expect(redactor.redact("issued-token")).toBe("[secret cli-token]");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(find("cli-token")?.pending).toBeNull();
+      expect(activeValue("cli-token")).toBe("user-input");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not run the command while another change is pending", async () => {
+    declare("anki", "reveal", []);
+    setValue("anki", "hunter2-very-secret");
+    getContainer().cradle.secret.remove("anki")._unsafeUnwrap();
+
+    const toolText = await runTool("set_secret_value", {
+      key: "anki",
+      command: "touch proposed.txt; echo new-value-123",
+    });
+
+    expect(toolText).toContain("The command did not run.");
+    expect(existsSync(join(machineDir, "proposed.txt"))).toBe(false);
   });
 
   it("hides secret values in agent error logs", async () => {

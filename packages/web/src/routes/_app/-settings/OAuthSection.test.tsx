@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Activity, type ReactNode } from "react";
+import { Activity, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
@@ -17,6 +17,7 @@ import type {
   OAuthIntegrationDto,
 } from "@/definitions/oauth.defn";
 
+import { ApprovalList, type Review } from "./ApprovalList";
 import { OAuthSection } from "./OAuthSection";
 
 const mocks = vi.hoisted(() => ({
@@ -35,7 +36,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/nativeApp", () => ({ useIsNativeApp: mocks.useIsNativeApp }));
 
-vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks } }));
+vi.mock("@/lib/orpc", () => ({
+  client: { oauth: mocks, secret: { list: () => Promise.resolve([]) } },
+}));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>,
 }));
@@ -125,6 +128,21 @@ function defined(code: string) {
 
 let queryClient: QueryClient;
 
+function Page() {
+  const [review, setReview] = useState<Review | null>(null);
+  return (
+    <>
+      <ApprovalList review={review} onReview={setReview} />
+      <OAuthSection onReview={setReview} />
+    </>
+  );
+}
+async function reviewService() {
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Review Example Mail:/ }),
+  );
+  return screen.findByRole("dialog");
+}
 async function expand(name = "Example Mail") {
   fireEvent.click(await screen.findByRole("button", { name }));
 }
@@ -140,9 +158,8 @@ async function chooseMenuItem(name: string) {
 }
 
 async function editClient() {
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Edit client registration" }),
-  );
+  if (!screen.queryByRole("dialog")) await expand();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit client" }));
 }
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -181,39 +198,36 @@ describe("OAuthSection", () => {
   });
 
   it("shows the concrete configuration, pending diff, and security warnings", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
+    await expand();
     const item = within(
-      await screen.findByRole("article", { name: "Example Mail" }),
+      await screen.findByRole("dialog", { name: "Example Mail" }),
     );
     expect(item.getByText("example-mail")).toBeVisible();
-    const scopes = item.getByRole("region", { name: "Requested scopes" });
+    fireEvent.click(
+      item.getByRole("button", { name: "Asks for 2 permissions" }),
+    );
     expect(
-      within(scopes)
-        .getAllByRole("listitem")
-        .map((scope) => scope.textContent),
-    ).toEqual(["mail.read", "mail.send"]);
-    expect(item.getByText("Change requested")).toBeVisible();
+      item.getByRole("list", { name: "Requested scopes" }),
+    ).toHaveTextContent("mail.readmail.send");
     expect(item.getByText("saved-client-id")).toBeVisible();
-    await editClient();
     expect(
       item.getByText("https://assistant.example/oauth/callback"),
     ).toBeVisible();
-    expect(item.getByText("Configuration change to approve")).toBeVisible();
-    expect(item.getByText(/machine can read the access token/)).toBeVisible();
-    fireEvent.click(item.getByText("Approved configuration"));
+    fireEvent.click(item.getByText("All approved settings"));
     expect(item.getByText("https://identity.example/authorize")).toBeVisible();
-    expect(item.getAllByText(/wildcard also matches subdomains/)).toHaveLength(
-      2,
-    );
+    fireEvent.click(item.getByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/machine can read the access token/)).toBeVisible();
+    expect(dialog.getByText(/wildcard also matches subdomains/)).toBeVisible();
+    expect(dialog.getByText("Enabled")).toBeVisible();
   });
-
   it("approves the exact displayed revision", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Approve configuration" }),
-    );
+    await reviewService();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
 
     await waitFor(() => {
       expect(mocks.approve).toHaveBeenCalledWith({
@@ -224,15 +238,19 @@ describe("OAuthSection", () => {
   });
 
   it("submits a replacement client secret without retaining it", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
     const clientId = await screen.findByLabelText("Client ID");
     const secret = screen.getByLabelText("Client secret");
     fireEvent.change(clientId, { target: { value: "new-client-id" } });
     fireEvent.change(secret, { target: { value: "sensitive-client-secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.setClient).not.toHaveBeenCalled();
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("cannot be restored");
     fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
+      within(confirm).getByRole("button", { name: "Replace client secret" }),
     );
 
     await waitFor(() => {
@@ -250,13 +268,10 @@ describe("OAuthSection", () => {
   });
 
   it("omits a blank saved secret and clears edits on cancel", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
-    const secret = await screen.findByLabelText("Client secret");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(mocks.setClient).toHaveBeenCalledWith({
         id: "integration-1",
@@ -265,20 +280,21 @@ describe("OAuthSection", () => {
       });
     });
 
-    fireEvent.change(secret, { target: { value: "discard-me" } });
+    await screen.findByText("Client settings saved.");
+    await editClient();
+    const draft = await screen.findByLabelText("Client secret");
+    fireEvent.change(draft, { target: { value: "discard-me" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(secret).toHaveValue("");
+    expect(draft).toHaveValue("");
   });
 
   it("shows a field error for a client secret that is too long", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
     const secret = await screen.findByLabelText("Client secret");
     fireEvent.change(secret, { target: { value: "x".repeat(16_385) } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(secret).toHaveAttribute("aria-invalid", "true");
     expect(secret).toHaveAccessibleDescription(
@@ -291,7 +307,7 @@ describe("OAuthSection", () => {
   it("clears the client secret when React Activity hides Settings", async () => {
     const view = render(
       <Activity mode="visible">
-        <OAuthSection />
+        <Page />
       </Activity>,
       { wrapper },
     );
@@ -301,7 +317,7 @@ describe("OAuthSection", () => {
 
     view.rerender(
       <Activity mode="hidden">
-        <OAuthSection />
+        <Page />
       </Activity>,
     );
 
@@ -311,28 +327,58 @@ describe("OAuthSection", () => {
   it("keeps the removal outcome after the integration disappears", async () => {
     listOnce([ready], []);
     mocks.removeIntegration.mockResolvedValue({ revocationFailed: true });
-    render(<OAuthSection />, { wrapper });
-    await expand();
+    render(<Page />, { wrapper });
 
     await openMenu("Example Mail");
-    await chooseMenuItem("Remove OAuth integration");
+    await chooseMenuItem("Remove service");
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Remove OAuth integration" }),
+      within(dialog).getByRole("button", { name: "Remove service" }),
     );
 
     const status = await screen.findByText(/some provider revocations failed/);
     await waitFor(() => {
-      expect(screen.queryByRole("article")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Example Mail" })).toBeNull();
     });
     expect(status).toBeVisible();
-    expect(status.parentElement).toHaveFocus();
+    expect(status).toHaveFocus();
+  });
+
+  it("does not close a different client while removing a service", async () => {
+    const other = {
+      ...ready,
+      id: "other",
+      key: "example-calendar",
+      description: "Example Calendar",
+      accounts: [],
+    };
+    listOnce([ready, other], [other]);
+    const removal = Promise.withResolvers<{ revocationFailed: boolean }>();
+    mocks.removeIntegration.mockReturnValue(removal.promise);
+    render(<Page />, { wrapper });
+    await openMenu("Example Mail");
+    await chooseMenuItem("Remove service");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("example-mail");
+    expect(dialog).toHaveTextContent("oauth:example-mail/1");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove service" }),
+    );
+    await expand("Example Calendar");
+    await editClient();
+    const field = await screen.findByLabelText("Client ID");
+    fireEvent.change(field, { target: { value: "unsaved" } });
+    removal.resolve({ revocationFailed: false });
+    await waitFor(() => {
+      expect(mocks.list).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByLabelText("Client ID")).toHaveValue("unsaved");
   });
 
   it("keeps the disconnect outcome after the account disappears", async () => {
     listOnce([ready], [{ ...ready, accounts: [] }]);
     mocks.disconnectAccount.mockResolvedValue({ revocationFailed: true });
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await expand();
 
     await screen.findByRole("article", { name: "Ada" });
@@ -356,26 +402,23 @@ describe("OAuthSection", () => {
   });
 
   it("moves focus to the outcome after approval", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Approve configuration" }),
-    );
+    await reviewService();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
 
-    expect(await screen.findByText("Configuration approved.")).toHaveFocus();
+    expect(await screen.findByText("Change approved.")).toHaveFocus();
   });
 
   it("validates an empty client ID and keeps the typed secret", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
     const clientId = await screen.findByLabelText("Client ID");
     const secret = screen.getByLabelText("Client secret");
     fireEvent.change(clientId, { target: { value: "  " } });
     fireEvent.change(secret, { target: { value: "keep-me" } });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(clientId).toHaveAttribute("aria-invalid", "true");
     expect(clientId).toHaveAccessibleDescription("Enter the client ID.");
@@ -386,13 +429,17 @@ describe("OAuthSection", () => {
 
   it("reports a concurrent client change without clearing the secret", async () => {
     mocks.setClient.mockRejectedValue(defined("OAUTH_CHANGED"));
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
     const secret = await screen.findByLabelText("Client secret");
     fireEvent.change(secret, { target: { value: "keep-me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.setClient).not.toHaveBeenCalled();
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("cannot be restored");
     fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
+      within(confirm).getByRole("button", { name: "Replace client secret" }),
     );
 
     expect(
@@ -403,19 +450,17 @@ describe("OAuthSection", () => {
 
   it("asks for confirmation before changing the client ID of linked accounts", async () => {
     listOnce([ready]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await expand();
     await editClient();
 
     fireEvent.change(await screen.findByLabelText("Client ID"), {
       target: { value: "other-client" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save client settings" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const dialog = await screen.findByRole("alertdialog", {
-      name: "Change the client ID?",
+      name: "Change the client ID of Example Mail?",
     });
     expect(dialog.textContent).toMatch(/linked account is disconnected/);
     expect(mocks.setClient).not.toHaveBeenCalled();
@@ -441,11 +486,9 @@ describe("OAuthSection", () => {
         },
       },
     ]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    const proposal = await screen.findByRole("region", {
-      name: "Configuration change to approve",
-    });
+    const proposal = await reviewService();
     expect(proposal.textContent).toMatch(
       /disconnects the linked account\. It must reconnect/,
     );
@@ -454,6 +497,36 @@ describe("OAuthSection", () => {
     );
   });
 
+  it.each([null, { ...configuration, clientAuth: "none" as const }])(
+    "shows the service key, accounts and first client credential destinations (%#)",
+    async (activeConfiguration) => {
+      listOnce([
+        {
+          ...ready,
+          activeConfiguration,
+          pendingConfiguration: {
+            ...configuration,
+            revocationEndpoint: "https://revoke.example/revoke",
+          },
+        },
+      ]);
+      render(<Page />, { wrapper });
+      const proposal = await reviewService();
+      expect(proposal).toHaveTextContent("Service key: example-mail");
+      expect(proposal).toHaveTextContent("Ada oauth:example-mail/1");
+      expect(proposal).toHaveTextContent(
+        "sends the saved client secret to identity.example, revoke.example",
+      );
+    },
+  );
+  it("warns before entering a client secret for an unapproved service", async () => {
+    listOnce([{ ...integration, activeConfiguration: null }]);
+    render(<Page />, { wrapper });
+    await editClient();
+    expect(
+      await screen.findByText(/If approved, the service will receive it at/),
+    ).toHaveTextContent("https://identity.example/revoke");
+  });
   it("does not warn about reconnecting for host-only changes", async () => {
     listOnce([
       {
@@ -464,11 +537,9 @@ describe("OAuthSection", () => {
         },
       },
     ]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    const proposal = await screen.findByRole("region", {
-      name: "Configuration change to approve",
-    });
+    const proposal = await reviewService();
     expect(proposal.textContent).not.toMatch(/must reconnect/);
     expect(proposal.textContent).not.toMatch(/client secret/);
   });
@@ -483,9 +554,10 @@ describe("OAuthSection", () => {
         })),
       },
     ]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await expand();
 
+    if (!screen.queryByRole("dialog")) await expand();
     const ada = await screen.findByRole("article", { name: "Ada" });
     expect(
       within(ada).queryByRole("button", { name: "Reconnect account" }),
@@ -500,7 +572,7 @@ describe("OAuthSection", () => {
 
   it("validates an empty account name", async () => {
     listOnce([ready]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await expand();
 
     const ada = await screen.findByRole("article", { name: "Ada" });
@@ -527,7 +599,8 @@ describe("OAuthSection", () => {
         accounts: [{ ...account, status: "reconnect" as const }],
       },
     ]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
+    await expand();
 
     const ada = await screen.findByRole("article", { name: "Ada" });
     fireEvent.click(
@@ -565,11 +638,12 @@ describe("OAuthSection", () => {
         accounts: [{ ...account, status: "reconnect" as const }],
       },
     ]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
     expect(
       await screen.findByText(/Open this page in a browser to connect/),
     ).toBeVisible();
+    if (!screen.queryByRole("dialog")) await expand();
     const ada = await screen.findByRole("article", { name: "Ada" });
     expect(
       within(ada).queryByRole("button", { name: "Reconnect account" }),
@@ -579,21 +653,21 @@ describe("OAuthSection", () => {
     ).toBeNull();
   });
 
-  it("disables reveal access from the menu of a collapsed integration and shows the outcome", async () => {
+  it("disables reveal access from service details and shows the outcome", async () => {
     const revealing = {
       ...ready,
       activeConfiguration: { ...configuration, allowReveal: true },
     };
     listOnce([revealing], [revealing]);
     mocks.disableReveal.mockResolvedValue({});
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    expect(
-      await screen.findByRole("button", { name: "Example Mail" }),
-    ).toHaveAttribute("aria-expanded", "false");
-    await openMenu("Example Mail");
-    await chooseMenuItem("Disable reveal access");
-
+    await expand();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Stop commands from reading it",
+      }),
+    );
     const outcome = await screen.findByText("Reveal access disabled.");
     await waitFor(() => {
       expect(outcome).toHaveFocus();
@@ -606,11 +680,11 @@ describe("OAuthSection", () => {
 
   it("offers reveal access only when it is enabled", async () => {
     listOnce([ready]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
     await openMenu("Example Mail");
     expect(
-      await screen.findByRole("menuitem", { name: "Remove OAuth integration" }),
+      await screen.findByRole("menuitem", { name: "Remove service" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("menuitem", { name: "Disable reveal access" }),
@@ -618,7 +692,7 @@ describe("OAuthSection", () => {
   });
 
   it("clears the saved client secret from the button next to the field", async () => {
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
     await editClient();
 
     expect(await screen.findByLabelText("Client secret")).toHaveAttribute(
@@ -646,8 +720,8 @@ describe("OAuthSection", () => {
       configurable: true,
       value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
     });
-    render(<OAuthSection />, { wrapper });
-    await editClient();
+    render(<Page />, { wrapper });
+    await expand();
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Copy redirect URI" }),
@@ -658,8 +732,9 @@ describe("OAuthSection", () => {
 
   it("keeps the disabled Connect button focusable and describes the reason", async () => {
     listOnce([{ ...integration, activeConfiguration: null }]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
+    await expand();
     const connect = await screen.findByRole("button", {
       name: "Connect account",
     });
@@ -672,46 +747,57 @@ describe("OAuthSection", () => {
 
   it("collapses an integration that needs no action and summarizes it", async () => {
     listOnce([ready]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
     const title = await screen.findByRole("button", { name: "Example Mail" });
-    expect(title).toHaveAccessibleDescription("1 account");
-    expect(screen.queryByText("Linked accounts")).toBeNull();
+    expect(screen.getByText("Ada")).toBeVisible();
+    expect(screen.queryByText("Accounts (1)")).toBeNull();
     fireEvent.click(title);
-    expect(screen.getByText("Linked accounts")).toBeVisible();
+    expect(screen.getByText("Accounts (1)")).toBeVisible();
     expect(screen.queryByLabelText("Client ID")).toBeNull();
   });
 
   it.each([
     [{ ...integration, activeConfiguration: null }, "Needs approval"],
+    [
+      {
+        ...ready,
+        accounts: [
+          {
+            ...account,
+            missingScopes: [],
+            lastError: "client_rejected" as const,
+          },
+        ],
+      },
+      "One account needs attention",
+    ],
     [{ ...ready, clientId: null }, "Needs client ID"],
     [{ ...ready, clientSecretSet: false }, "Needs client secret"],
     [
       { ...ready, accounts: [{ ...account, status: "reconnect" as const }] },
-      "Account needs attention",
+      "One account needs attention",
     ],
     [
       { ...ready, accounts: [{ ...account, needsName: true }] },
-      "Account needs attention",
+      "One account needs attention",
     ],
   ])("opens an integration that needs action (%#)", async (item, status) => {
     listOnce([item]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
-    expect(
-      await screen.findByRole("button", { name: "Example Mail" }),
-    ).toHaveAccessibleDescription(status);
-    expect(screen.getByText("Linked accounts")).toBeVisible();
+    expect(await screen.findByText(status)).toBeVisible();
+    await expand();
+    expect(screen.getByRole("dialog")).toBeVisible();
   });
 
-  it("shows the client form directly while the client is incomplete", async () => {
+  it("can open the client form while the client is incomplete", async () => {
     listOnce([{ ...ready, clientId: null }]);
-    render(<OAuthSection />, { wrapper });
+    render(<Page />, { wrapper });
 
+    await editClient();
     expect(await screen.findByLabelText("Client ID")).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Edit client registration" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit client" })).toBeNull();
   });
 
   it("announces and focuses a newly connected account", async () => {
@@ -721,14 +807,18 @@ describe("OAuthSection", () => {
     listOnce([ready]);
     render(
       <OAuthSection
+        onReview={vi.fn()}
         connectedIntegrationId="integration-1"
         onConnectedShown={onConnectedShown}
       />,
       { wrapper },
     );
 
-    expect(await screen.findByText("Account connected.")).toHaveFocus();
-    expect(scrollIntoView).toHaveBeenCalled();
+    const feedback = await screen.findByText("Account connected.");
+    await waitFor(() => {
+      expect(feedback).toHaveFocus();
+    });
+    expect(screen.getByRole("dialog")).toBeVisible();
     expect(onConnectedShown).toHaveBeenCalledTimes(1);
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });

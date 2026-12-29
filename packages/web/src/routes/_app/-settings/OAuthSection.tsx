@@ -3,142 +3,305 @@ import {
   Trans,
   useLingui as useLinguiMacro,
 } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { CopyableValue } from "@/components/layout/copyable-value";
-import {
-  CollapsibleItem,
-  Disclosure,
-  ItemMenu,
-  useItemMenu,
-} from "@/components/layout/item";
-import {
-  ItemList,
-  ItemSubheading,
-  PageSection,
-} from "@/components/layout/section";
+import { Disclosure } from "@/components/layout/item";
+import { ItemSubheading } from "@/components/layout/section";
 import {
   EmptyState,
   LoadState,
   StatusMessage,
 } from "@/components/layout/status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldHelp } from "@/components/ui/field";
-import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import type { OAuthIntegrationDto } from "@/definitions/oauth.defn";
 import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
+import type { Review } from "./ApprovalList";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { OAuthAccount, type OAuthAccountOutcome } from "./OAuthAccount";
 import { OAuthClientForm } from "./OAuthClientForm";
 import {
-  OAuthConfigurationChange,
+  OAuthServiceIdentity,
   OAuthConfigurationDetails,
   OAuthRevealWarning,
   ScopeList,
 } from "./OAuthConfiguration";
+import { SettingsDialog, Attention, Part, Facts } from "./SettingsDialog";
+import {
+  SettingsList,
+  SettingsRow,
+  SettingsSection,
+  RowText,
+} from "./SettingsList";
+import {
+  accountNeedsAttention,
+  servicesQuery,
+  needsSetup,
+  clientNeedsSecret,
+} from "./settingsQueries";
 import { WildcardHostWarning } from "./SettingsWarning";
 
-type SectionStatus = "removed" | "revocation" | "missing";
-
+type SectionStatus = "failed" | "removed" | "revocation" | "missing";
 export function OAuthSection({
   connectedIntegrationId,
   onConnectedShown,
+  onReview,
 }: {
   connectedIntegrationId?: string | undefined;
   onConnectedShown?: () => void;
+  onReview: (request: Review) => void;
 }) {
-  const oauth = useQuery({
-    queryKey: oauthQueryKey,
-    queryFn: () => client.oauth.list(),
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-  });
-  const [status, setStatus] = useState<{
-    key: number;
-    kind: SectionStatus | null;
-  }>({ key: 0, kind: null });
+  const { t } = useLinguiMacro();
+  const oauth = useQuery(servicesQuery);
+  const data = oauth.data;
+  const [status, setStatus] = useState<SectionStatus | null>(null);
+  const [opened, setOpened] = useState<{
+    id: string;
+    connected: boolean;
+  } | null>(() =>
+    connectedIntegrationId
+      ? { id: connectedIntegrationId, connected: true }
+      : null,
+  );
+  const [remove, setRemove] = useState<OAuthIntegrationDto | null>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const cache = useQueryClient();
   const nativeApp = useIsNativeApp();
-
-  function announce(kind: SectionStatus) {
+  const selected = data?.integrations.find((i) => i.id === opened?.id);
+  const connected = data?.integrations.find(
+    (i) => i.id === connectedIntegrationId,
+  );
+  const showConnected = useEffectEvent(() => {
+    if (connected) {
+      onConnectedShown?.();
+    }
+  });
+  useEffect(() => {
+    showConnected();
+  }, [connected?.id]);
+  const removalName = remove?.description;
+  const deletion = useMutation({
+    mutationFn: async ({ id, revision }: OAuthIntegrationDto) => {
+      const output = await client.oauth.removeIntegration({ id, revision });
+      return output.revocationFailed ? "revocation" : "removed";
+    },
+    onSuccess: (result, item) => {
+      announce(result, item.id);
+    },
+    onError: (error, item) => {
+      if (oauthErrorCode(error) === "OAUTH_NOT_FOUND")
+        announce("missing", item.id);
+      else announce("failed", item.id);
+    },
+  });
+  function announce(kind: SectionStatus, id: string) {
     flushSync(() => {
-      setStatus((current) => ({ key: current.key + 1, kind }));
+      setStatus(kind);
+      setOpened((current) => (current?.id === id ? null : current));
     });
-    statusRef.current?.focus();
+    if (!opened || opened.id === id) statusRef.current?.focus();
+    void cache.invalidateQueries({ queryKey: oauthQueryKey });
   }
-
+  const entries = data?.integrations.toSorted(
+    (a, b) =>
+      Number(needsSetup(b)) - Number(needsSetup(a)) ||
+      Number(!!b.pendingConfiguration) - Number(!!a.pendingConfiguration),
+  );
   return (
-    <PageSection
-      title={<Trans>OAuth accounts</Trans>}
-      description={
-        <Trans>
-          The assistant declares the OAuth services it needs. Approve each
-          configuration, add the client registration, then connect your
-          accounts.
-        </Trans>
-      }
-    >
-      {nativeApp ? (
+    <SettingsSection title={t`OAuth services`}>
+      {nativeApp && (
         <FieldHelp>
           <Trans>
             The app cannot connect accounts. Open this page in a browser to
             connect or reconnect an account.
           </Trans>
         </FieldHelp>
-      ) : null}
+      )}
       <StatusMessage
         ref={statusRef}
-        tone={status.kind === "revocation" ? "error" : "muted"}
+        tone={
+          status === "revocation" || status === "failed" ? "error" : "muted"
+        }
       >
-        {status.kind === null ? null : (
-          <span key={status.key}>
-            <SectionStatusText kind={status.kind} />
-          </span>
-        )}
+        {status && <SectionStatusText kind={status} />}
       </StatusMessage>
-      {oauth.data === undefined ? (
+      {(!entries || oauth.isError) && (
         <LoadState
-          failed={oauth.isError && !oauth.isFetching}
+          failed={oauth.isError}
+          retrying={oauth.isFetching}
           onRetry={() => void oauth.refetch()}
           loading={<Trans>Loading OAuth accounts…</Trans>}
           error={<Trans>Could not load OAuth accounts. Try again.</Trans>}
         />
-      ) : oauth.data.integrations.length === 0 ? (
-        <EmptyState>
-          <Trans>
-            No OAuth integrations. Ask the assistant to set up access to a
-            service, then approve its configuration here.
-          </Trans>
-        </EmptyState>
-      ) : (
-        <ItemList>
-          {oauth.data.integrations.map((integration) => (
-            <li key={integration.id}>
-              <OAuthIntegration
-                integration={integration}
-                redirectUri={oauth.data.redirectUri}
-                justConnected={integration.id === connectedIntegrationId}
-                onConnectedShown={onConnectedShown}
-                onGone={announce}
-              />
-            </li>
-          ))}
-        </ItemList>
       )}
-    </PageSection>
+      {entries &&
+        (entries.length === 0 ? (
+          <EmptyState>
+            <Trans>
+              No OAuth services. Ask the assistant to set up access to a
+              service.
+            </Trans>
+          </EmptyState>
+        ) : (
+          <SettingsList
+            items={entries}
+            find={t`Find a service`}
+            text={(i) =>
+              [
+                i.description,
+                i.key,
+                ...i.accounts.flatMap((a) => [a.name, a.ref]),
+              ].join(" ")
+            }
+            filter={{ label: t`With problems`, matches: needsSetup }}
+          >
+            {(integration) => {
+              const name = integration.description;
+              const accounts = integration.accounts;
+              const first = accounts[0]?.name || t`Unnamed account`;
+              const more = accounts.length - 1;
+              const open = () => {
+                setOpened({ id: integration.id, connected: false });
+                setStatus(null);
+              };
+              const problems = accounts.filter(accountNeedsAttention).length;
+              return (
+                <SettingsRow
+                  key={integration.id}
+                  name={name}
+                  onOpen={open}
+                  action={
+                    accounts.length === 1 &&
+                    accounts[0]?.status === "reconnect" &&
+                    !nativeApp ? (
+                      <Button
+                        variant="outline"
+                        aria-label={t`Reconnect ${name}`}
+                        className="pointer-coarse:h-11"
+                        onClick={open}
+                      >
+                        <Trans>Reconnect</Trans>
+                      </Button>
+                    ) : null
+                  }
+                  menuItems={[
+                    {
+                      label: t`Remove service`,
+                      disabled: deletion.isPending,
+                      destructive: true,
+                      onClick: () => {
+                        setRemove(integration);
+                      },
+                    },
+                  ]}
+                >
+                  <RowText>
+                    {accounts.length === 0
+                      ? t`No accounts`
+                      : more === 0
+                        ? first
+                        : t`${first} and ${more} more`}
+                  </RowText>
+                  {integration.pendingConfiguration && (
+                    <Attention>
+                      <Trans>Needs approval</Trans>
+                    </Attention>
+                  )}
+                  {integration.activeConfiguration &&
+                    (integration.clientId === null ? (
+                      <Attention>
+                        <Trans>Needs client ID</Trans>
+                      </Attention>
+                    ) : clientNeedsSecret(integration) ? (
+                      <Attention>
+                        <Trans>Needs client secret</Trans>
+                      </Attention>
+                    ) : problems > 0 ? (
+                      <Attention danger>
+                        <Plural
+                          value={problems}
+                          one="One account needs attention"
+                          other="# accounts need attention"
+                        />
+                      </Attention>
+                    ) : null)}
+                </SettingsRow>
+              );
+            }}
+          </SettingsList>
+        ))}
+      {opened &&
+        data &&
+        (selected ? (
+          <OAuthIntegration
+            integration={selected}
+            redirectUri={data.redirectUri}
+            justConnected={opened.connected}
+            onClose={() => {
+              setOpened(null);
+            }}
+            onReview={() => {
+              if (selected.pendingConfiguration) {
+                setOpened(null);
+                onReview({
+                  kind: "service",
+                  item: selected,
+                  pending: selected.pendingConfiguration,
+                });
+              }
+            }}
+            onGone={(kind) => {
+              announce(kind, selected.id);
+            }}
+          />
+        ) : (
+          <SettingsDialog
+            title={t`Service removed`}
+            onClose={() => {
+              setOpened(null);
+            }}
+          >
+            <SectionStatusText kind="missing" />
+          </SettingsDialog>
+        ))}
+      {remove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRemove(null);
+          }}
+          title={t`Remove ${removalName}?`}
+          confirmLabel={t`Remove service`}
+          onConfirm={() => {
+            if (!deletion.isPending) deletion.mutate(remove);
+          }}
+        >
+          <OAuthServiceIdentity integration={remove} />
+          <Trans>
+            This deletes all local client credentials and account tokens. The
+            app attempts provider revocation for each account, which can also
+            affect other links that use the same service or client grant.
+          </Trans>
+        </ConfirmDialog>
+      )}
+    </SettingsSection>
   );
 }
-
 function SectionStatusText({ kind }: { kind: SectionStatus }) {
   switch (kind) {
+    case "failed":
+      return (
+        <Trans>
+          Could not remove the service. Check its settings and try again.
+        </Trans>
+      );
     case "removed":
       return <Trans>OAuth integration removed.</Trans>;
     case "revocation":
@@ -154,9 +317,9 @@ function SectionStatusText({ kind }: { kind: SectionStatus }) {
 }
 
 type Feedback =
+  | "saved"
+  | "cleared"
   | "connected"
-  | "approved"
-  | "rejected"
   | "disabled"
   | "copied"
   | "copyFailed"
@@ -179,42 +342,36 @@ function OAuthIntegration({
   integration,
   redirectUri,
   justConnected,
-  onConnectedShown,
+  onClose,
+  onReview,
   onGone,
 }: {
   integration: OAuthIntegrationDto;
   redirectUri: string;
   justConnected: boolean;
-  onConnectedShown: (() => void) | undefined;
+  onClose: () => void;
+  onReview: () => void;
   onGone: (kind: SectionStatus) => void;
 }) {
   const { t } = useLinguiMacro();
   const queryClient = useQueryClient();
   const description = integration.description;
+  const accountCount = integration.accounts.length;
   const [feedback, setFeedback] = useState<Feedback | null>(
     justConnected ? "connected" : null,
   );
   const id = useId();
-  const headingId = `${id}-heading`;
+
   const readinessId = `${id}-readiness`;
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const busy = useRef(false);
-  const menu = useItemMenu();
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [pending, setPending] = useState(false);
-
-  const connectedShown = useEffectEvent(() => {
-    onConnectedShown?.();
-  });
-
+  const [clientEdit, setClientEdit] = useState<OAuthIntegrationDto | null>(
+    null,
+  );
   useEffect(() => {
-    if (!justConnected) return;
-    document
-      .getElementById(`oauth-${integration.id}`)
-      ?.scrollIntoView({ block: "start" });
-    feedbackRef.current?.focus({ preventScroll: true });
-    connectedShown();
-  }, [justConnected, integration.id]);
+    if (justConnected) feedbackRef.current?.focus();
+  }, [justConnected]);
 
   function showFeedback(next: Feedback) {
     flushSync(() => {
@@ -223,9 +380,7 @@ function OAuthIntegration({
     feedbackRef.current?.focus();
   }
 
-  async function perform(
-    action: "approve" | "reject" | "disable" | "connect" | "remove",
-  ) {
+  async function perform(action: "disable" | "connect") {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
@@ -239,22 +394,8 @@ function OAuthIntegration({
         window.location.assign(url);
         return;
       }
-      if (action === "remove") {
-        const output = await client.oauth.removeIntegration(target);
-        await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
-        onGone(output.revocationFailed ? "revocation" : "removed");
-        return;
-      }
-      if (action === "approve") {
-        await client.oauth.approve(target);
-        showFeedback("approved");
-      } else if (action === "reject") {
-        await client.oauth.reject(target);
-        showFeedback("rejected");
-      } else {
-        await client.oauth.disableReveal(target);
-        showFeedback("disabled");
-      }
+      await client.oauth.disableReveal(target);
+      showFeedback("disabled");
       await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
     } catch (error) {
       const code = oauthErrorCode(error);
@@ -308,106 +449,35 @@ function OAuthIntegration({
 
   const isError = feedback !== null && errorFeedback.has(feedback);
 
-  const revealEnabled = active?.allowReveal === true;
-
   return (
-    <CollapsibleItem
-      id={`oauth-${integration.id}`}
-      titleId={headingId}
-      title={integration.description}
-      badge={
-        <Badge variant="code" render={<code />}>
-          {integration.key}
-        </Badge>
-      }
-      status={<IntegrationStatus integration={integration} />}
-      attention={
-        justConnected || feedback !== null || needsAttention(integration)
-      }
-      menu={
-        <ItemMenu label={t`Actions for ${description}`} control={menu}>
-          {revealEnabled ? (
-            <>
-              <MenuItem
-                disabled={pending}
-                onClick={() => {
-                  menu.focusOnClose("none");
-                  void perform("disable");
-                }}
-              >
-                <Trans>Disable reveal access</Trans>
-              </MenuItem>
-              <MenuSeparator />
-            </>
-          ) : null}
-          <MenuItem
-            variant="destructive"
-            onClick={() => {
-              setConfirmingRemove(true);
-            }}
-          >
-            <Trans>Remove OAuth integration</Trans>
-          </MenuItem>
-        </ItemMenu>
-      }
+    <SettingsDialog
+      initialFocus={justConnected ? feedbackRef : undefined}
+      title={description}
+      wide
+      onClose={onClose}
+      busy={pending}
     >
-      {integration.pendingConfiguration === null ? null : (
-        <OAuthConfigurationChange
-          active={active}
-          pending={integration.pendingConfiguration}
-          accountCount={integration.accounts.length}
-          clientSecretSet={integration.clientSecretSet}
-          isPending={pending}
-          onApprove={() => void perform("approve")}
-          onReject={() => void perform("reject")}
-        />
+      <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
+        <IntegrationFeedbackText feedback={feedback} />
+      </StatusMessage>
+      {integration.pendingConfiguration && (
+        <div className="flex items-center justify-between gap-2">
+          <Attention>
+            <Trans>A change waits for your review.</Trans>
+          </Attention>
+          <Button variant="outline" onClick={onReview}>
+            <Trans>Review</Trans>
+          </Button>
+        </div>
       )}
-
-      <OAuthClientForm
-        integration={integration}
-        redirect={
-          <div className="flex flex-col gap-2">
-            <FieldHelp>
-              <Trans>
-                Register this exact redirect URI with the OAuth service.
-              </Trans>
-            </FieldHelp>
-            <CopyableValue
-              value={redirectUri}
-              copyLabel={<Trans>Copy redirect URI</Trans>}
-              onCopy={() => void copyRedirectUri()}
-            />
-          </div>
-        }
-      />
-
-      <section className="flex flex-col gap-2" aria-labelledby={`${id}-scopes`}>
-        <ItemSubheading id={`${id}-scopes`}>
-          <Trans>Requested scopes</Trans>
-        </ItemSubheading>
-        <ScopeList scopes={integration.scopes} />
-      </section>
-
-      {active === null ? null : (
-        <>
-          {active.apiHosts.some((host) => host.startsWith("*.")) ? (
-            <WildcardHostWarning />
-          ) : null}
-          {active.allowReveal ? <OAuthRevealWarning /> : null}
-          <Disclosure summary={<Trans>Approved configuration</Trans>}>
-            <OAuthConfigurationDetails configuration={active} />
-          </Disclosure>
-        </>
-      )}
-
       <section
         className="flex flex-col gap-3"
         aria-labelledby={`${id}-accounts`}
       >
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-3">
-            <ItemSubheading id={`${id}-accounts`}>
-              <Trans>Linked accounts</Trans>
+            <ItemSubheading level={3} id={`${id}-accounts`}>
+              <Trans>Accounts ({accountCount})</Trans>
             </ItemSubheading>
             {nativeApp ? null : (
               <Button
@@ -446,9 +516,9 @@ function OAuthIntegration({
             <Trans>No accounts are linked.</Trans>
           </p>
         ) : (
-          <ul className="flex flex-col divide-y rounded-lg bg-panel">
+          <ul className="flex flex-col divide-y border-y">
             {integration.accounts.map((account) => (
-              <li key={account.id} className="px-3 py-3">
+              <li key={account.id} className="py-3">
                 <OAuthAccount
                   account={account}
                   integrationId={integration.id}
@@ -460,98 +530,106 @@ function OAuthIntegration({
         )}
       </section>
 
-      <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
-        <IntegrationFeedbackText feedback={feedback} />
-      </StatusMessage>
-
-      <ConfirmDialog
-        open={confirmingRemove}
-        onOpenChange={setConfirmingRemove}
-        finalFocus={menu.triggerRef}
-        title={t`Remove ${description}?`}
-        confirmLabel={t`Remove OAuth integration`}
-        onConfirm={() => void perform("remove")}
-      >
-        <Trans>
-          This deletes all local client credentials and account tokens. The app
-          attempts provider revocation for each account, which can also affect
-          other links that use the same service or client grant.
-        </Trans>
-      </ConfirmDialog>
-    </CollapsibleItem>
-  );
-}
-
-function clientNeedsSecret(integration: OAuthIntegrationDto) {
-  const active = integration.activeConfiguration;
-  return (
-    active !== null &&
-    active.clientAuth !== "none" &&
-    !integration.clientSecretSet
-  );
-}
-
-function accountNeedsAttention(integration: OAuthIntegrationDto) {
-  return integration.accounts.some(
-    (account) => account.status === "reconnect" || account.needsName,
-  );
-}
-
-function needsAttention(integration: OAuthIntegrationDto) {
-  return (
-    integration.pendingConfiguration !== null ||
-    integration.clientId === null ||
-    clientNeedsSecret(integration) ||
-    accountNeedsAttention(integration)
-  );
-}
-
-function IntegrationStatus({
-  integration,
-}: {
-  integration: OAuthIntegrationDto;
-}) {
-  if (integration.pendingConfiguration !== null) {
-    return (
-      <Badge variant="warning">
-        {integration.activeConfiguration === null ? (
-          <Trans>Needs approval</Trans>
-        ) : (
-          <Trans>Change requested</Trans>
+      <Part title={t`Client`}>
+        <Facts
+          rows={[
+            [
+              t`Client ID`,
+              <code key="client" className="text-xs">
+                {integration.clientId ?? t`Not set`}
+              </code>,
+            ],
+            [
+              t`Client secret`,
+              integration.clientSecretSet ? t`Saved` : t`Not set`,
+            ],
+            [
+              t`Redirect URI`,
+              <CopyableValue
+                key="redirect"
+                value={redirectUri}
+                copyLabel={t`Copy redirect URI`}
+                onCopy={() => void copyRedirectUri()}
+              />,
+            ],
+          ]}
+        />
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setClientEdit(integration);
+            }}
+          >
+            <Trans>Edit client</Trans>
+          </Button>
+        </div>
+        {clientEdit && (
+          <OAuthClientForm
+            statusRef={feedbackRef}
+            integration={clientEdit}
+            onClose={() => {
+              setClientEdit(null);
+            }}
+            onDone={(kind) => {
+              setClientEdit(null);
+              showFeedback(kind);
+            }}
+          />
         )}
-      </Badge>
-    );
-  }
-  if (integration.clientId === null) {
-    return (
-      <Badge variant="warning">
-        <Trans>Needs client ID</Trans>
-      </Badge>
-    );
-  }
-  if (clientNeedsSecret(integration)) {
-    return (
-      <Badge variant="warning">
-        <Trans>Needs client secret</Trans>
-      </Badge>
-    );
-  }
-  if (accountNeedsAttention(integration)) {
-    return (
-      <Badge variant="warning">
-        <Trans>Account needs attention</Trans>
-      </Badge>
-    );
-  }
-  return (
-    <Badge variant="muted">
-      <Plural
-        value={integration.accounts.length}
-        _0="No accounts"
-        one="# account"
-        other="# accounts"
-      />
-    </Badge>
+      </Part>
+      <Part title={t`Access`}>
+        <Facts
+          rows={[[t`Key`, <code key="service">{integration.key}</code>]]}
+        />
+        {active && (
+          <>
+            <OAuthConfigurationDetails
+              configuration={active}
+              only={["apiHosts"]}
+            />
+            {active.apiHosts.some((host) => host.startsWith("*.")) && (
+              <WildcardHostWarning />
+            )}
+            {active.allowReveal ? (
+              <>
+                <OAuthRevealWarning />
+                <div>
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void perform("disable")}
+                  >
+                    <Trans>Stop commands from reading it</Trans>
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p>
+                <Trans>Commands see a placeholder, not the access token.</Trans>
+              </p>
+            )}
+          </>
+        )}
+        <Disclosure
+          summary={
+            <Plural
+              value={integration.scopes.length}
+              one="Asks for # permission"
+              other="Asks for # permissions"
+            />
+          }
+        >
+          <ScopeList scopes={integration.scopes} label={t`Requested scopes`} />
+        </Disclosure>
+        {active && (
+          <Disclosure summary={<Trans>All approved settings</Trans>}>
+            <OAuthConfigurationDetails configuration={active} />
+          </Disclosure>
+        )}
+      </Part>
+    </SettingsDialog>
   );
 }
 
@@ -561,10 +639,10 @@ function IntegrationFeedbackText({ feedback }: { feedback: Feedback | null }) {
       return null;
     case "connected":
       return <Trans>Account connected.</Trans>;
-    case "approved":
-      return <Trans>Configuration approved.</Trans>;
-    case "rejected":
-      return <Trans>Configuration rejected.</Trans>;
+    case "saved":
+      return <Trans>Client settings saved.</Trans>;
+    case "cleared":
+      return <Trans>Client secret cleared.</Trans>;
     case "disabled":
       return <Trans>Reveal access disabled.</Trans>;
     case "copied":

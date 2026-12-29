@@ -1,18 +1,14 @@
 import { Trans } from "@lingui/react/macro";
 
-import { PageSection } from "@/components/layout/section";
-
+import { SettingsSection } from "./SettingsList";
 import { SignOutButton } from "./SignOutButton";
 
 export function AccountSection() {
   return (
-    <PageSection
-      title={<Trans>Account</Trans>}
-      description={<Trans>Sign out of the app on this device.</Trans>}
-    >
-      <div>
+    <SettingsSection title={<Trans>Account</Trans>}>
+      <div className="border-t pt-4 pointer-coarse:[&_button]:min-h-11">
         <SignOutButton />
       </div>
-    </PageSection>
+    </SettingsSection>
   );
 }

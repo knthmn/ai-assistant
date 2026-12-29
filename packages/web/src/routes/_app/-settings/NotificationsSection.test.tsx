@@ -219,13 +219,16 @@ describe("NotificationsSection", () => {
       });
     });
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for this device" }),
+    );
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Send test notification" }),
+        screen.getByRole("menuitem", { name: "Send test notification" }),
       ).toBeEnabled();
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Send test notification" }),
+      screen.getByRole("menuitem", { name: "Send test notification" }),
     );
     await waitFor(() => {
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -279,7 +282,10 @@ describe("NotificationsSection", () => {
     render(<NotificationsSection />, { wrapper });
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Send test notification" }),
+      await screen.findByRole("button", { name: "Actions for this device" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Send test notification" }),
     );
 
     await waitFor(() => {

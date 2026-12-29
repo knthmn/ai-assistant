@@ -47,7 +47,10 @@ export function ConfirmDialog({
       {trigger === undefined ? null : (
         <AlertDialogTrigger render={trigger}>{triggerLabel}</AlertDialogTrigger>
       )}
-      <AlertDialogContent {...(finalFocus === undefined ? {} : { finalFocus })}>
+      <AlertDialogContent
+        className="max-h-[calc(100dvh-1rem)] overflow-y-auto wrap-anywhere pointer-coarse:[&_button]:min-h-11"
+        {...(finalFocus === undefined ? {} : { finalFocus })}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{children}</AlertDialogDescription>

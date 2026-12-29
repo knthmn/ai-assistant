@@ -10,7 +10,7 @@ The app sends a notification for each new assistant message while the chat is no
 
 ## How to use it
 
-Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message". Settings can send a test notification. A tap on a notification opens the chat at that message, in the [thread](threads.md) where the message is now.
+Turn notifications on per device in Settings > General. Each device chooses whether its notifications show the message text or only "New message". Open the menu for This device to send a test notification. A tap on a notification opens the chat at that message, in the [thread](threads.md) where the message is now.
 
 On iPhone and iPad, notifications work only in the Home Screen app (iOS 16.4 or later). Open the app in Safari, use Share, then Add to Home Screen. Open the app from the Home Screen and sign in again. Desktop browsers and Android work from a normal tab. Web Push needs the HTTPS origin in `ORIGIN`. `localhost` works for development.
 

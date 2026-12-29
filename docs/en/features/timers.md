@@ -12,7 +12,7 @@ Timers wake the assistant at a later time, for reminders, follow-ups and recurri
 
 Ask the assistant, for example "Remind me at 5 pm to call the bank" or "Every weekday at 8:00, summarize my new emails." You do not see the wake in the chat, only what the assistant sends to you.
 
-Settings > Triggers lists the timers with their schedule and next run. You can delete a timer there.
+Settings > Triggers lists the timers with their schedule and next run. Open a timer for its full note or to delete it. For more than 10 timers, search by note or schedule, or go through the pages of 10.
 
 ## How it works
 

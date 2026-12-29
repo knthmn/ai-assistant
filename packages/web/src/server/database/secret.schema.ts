@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import { check, integer, snakeCase, text } from "drizzle-orm/sqlite-core";
 
-import { secretModes } from "../../definitions/secret.defn";
+import {
+  secretModes,
+  type SecretProposal,
+} from "../../definitions/secret.defn";
 
 const modeList = sql.raw(secretModes.map((mode) => `'${mode}'`).join(", "));
 
@@ -17,19 +20,17 @@ export const secretTable = snakeCase.table(
     placeholder: text().notNull().unique(),
     encryptedValue: text(),
     valueSetAt: integer({ mode: "timestamp_ms" }),
-    pendingMode: text({ enum: secretModes }),
-    pendingHosts: text({ mode: "json" }).$type<string[]>(),
+    pending: text({ mode: "json" }).$type<SecretProposal>(),
+    encryptedProposal: text(),
     revision: integer().notNull(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
     updatedAt: integer({ mode: "timestamp_ms" }).notNull(),
   },
-  (table) => [
-    check("secret_mode", sql`${table.mode} in (${modeList})`),
-    check(
-      "secret_pending_mode",
-      sql`${table.pendingMode} is null or ${table.pendingMode} in (${modeList})`,
-    ),
-  ],
+  (table) => [check("secret_mode", sql`${table.mode} in (${modeList})`)],
 );
+
+export const retiredSecretKeyTable = snakeCase.table("retired_secret_key", {
+  key: text().primaryKey(),
+});

@@ -25,7 +25,7 @@ export function ModelNotice() {
             <p className="text-pretty">
               <Trans>
                 The assistant cannot answer until a model is set up.{" "}
-                <Link to="/settings/general" className={textLinkClass}>
+                <Link to="/settings/models" className={textLinkClass}>
                   Choose a model in Settings
                 </Link>
               </Trans>

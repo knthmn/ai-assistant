@@ -44,7 +44,7 @@ describe("ModelNotice", () => {
 
     expect(
       await screen.findByRole("link", { name: "Choose a model in Settings" }),
-    ).toHaveAttribute("href", "/settings/general");
+    ).toHaveAttribute("href", "/settings/models");
   });
 
   it("shows nothing when a model is ready", async () => {

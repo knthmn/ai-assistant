@@ -58,7 +58,7 @@ These steps keep the data in `/srv/ai-assistant`, owned by UID 1000.
      -v /srv/ai-assistant:/data ai-assistant
    ```
 
-4. Add a passkey (see [Sign-in with passkeys](authentication.md)), then set up the model in Settings > General (see [Model providers](models.md)):
+4. Add a passkey (see [Sign-in with passkeys](authentication.md)), then set up the model in Settings > Models (see [Model providers](models.md)):
 
    ```sh
    docker exec -it ai-assistant pnpm run passkey:add

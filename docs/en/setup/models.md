@@ -6,7 +6,7 @@ order: 4
 
 # Model providers
 
-Set up the models in Settings > General. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to a tier model of that provider, or to its cheapest model, with the values in the dialog.
+Set up the models in Settings > Models. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to a tier model of that provider, or to its cheapest model, with the values in the dialog.
 
 ## Model tiers
 

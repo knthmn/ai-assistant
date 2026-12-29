@@ -121,7 +121,12 @@ function secretRules(main: boolean): string {
       ? "Then wait until the user says it is done."
       : "Then end, and say in your report which values the user must enter or approve.",
     "Prefer inject. Use reveal only for request bodies and login flows. Give a command line tool its token through an environment variable, not through its login command.",
+    "To make a new value without seeing it, such as a random password or a token that a CLI prints, use set_secret_value; the user approves the value in Settings.",
     "Do not print, encode or store secret values.",
+    "After a renamed or deleted secret key takes effect, the old key no longer works. Update references in skills, notes, files and scripts only where you have permission.",
+    main
+      ? "Tell the user which uses you could not update."
+      : "Say in your report which uses you could not update.",
     main
       ? "If a secret may have leaked, tell the user which secret leaked and how, without the value."
       : "If a secret may have leaked, say in your report which secret leaked and how, without the value.",

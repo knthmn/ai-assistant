@@ -5,12 +5,9 @@ import {
   useLingui as useLinguiMacro,
 } from "@lingui/react/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Trash2Icon } from "lucide-react";
-import { type ReactNode, useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, type RefObject, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { Detail, DetailList, Disclosure } from "@/components/layout/item";
-import { Actions, ItemSubheading } from "@/components/layout/section";
 import { StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +25,7 @@ import { oauthErrorCode, oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { SettingsDialog } from "./SettingsDialog";
 
 const passwordManagerIgnore = {
   "data-1p-ignore": true,
@@ -36,18 +34,24 @@ const passwordManagerIgnore = {
   "data-form-type": "other",
 };
 
-type Feedback = "saved" | "cleared" | "changed" | "invalid" | "error";
+type Feedback = "changed" | "invalid" | "error";
 type ClientIdProblem = "empty" | "long";
 
 export function OAuthClientForm({
   integration,
-  redirect,
+  onClose,
+  statusRef,
+  onDone,
 }: {
   integration: OAuthIntegrationDto;
-  redirect: ReactNode;
+  onClose: () => void;
+  statusRef: RefObject<HTMLElement | null>;
+  onDone: (kind: "saved" | "cleared") => void;
 }) {
+  const complete = useRef(false);
   const { i18n } = useLingui();
   const { t } = useLinguiMacro();
+  const description = integration.description;
   const maxLength = new Intl.NumberFormat(i18n.locale).format(
     OAuthClientInput.shape.clientId.maxLength ?? 0,
   );
@@ -58,10 +62,14 @@ export function OAuthClientForm({
     "long" | "character" | null
   >(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [confirmingChange, setConfirmingChange] = useState(false);
+  const [replacing, setReplacing] = useState<boolean | null>(null);
+  const disconnects =
+    integration.accounts.length > 0 &&
+    integration.clientId !== null &&
+    clientId.trim() !== integration.clientId;
   const [confirmingClear, setConfirmingClear] = useState(false);
   const id = useId();
-  const headingId = `${id}-heading`;
+  const [clearing, setClearing] = useState(false);
   const clientIdInputId = `${id}-client-id`;
   const clientIdErrorId = `${id}-client-id-error`;
   const secretInputId = `${id}-secret`;
@@ -129,12 +137,9 @@ export function OAuthClientForm({
       secretRef.current?.focus();
       return;
     }
-    if (
-      accountCount > 0 &&
-      integration.clientId !== null &&
-      clientId.trim() !== integration.clientId
-    ) {
-      setConfirmingChange(true);
+    const replace = integration.clientSecretSet && secret.length > 0;
+    if (disconnects || replace) {
+      setReplacing(replace);
       return;
     }
     void save();
@@ -153,8 +158,9 @@ export function OAuthClientForm({
       });
       clearSensitiveField();
       setClientId(clientId.trim());
-      showFeedback("saved");
       await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
+      complete.current = true;
+      onDone("saved");
     } catch (error) {
       const code = oauthErrorCode(error);
       showFeedback(
@@ -177,6 +183,7 @@ export function OAuthClientForm({
     if (submitting.current) return;
     submitting.current = true;
     setFeedback(null);
+    setClearing(true);
     try {
       await client.oauth.clearClientSecret({
         id: integration.id,
@@ -184,7 +191,8 @@ export function OAuthClientForm({
       });
       clearSensitiveField();
       await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
-      showFeedback("cleared");
+      complete.current = true;
+      onDone("cleared");
     } catch (error) {
       const code = oauthErrorCode(error);
       showFeedback(
@@ -194,21 +202,25 @@ export function OAuthClientForm({
       );
       await queryClient.invalidateQueries({ queryKey: oauthQueryKey });
     } finally {
+      setClearing(false);
       submitting.current = false;
     }
   }
 
-  const clientAuth = (
-    integration.activeConfiguration ?? integration.pendingConfiguration
-  )?.clientAuth;
-  const complete =
-    integration.clientId !== null &&
-    (integration.clientSecretSet || clientAuth === "none");
+  const config =
+    integration.activeConfiguration ?? integration.pendingConfiguration;
+  const destinations =
+    config && config.clientAuth !== "none"
+      ? [config.tokenEndpoint, config.revocationEndpoint]
+          .filter(Boolean)
+          .join(", ")
+      : null;
   const isError =
     feedback === "changed" || feedback === "invalid" || feedback === "error";
 
   const form = (
     <form
+      id={id}
       className="flex flex-col gap-4"
       noValidate
       onSubmit={(event) => {
@@ -270,6 +282,15 @@ export function OAuthClientForm({
               requires one.
             </Trans>
           )}
+          {destinations &&
+            (integration.activeConfiguration ? (
+              <Trans> Sent to {destinations}.</Trans>
+            ) : (
+              <Trans>
+                {" "}
+                If approved, the service will receive it at {destinations}.
+              </Trans>
+            ))}
         </FieldHelp>
         <div className="flex items-center gap-2">
           <Input
@@ -293,21 +314,21 @@ export function OAuthClientForm({
               setSecretProblem(null);
             }}
           />
-          {integration.clientSecretSet ? (
-            <Button
-              ref={clearRef}
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={t`Clear client secret`}
-              onClick={() => {
-                setConfirmingClear(true);
-              }}
-            >
-              <Trash2Icon aria-hidden />
-            </Button>
-          ) : null}
         </div>
+        {integration.clientSecretSet ? (
+          <Button
+            ref={clearRef}
+            type="button"
+            variant="ghost"
+            className="self-start text-destructive"
+            aria-label={t`Clear client secret`}
+            onClick={() => {
+              setConfirmingClear(true);
+            }}
+          >
+            <Trans>Clear client secret</Trans>
+          </Button>
+        ) : null}
         {secretProblem === null ? null : (
           <FieldError id={secretErrorId}>
             {secretProblem === "long" ? (
@@ -323,24 +344,11 @@ export function OAuthClientForm({
           </FieldError>
         )}
       </Field>
-      <Actions>
-        <Button type="submit" isPending={mutation.isPending}>
-          <Trans>Save client settings</Trans>
-        </Button>
-        <Button
-          type="reset"
-          variant="outline"
-          disabled={mutation.isPending}
-          focusableWhenDisabled
-        >
-          <Trans>Cancel</Trans>
-        </Button>
-      </Actions>
       <ConfirmDialog
         open={confirmingClear}
         onOpenChange={setConfirmingClear}
         finalFocus={clearRef}
-        title={t`Clear the saved client secret?`}
+        title={t`Clear the client secret of ${description}?`}
         confirmLabel={t`Clear client secret`}
         onConfirm={() => void clearSecret()}
       >
@@ -350,55 +358,65 @@ export function OAuthClientForm({
         </Trans>
       </ConfirmDialog>
       <ConfirmDialog
-        open={confirmingChange}
-        onOpenChange={setConfirmingChange}
-        finalFocus={clientIdRef}
-        title={t`Change the client ID?`}
-        confirmLabel={t`Change client ID`}
+        open={replacing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(null);
+        }}
+        finalFocus={disconnects ? clientIdRef : secretRef}
+        title={
+          replacing
+            ? t`Replace the client secret of ${description}?`
+            : t`Change the client ID of ${description}?`
+        }
+        confirmLabel={
+          replacing ? t`Replace client secret` : t`Change client ID`
+        }
         onConfirm={() => void save()}
       >
-        <Plural
-          value={accountCount}
-          one="The linked account is disconnected and must reconnect before the assistant can use it again."
-          other="All # linked accounts are disconnected. Each account must reconnect before the assistant can use it again."
-        />
+        {replacing && (
+          <Trans>
+            The saved client secret will be overwritten and cannot be
+            restored.{" "}
+          </Trans>
+        )}
+        {disconnects && (
+          <Plural
+            value={accountCount}
+            one="The linked account is disconnected and must reconnect before the assistant can use it again."
+            other="All # linked accounts are disconnected. Each account must reconnect before the assistant can use it again."
+          />
+        )}
       </ConfirmDialog>
     </form>
   );
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <ItemSubheading id={headingId}>
-        <Trans>Client registration</Trans>
-      </ItemSubheading>
-      {complete ? (
+    <SettingsDialog
+      title={t`Client of ${description}`}
+      onClose={onClose}
+      finalFocus={() => (complete.current ? statusRef.current : null)}
+      busy={mutation.isPending || clearing}
+      footer={
         <>
-          <DetailList>
-            <Detail label={<Trans>Client ID</Trans>}>
-              <span className="font-mono text-xs break-all">
-                {integration.clientId}
-              </span>
-            </Detail>
-            {integration.clientSecretSet ? (
-              <Detail label={<Trans>Client secret</Trans>}>
-                <Trans>Saved</Trans>
-              </Detail>
-            ) : null}
-          </DetailList>
-          <Disclosure summary={<Trans>Edit client registration</Trans>}>
-            {redirect}
-            {form}
-          </Disclosure>
+          <Button
+            variant="outline"
+            disabled={mutation.isPending || clearing}
+            onClick={onClose}
+          >
+            <Trans>Cancel</Trans>
+          </Button>
+          <Button
+            form={id}
+            type="submit"
+            isPending={mutation.isPending || clearing}
+          >
+            <Trans>Save</Trans>
+          </Button>
         </>
-      ) : (
-        <>
-          {redirect}
-          {form}
-        </>
-      )}
+      }
+    >
+      {form}
       <StatusMessage ref={feedbackRef} tone={isError ? "error" : "muted"}>
-        {feedback === "saved" ? <Trans>Client settings saved.</Trans> : null}
-        {feedback === "cleared" ? <Trans>Client secret cleared.</Trans> : null}
         {feedback === "changed" ? (
           <Trans>
             This OAuth integration changed while you were editing it. Check it
@@ -415,6 +433,6 @@ export function OAuthClientForm({
           <Trans>Could not save the client settings. Try again.</Trans>
         ) : null}
       </StatusMessage>
-    </section>
+    </SettingsDialog>
   );
 }
