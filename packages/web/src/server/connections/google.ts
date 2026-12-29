@@ -85,21 +85,19 @@ export const googleProvider: Provider = {
     rejected: "Credential rejected. Sign in again in Settings.",
   },
   failure({ status }, { service }) {
+    const failure = (message: string) =>
+      new ClientError(message, undefined, status);
     if (status === 403)
-      return new ClientError(
+      return failure(
         `Access denied. Check ${service} permissions and enabled APIs in Settings.`,
       );
     if (status === 404)
-      return new ClientError("Not found. Check the IDs and connection.");
+      return failure("Not found. Check the IDs and connection.");
     if (status === 412)
-      return new ClientError(
-        "The event changed. Check the event before retrying.",
-      );
+      return failure("The event changed. Check the event before retrying.");
     if (status === 429 || status >= 500)
-      return new ClientError(
-        "Provider busy. Check the result before retrying later.",
-      );
-    return new ClientError(
+      return failure("Provider busy. Check the result before retrying later.");
+    return failure(
       "Request rejected. Check the inputs and account permissions.",
     );
   },

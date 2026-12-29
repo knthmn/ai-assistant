@@ -10,6 +10,7 @@ describe("shutDown", () => {
       start: vi.fn(),
       submit: vi.fn(),
       enqueue: vi.fn(),
+      withdraw: vi.fn(),
       state: vi.fn(),
       watch: vi.fn(),
       liveStatuses: vi.fn(),
@@ -58,6 +59,18 @@ describe("shutDown", () => {
       sandbox,
       timerScheduler,
       webhookDelivery,
+      watchCheck: {
+        stop: () => {
+          order.push("watchCheck");
+          return Promise.resolve();
+        },
+      },
+      watchDelivery: {
+        stop: () => {
+          order.push("watchDelivery");
+          return Promise.resolve();
+        },
+      },
       linkPreview,
       browserReminder: { stop: vi.fn() },
       agentLiveStatus: { stop: vi.fn() },
@@ -67,6 +80,8 @@ describe("shutDown", () => {
     expect(order).toEqual([
       "timers",
       "webhooks",
+      "watchCheck",
+      "watchDelivery",
       "linkPreviews",
       "agent",
       "sandbox",

@@ -40,6 +40,12 @@ import {
   type OAuthIntegrationRow,
 } from "@/server/oauth/store";
 import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
+import {
+  bold,
+  deleteSource,
+  changeRead,
+  watchesOf,
+} from "@/server/watches/store";
 
 type Outcome = Result<ConnectionResultDto, OAuthError>;
 type Rejection = Exclude<TokenCheck, { type: "ok" }>;
@@ -99,174 +105,204 @@ export class ConnectionService {
     const { database, oauthRuntime, oauth, secretCipher } = this.deps;
     if (action.action === "create") return this.#create(action, session);
     if (action.action === "connect") return this.#connect(action);
-    return oauthRuntime.run(action.id, async (): Promise<Outcome> => {
-      const row = database
-        .select()
+    const stale = (revision: number) =>
+      revision !== action.revision ||
+      (action.action === "disconnect" &&
+        (action.watchCount ?? 0) !== watchesOf(database, action.id).length);
+    if (action.action === "disconnect") {
+      const current = database
+        .select({ revision: integrations.revision })
         .from(integrations)
         .where(eq(integrations.id, action.id))
         .get();
-      const account = database
-        .select()
-        .from(accounts)
-        .where(eq(accounts.integrationId, action.id))
-        .get();
-      if (!row?.connection || row.deletedAt || !account)
-        return oauthError("OAUTH_NOT_FOUND", "Choose an existing connection.");
-      if (row.revision !== action.revision)
-        return oauthError(
-          "OAUTH_CHANGED",
-          "The connection changed. Reload Settings.",
-        );
-      const info = row.connection;
-      const { credential } = providers[info.provider];
-      const update = (values: Partial<OAuthIntegrationRow>) =>
-        database
-          .update(integrations)
-          .set({
-            ...values,
-            updatedAt: new Date(),
-            revision: row.revision + 1,
-            configurationVersion: row.configurationVersion + 1,
-          })
-          .where(eq(integrations.id, row.id))
-          .returning()
+      if (current && !stale(current.revision))
+        await this.deps.watchCheck.unregister(action.id);
+    }
+    const outcome = await oauthRuntime.run(
+      action.id,
+      async (): Promise<Outcome> => {
+        const row = database
+          .select()
+          .from(integrations)
+          .where(eq(integrations.id, action.id))
           .get();
-      const saveAccount = (values: Partial<typeof account>) =>
-        database
-          .update(accounts)
-          .set({ ...values, updatedAt: new Date() })
-          .where(eq(accounts.id, account.id))
-          .run();
-      database.delete(flows).where(eq(flows.integrationId, row.id)).run();
-      if (action.action === "disconnect") {
-        database.transaction(() => {
-          database.delete(accounts).where(eq(accounts.id, account.id)).run();
-          update({
-            deletedAt: new Date(),
-            encryptedClientSecret: null,
-            clientId: null,
-            description: "",
-            activeConfiguration: null,
-            scopes: [],
-          });
-        });
-        oauthRuntime.publish();
-        return ok({ revocationFailed: !(await oauth.revoke(row, account)) });
-      }
-      if (action.action === "rename") {
-        update({ description: action.name });
-        return ok({});
-      }
-      if (action.action === "token") {
-        if (credential.type !== "token")
-          return oauthError("OAUTH_INVALID", "This connection has no token.");
-        const checked = await credential.check(
-          this.deps.oauthHttp,
-          action.token,
-        );
-        if (checked.type !== "ok") return rejectedToken(checked);
-        if (checked.key !== account.identityKey)
+        const account = database
+          .select()
+          .from(accounts)
+          .where(eq(accounts.integrationId, action.id))
+          .get();
+        if (!row?.connection || row.deletedAt || !account)
           return oauthError(
-            "OAUTH_IDENTITY_MISMATCH",
-            "This token belongs to another connection.",
+            "OAUTH_NOT_FOUND",
+            "Choose an existing connection.",
           );
-        database.transaction(() => {
-          saveAccount({
-            name: checked.account,
-            encryptedAccessToken: secretCipher.encrypt(
-              action.token,
-              tokenIdentity(account.id, "access"),
-            ),
-            issuedAt: new Date(),
-            status: "connected",
-            lastError: null,
-            lastErrorAt: null,
-            tokenGeneration: account.tokenGeneration + 1,
+        if (stale(row.revision))
+          return oauthError(
+            "OAUTH_CHANGED",
+            "The connection changed. Reload Settings.",
+          );
+        const info = row.connection;
+        const { credential } = providers[info.provider];
+        const update = (values: Partial<OAuthIntegrationRow>) =>
+          database
+            .update(integrations)
+            .set({
+              ...values,
+              updatedAt: new Date(),
+              revision: row.revision + 1,
+              configurationVersion: row.configurationVersion + 1,
+            })
+            .where(eq(integrations.id, row.id))
+            .returning()
+            .get();
+        const saveAccount = (values: Partial<typeof account>) =>
+          database
+            .update(accounts)
+            .set({ ...values, updatedAt: new Date() })
+            .where(eq(accounts.id, account.id))
+            .run();
+        database.delete(flows).where(eq(flows.integrationId, row.id)).run();
+        if (action.action === "disconnect") {
+          database.transaction(() => {
+            database.delete(accounts).where(eq(accounts.id, account.id)).run();
+            for (const name of deleteSource(database, row.id))
+              this.deps.activity.append({
+                level: "info",
+                text: `Deleted the watch ${bold(name)} with its account.`,
+              });
+            update({
+              deletedAt: new Date(),
+              encryptedClientSecret: null,
+              clientId: null,
+              description: "",
+              activeConfiguration: null,
+              scopes: [],
+            });
           });
-          update({});
+          oauthRuntime.publish();
+          await this.deps.watchDelivery.withdraw({ connectionId: row.id });
+          return ok({ revocationFailed: !(await oauth.revoke(row, account)) });
+        }
+        if (action.action === "rename") {
+          update({ description: action.name });
+          return ok({});
+        }
+        if (action.action === "token") {
+          if (credential.type !== "token")
+            return oauthError("OAUTH_INVALID", "This connection has no token.");
+          const checked = await credential.check(
+            this.deps.oauthHttp,
+            action.token,
+          );
+          if (checked.type !== "ok") return rejectedToken(checked);
+          if (checked.key !== account.identityKey)
+            return oauthError(
+              "OAUTH_IDENTITY_MISMATCH",
+              "This token belongs to another connection.",
+            );
+          database.transaction(() => {
+            saveAccount({
+              name: checked.account,
+              encryptedAccessToken: secretCipher.encrypt(
+                action.token,
+                tokenIdentity(account.id, "access"),
+              ),
+              issuedAt: new Date(),
+              status: "connected",
+              lastError: null,
+              lastErrorAt: null,
+              tokenGeneration: account.tokenGeneration + 1,
+            });
+            update({});
+          });
+          oauthRuntime.publish();
+          return ok({});
+        }
+        if (action.action === "client" && credential.type !== "oauth")
+          return oauthError("OAUTH_INVALID", "This connection has no client.");
+        const current = connectionDto(row, account);
+        const requested =
+          action.action === "access"
+            ? supported(info.provider, action.access)
+            : info.access;
+        const newClient =
+          action.action === "client" && action.clientId !== row.clientId;
+        if (newClient && !action.clientSecret)
+          return oauthError("OAUTH_INVALID", "Enter the new client secret.");
+        const signIn =
+          newClient ||
+          (action.action === "access" &&
+            credential.type === "oauth" &&
+            (action.signIn || needsSignIn(current, requested)));
+        const access = { ...requested };
+        if (signIn) {
+          access.commands &&= info.access.commands;
+          for (const key of toolPermissions) access[key] &&= info.access[key];
+        }
+        const revoke =
+          newClient ||
+          (info.provider !== "outlook" &&
+            signIn &&
+            toolPermissions.some(
+              (key) =>
+                !requested[key] && (current.granted?.includes(key) ?? false),
+            ));
+        const changed = database.transaction(() => {
+          if (revoke)
+            saveAccount({
+              status: "reconnect",
+              lastError: "configuration_changed",
+              encryptedAccessToken: null,
+              encryptedRefreshToken: null,
+              tokenGeneration: account.tokenGeneration + 1,
+            });
+          else if (
+            action.action === "client" &&
+            action.clientSecret &&
+            (account.lastError === "client_rejected" ||
+              account.lastError === "secret_expired")
+          )
+            saveAccount({ lastError: null, retryAt: null, lastErrorAt: null });
+          if (info.access.commands && !access.commands)
+            saveAccount({ placeholder: newSecretPlaceholder() });
+          if (info.access.read !== access.read)
+            changeRead(database, row.id, access.read);
+          return update({
+            connection: {
+              ...info,
+              access,
+              requested,
+              ...(action.action === "client" &&
+              action.clientSecret &&
+              info.provider === "outlook"
+                ? { secretExpires: action.secretExpires }
+                : {}),
+            },
+            scopes:
+              credential.type === "oauth" ? credential.scopes(requested) : [],
+            ...(action.action === "client"
+              ? {
+                  clientId: action.clientId,
+                  encryptedClientSecret: action.clientSecret
+                    ? secretCipher.encrypt(
+                        action.clientSecret,
+                        clientIdentity(row.id),
+                      )
+                    : row.encryptedClientSecret,
+                }
+              : {}),
+          });
         });
         oauthRuntime.publish();
-        return ok({});
-      }
-      if (action.action === "client" && credential.type !== "oauth")
-        return oauthError("OAUTH_INVALID", "This connection has no client.");
-      const current = connectionDto(row, account);
-      const requested =
-        action.action === "access"
-          ? supported(info.provider, action.access)
-          : info.access;
-      const newClient =
-        action.action === "client" && action.clientId !== row.clientId;
-      if (newClient && !action.clientSecret)
-        return oauthError("OAUTH_INVALID", "Enter the new client secret.");
-      const signIn =
-        newClient ||
-        (action.action === "access" &&
-          credential.type === "oauth" &&
-          (action.signIn || needsSignIn(current, requested)));
-      const access = { ...requested };
-      if (signIn) {
-        access.commands &&= info.access.commands;
-        for (const key of toolPermissions) access[key] &&= info.access[key];
-      }
-      const revoke =
-        newClient ||
-        (info.provider !== "outlook" &&
-          signIn &&
-          toolPermissions.some(
-            (key) =>
-              !requested[key] && (current.granted?.includes(key) ?? false),
-          ));
-      const changed = database.transaction(() => {
-        if (revoke)
-          saveAccount({
-            status: "reconnect",
-            lastError: "configuration_changed",
-            encryptedAccessToken: null,
-            encryptedRefreshToken: null,
-            tokenGeneration: account.tokenGeneration + 1,
-          });
-        else if (
-          action.action === "client" &&
-          action.clientSecret &&
-          (account.lastError === "client_rejected" ||
-            account.lastError === "secret_expired")
-        )
-          saveAccount({ lastError: null, retryAt: null, lastErrorAt: null });
-        if (info.access.commands && !access.commands)
-          saveAccount({ placeholder: newSecretPlaceholder() });
-        return update({
-          connection: {
-            ...info,
-            access,
-            requested,
-            ...(action.action === "client" &&
-            action.clientSecret &&
-            info.provider === "outlook"
-              ? { secretExpires: action.secretExpires }
-              : {}),
-          },
-          scopes:
-            credential.type === "oauth" ? credential.scopes(requested) : [],
-          ...(action.action === "client"
-            ? {
-                clientId: action.clientId,
-                encryptedClientSecret: action.clientSecret
-                  ? secretCipher.encrypt(
-                      action.clientSecret,
-                      clientIdentity(row.id),
-                    )
-                  : row.encryptedClientSecret,
-              }
-            : {}),
-        });
-      });
-      oauthRuntime.publish();
-      if (revoke && !(await oauth.revoke(row, account)))
-        return ok({ revocationFailed: true });
-      if (!signIn) return ok({});
-      return oauth.beginFlow(changed, account.id, session);
-    });
+        if (revoke && !(await oauth.revoke(row, account)))
+          return ok({ revocationFailed: true });
+        if (!signIn) return ok({});
+        return oauth.beginFlow(changed, account.id, session);
+      },
+    );
+    this.deps.watchCheck.request(action.id);
+    this.deps.watchDelivery.notify();
+    return outcome;
   }
   #nextKey(provider: ConnectionProvider) {
     const prefix = `connection:${provider}/`;
