@@ -176,6 +176,7 @@
   --muted-foreground: var(--sidebar-muted-foreground);
   --border: var(--sidebar-border);
   --input: var(--sidebar-input);
+  --destructive: oklch(0.74 0.16 22);
   --primary: var(--sidebar-primary);
   --primary-foreground: var(--sidebar-primary-foreground);
   --ring: var(--sidebar-primary);

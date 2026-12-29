@@ -7,7 +7,7 @@ import {
   PencilIcon,
   SearchIcon,
 } from "lucide-react";
-import { type Ref, useRef } from "react";
+import { type Ref, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
+import { isPlainClick, type NavLinkClick } from "../-frame/navItems";
 import { MediaMenuItem } from "./MediaMenuItem";
 
 export function ThreadActions({
@@ -24,6 +25,7 @@ export function ThreadActions({
   onRename,
   onSearch,
   triggerRef,
+  row,
 }: {
   thread: ThreadSummaryDto;
   size?: "icon-adaptive" | "icon-touch";
@@ -31,16 +33,39 @@ export function ThreadActions({
   onRename?: (() => void) | undefined;
   onSearch?: (() => void) | undefined;
   triggerRef?: Ref<HTMLButtonElement> | undefined;
+  row?: {
+    label: string;
+    showTitle: () => boolean;
+    tabIndex: number;
+    onFocus: () => void;
+    onLinkClick: NavLinkClick | undefined;
+  };
 }) {
   const { t } = useLingui();
   const movesFocus = useRef(false);
+  const [fullTitle, setFullTitle] = useState(false);
   const archived = thread.archivedAt !== null;
   const archive = useMutation({
-    mutationFn: () =>
-      client.chat.updateThread({ id: thread.id, archived: !archived }),
-    onSuccess: () => {
+    mutationFn: (wasArchived: boolean) =>
+      client.chat.updateThread({ id: thread.id, archived: !wasArchived }),
+    onSuccess: (_, wasArchived) => {
       toast.success(
-        archived ? t`Unarchived the thread.` : t`Archived the thread.`,
+        wasArchived ? t`Unarchived the thread.` : t`Archived the thread.`,
+        {
+          action: {
+            label: t`Undo`,
+            onClick: () => {
+              void client.chat
+                .updateThread({ id: thread.id, archived: wasArchived })
+                .catch(() => {
+                  toast.error(
+                    t`Could not undo. Try again from the thread’s menu.`,
+                  );
+                });
+            },
+          },
+          classNames: { actionButton: "pointer-coarse:min-h-11" },
+        },
       );
       onArchiveChange?.();
     },
@@ -56,7 +81,10 @@ export function ThreadActions({
   return (
     <Menu
       onOpenChange={(open) => {
-        if (open) movesFocus.current = false;
+        if (open) {
+          movesFocus.current = false;
+          setFullTitle(row?.showTitle() ?? false);
+        }
       }}
     >
       <MenuTrigger
@@ -66,13 +94,25 @@ export function ThreadActions({
             type="button"
             variant="ghost"
             size={size}
-            aria-label={t`Thread actions`}
+            aria-label={row?.label ?? t`Thread actions`}
+            tabIndex={row?.tabIndex}
+            onFocus={row?.onFocus}
+            className={
+              row === undefined
+                ? undefined
+                : "w-7 text-muted-foreground opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            }
           />
         }
       >
         <EllipsisIcon aria-hidden />
       </MenuTrigger>
       <MenuPopup finalFocus={() => !movesFocus.current}>
+        {fullTitle && (
+          <p className="max-w-64 border-b px-2.5 pt-1.5 pb-2 text-xs wrap-anywhere text-muted-foreground">
+            {thread.title}
+          </p>
+        )}
         {onRename !== undefined && (
           <MenuItem
             onClick={() => {
@@ -96,10 +136,18 @@ export function ThreadActions({
             <Trans>Search in this thread</Trans>
           </MenuItem>
         )}
-        <MediaMenuItem scope={thread.id} />
+        <MediaMenuItem
+          scope={thread.id}
+          onClick={(event) => {
+            if (!isPlainClick(event)) return;
+            movesFocus.current = true;
+            row?.onLinkClick?.(event);
+          }}
+        />
         <MenuItem
+          disabled={archive.isPending}
           onClick={() => {
-            archive.mutate();
+            archive.mutate(archived);
           }}
         >
           {archived ? (

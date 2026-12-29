@@ -19,6 +19,7 @@ import { useTrackedHistory } from "./_app/-frame/mainChatReturn";
 import { MobileBar } from "./_app/-frame/MobileBar";
 import { visiblePageHeading } from "./_app/-frame/pageHeading";
 import { Sidebar } from "./_app/-frame/Sidebar";
+import { ThreadNavigation } from "./_app/-frame/ThreadNavigation";
 import { useChatSummary } from "./_app/-frame/useChatSummary";
 
 export const Route = createFileRoute("/_app")({
@@ -106,15 +107,17 @@ function AppFrame() {
   if (signedOut) return null;
 
   return (
-    <div className="flex h-dvh bg-background">
-      <Sidebar />
-      <div className="relative flex min-w-0 flex-1 flex-col">
-        <MobileBar />
-        <main className="relative min-h-0 flex-1 md:overflow-hidden">
-          <Outlet />
-        </main>
+    <ThreadNavigation>
+      <div className="flex h-dvh bg-background">
+        <Sidebar />
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <MobileBar />
+          <main className="relative min-h-0 flex-1 md:overflow-hidden">
+            <Outlet />
+          </main>
+        </div>
       </div>
-    </div>
+    </ThreadNavigation>
   );
 }
 
