@@ -279,7 +279,7 @@ describe("Connections", () => {
     show([{ ...notion, status: "reconnect" }]);
     expect(await screen.findByText("Notion rejected the token.")).toBeVisible();
     const dialog = await open("Replace token: Recipes");
-    expect(dialog.getByText(/Example workspace/)).toBeVisible();
+    expect(dialog.getByText(/Recipes/)).toBeVisible();
     fireEvent.change(dialog.getByLabelText("API token"), {
       target: { value: "other-token" },
     });

@@ -1,9 +1,9 @@
 import * as z from "zod";
 
 import { ClientError } from "./clients/contracts";
+import { createNotionClient, notionHeaders } from "./clients/notion";
 import type { Provider, RequestContext } from "./provider";
 
-export const notionHeaders = { "Notion-Version": "2026-12-01" };
 const host = "api.notion.com";
 const Bot = z.object({
   id: z.string().min(1),
@@ -15,6 +15,9 @@ const Bot = z.object({
   }),
 });
 const Rejection = z.object({ message: z.string() });
+const BlockLimit = z.object({
+  additional_data: z.object({ block_limit: z.literal("block_creation") }),
+});
 
 function isRead({ method, url }: RequestContext) {
   return (
@@ -42,7 +45,7 @@ export const notionProvider: Provider = {
   permissions: ["read", "write"],
   hosts: { notion: host },
   timeoutMs: { notion: 70_000 },
-  clients: {},
+  clients: { notion: createNotionClient },
   credential: {
     type: "token",
     async check(http, token) {
@@ -75,13 +78,28 @@ export const notionProvider: Provider = {
     return (waitSeconds(headers) ?? 2 ** attempt) * 1000;
   },
   failure({ status, headers, body }, context) {
+    const parsed = Rejection.safeParse(body);
+    const reason =
+      context.readable && parsed.success
+        ? parsed.data.message.slice(0, 4000)
+        : undefined;
+    if (status === 403 && BlockLimit.safeParse(body).success)
+      return new ClientError(
+        "The workspace has reached its block limit. The workspace owner can check the plan in Notion.",
+        reason,
+        status,
+      );
     if (status === 403)
       return new ClientError(
         `Notion refused the request. The user can check that "${capability(context)}" is on for this connection in Notion, under Configuration.`,
+        reason,
+        status,
       );
     if (status === 404)
       return new ClientError(
         `Not found, or not shared with ${context.ref}. The user can share the page in Notion, under Content access of the connection.`,
+        undefined,
+        status,
       );
     if (status === 409)
       return new ClientError(
@@ -99,12 +117,10 @@ export const notionProvider: Provider = {
           ? "Notion could not answer. Try again later."
           : `The result is unknown. ${context.readable ? "Check the page" : "Ask the user to check the page"} before trying again.`,
       );
-    const message = Rejection.safeParse(body);
     return new ClientError(
       "Notion rejected the input. Check it and try again.",
-      context.readable && message.success
-        ? message.data.message.slice(0, 4000)
-        : undefined,
+      reason,
+      status,
     );
   },
 };

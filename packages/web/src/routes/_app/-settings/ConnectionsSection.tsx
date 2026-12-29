@@ -629,10 +629,7 @@ function ConnectionDialog({
         {editingToken && (
           <div className="flex flex-col gap-5">
             {connection ? (
-              <ReplaceSteps
-                name={connection.name}
-                workspace={connection.account}
-              />
+              <ReplaceSteps name={connection.name} />
             ) : (
               <NotionSteps />
             )}

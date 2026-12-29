@@ -11,12 +11,13 @@ import type {
   ClientError,
   CreateClient,
   MailClient,
+  NotionClient,
 } from "./clients/contracts";
 
 export type Clients = {
   mail: MailClient;
   calendar: CalendarClient;
-  notion: never;
+  notion: NotionClient;
 };
 export type RequestContext = {
   ref: string;

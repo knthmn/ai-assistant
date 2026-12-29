@@ -10,6 +10,7 @@ export class ClientError extends Error {
   constructor(
     message: string,
     readonly untrusted?: string,
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -143,3 +144,46 @@ export interface CalendarClient {
     response: "accepted" | "declined" | "tentative",
   ): Promise<EventResult>;
 }
+export type NotionResult = Record<string, unknown>;
+export interface NotionClient {
+  search(input: {
+    query?: string;
+    type?: "page" | "database";
+    pageToken?: string;
+    limit?: number;
+  }): Promise<NotionResult>;
+  read(input: {
+    target: string;
+    comments?: boolean;
+    pageToken?: string;
+  }): Promise<NotionResult>;
+  query(input: {
+    database: string;
+    filter?: Record<string, unknown>;
+    sorts?: Record<string, unknown>[];
+    columns?: string[];
+    pageToken?: string;
+    limit?: number;
+  }): Promise<NotionResult>;
+  create(input: {
+    page?: string;
+    database?: string;
+    title?: string;
+    properties?: Record<string, unknown>;
+    content?: string;
+  }): Promise<NotionResult>;
+  edit(input: NotionEdit & { page: string }): Promise<NotionResult>;
+  comment(input: {
+    page?: string;
+    block?: string;
+    discussion?: string;
+    text: string;
+  }): Promise<NotionResult>;
+}
+export type NotionEdit = {
+  title?: string;
+  properties?: Record<string, unknown>;
+  replace?: { old: string; new: string; all?: boolean }[];
+  insert?: { content: string; position: "start" | "end" };
+  content?: string;
+};

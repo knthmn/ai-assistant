@@ -35,19 +35,12 @@ export function NotionSteps() {
     </ol>
   );
 }
-export function ReplaceSteps({
-  name,
-  workspace,
-}: {
-  name: string;
-  workspace: string;
-}) {
+export function ReplaceSteps({ name }: { name: string }) {
   return (
     <p className="text-sm">
       <Trans>
         <NotionPortalLink>In Notion</NotionPortalLink>, open the connection for{" "}
-        {name} in the workspace {workspace} and copy the API token from
-        Configuration.
+        {name} and copy the API token from Configuration.
       </Trans>
     </p>
   );
