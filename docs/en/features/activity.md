@@ -23,6 +23,8 @@ The assistant writes one short Markdown summary per task or workflow with the `l
 - warning: partly done, or something to look at,
 - failure (shown as Failed): the workflow did not complete.
 
+Each new entry also stores the [thread](threads.md) with your message that the work was used to respond to, or none, for example for scheduled work. Older entries have none.
+
 When a warning or a failure needs you now, the assistant also sends an attention message in the chat. For a background input that needs no action, the assistant can finish without an entry.
 
 The assistant searches the activity with `activity_search`. Agents cannot write to or search the activity. Activity is stored in the `activity` table of `persist/db/app.sqlite` and is not deleted automatically.

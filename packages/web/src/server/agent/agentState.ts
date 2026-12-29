@@ -37,16 +37,20 @@ export function rootWorking(view: ConversationView): boolean {
   return (inbox?.items ?? []).some((item) => item.mode !== "write");
 }
 
+export function workingConversations(graph: TaskGraph): Set<ConversationId> {
+  return new Set(
+    Object.values(graph.tasks)
+      .filter((node) => CONVERSATION_TASK_KINDS.has(node.kind))
+      .map((node) => node.conversationId),
+  );
+}
+
 export function agentsWorking(
   graph: TaskGraph,
   rootId: ConversationId,
 ): number {
-  const conversations = new Set<ConversationId>();
-  for (const node of Object.values(graph.tasks)) {
-    if (node.conversationId === rootId) continue;
-    if (!CONVERSATION_TASK_KINDS.has(node.kind)) continue;
-    conversations.add(node.conversationId);
-  }
+  const conversations = workingConversations(graph);
+  conversations.delete(rootId);
   return conversations.size;
 }
 

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, integer, snakeCase, text } from "drizzle-orm/sqlite-core";
 
 import { activityLevels } from "../../definitions/activity.defn";
+import { chatThreadTable } from "./chatThread.schema";
 
 export const activityTable = snakeCase.table(
   "activity",
@@ -9,6 +10,7 @@ export const activityTable = snakeCase.table(
     id: text().primaryKey(),
     level: text({ enum: activityLevels }).notNull(),
     text: text().notNull(),
+    threadId: text().references(() => chatThreadTable.id),
     sourceId: text().unique(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()

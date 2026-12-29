@@ -12,6 +12,8 @@ describe("shutDown", () => {
       enqueue: vi.fn(),
       state: vi.fn(),
       watch: vi.fn(),
+      liveStatuses: vi.fn(),
+      watchWork: vi.fn(),
       placedChatMessageIds: vi.fn(),
       abortConversation: vi.fn(),
       abortTask: vi.fn(),
@@ -58,6 +60,7 @@ describe("shutDown", () => {
       webhookDelivery,
       linkPreview,
       browserReminder: { stop: vi.fn() },
+      agentLiveStatus: { stop: vi.fn() },
       logger: pino({ level: "silent" }),
     });
 

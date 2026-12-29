@@ -54,7 +54,7 @@ import {
   createSecretsExtension,
 } from "@/server/agent/secretsExtension";
 import { createSkillsExtension } from "@/server/agent/skillsExtension";
-import { THREAD_NOT_FOUND_TEXT } from "@/server/agent/threadLabel";
+import { THREAD_NOT_FOUND_TEXT, threadLabel } from "@/server/agent/threadLabel";
 import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
@@ -95,6 +95,7 @@ export class AssistantService {
           this.#onAgentState(state);
         });
         this.#onAgentState(this.deps.agent.state(), true);
+        void this.deps.agentLiveStatus.start();
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
@@ -161,10 +162,23 @@ export class AssistantService {
         redactor: this.deps.redactor,
         logger: this.deps.logger,
       }),
-      createActivityExtension({ activity: this.deps.activity }),
+      createActivityExtension({
+        activity: this.deps.activity,
+        thread: this.deps.thread,
+      }),
       createAgentsExtension({
         hold: () => this.deps.sandbox.hold(),
         abortTask: (id) => this.deps.agent.abortTask(id),
+        threads: {
+          exists: (id) => this.deps.thread.exists(id),
+          label: (id) => {
+            const thread = this.deps.thread.get(id);
+            return thread === undefined ? id : threadLabel(thread);
+          },
+        },
+        onChange: () => {
+          this.deps.agentLiveStatus.refresh();
+        },
         redactor,
         logger: this.deps.logger,
       }),
@@ -227,6 +241,9 @@ export class AssistantService {
           (extension.tools ?? []).map((tool) => tool.name),
         ),
         redactor,
+        onChange: () => {
+          this.deps.agentLiveStatus.refresh();
+        },
       }),
     ];
   }

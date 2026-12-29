@@ -24,6 +24,7 @@ export const ActivityDto = z.object({
   id: z.uuid(),
   level: ActivityLevel,
   text: z.string(),
+  threadId: z.uuid().nullable(),
   createdAt: z.date(),
 });
 export type ActivityDto = z.infer<typeof ActivityDto>;

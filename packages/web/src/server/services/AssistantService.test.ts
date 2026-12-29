@@ -136,6 +136,7 @@ describe("AssistantService", () => {
       fauxToolCall("log_activity", {
         level: "info",
         text,
+        thread: "none",
       }),
       { stopReason: "toolUse" },
     );
@@ -887,6 +888,7 @@ describe("AssistantService", () => {
             action: "start",
             tier: "medium",
             name: "research",
+            thread: "none",
             message: "Find it",
           }),
           { stopReason: "toolUse" },
@@ -928,6 +930,7 @@ describe("AssistantService", () => {
           fauxToolCall("agent", {
             action,
             name: "trip",
+            thread: "none",
             message,
             ...(action === "start" ? { tier: "medium" } : {}),
           }),

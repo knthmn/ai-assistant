@@ -37,6 +37,7 @@ import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
+import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   createAgentsExtension,
   createInterruptExtension,
@@ -45,8 +46,8 @@ import {
   partialAnswer,
   SUBAGENT_RUN_EXTENSION_NAME,
   AGENT_REPORT_KIND,
-  AgentsDoc,
 } from "@/server/agent/agentsExtension";
+import { readAgentStatuses } from "@/server/agent/agentStatuses";
 import { ASSISTANT_EXTENSION_NAME } from "@/server/agent/assistantExtension";
 import { USER_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { createInstructionsExtension } from "@/server/agent/instructionsExtension";
@@ -60,6 +61,8 @@ import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
 import { FallbackState, tierModel, withTiers } from "@/server/models/tiers";
 
 const context = BACKGROUND_CONTEXT;
+const FLIGHTS_THREAD = "00000000-0000-4000-8000-000000000001";
+const TRAINS_THREAD = "00000000-0000-4000-8000-000000000002";
 const ESCAPED_SECRET = 'pa"ss\nword';
 
 function redact(text: string): string {
@@ -109,7 +112,12 @@ function toolNames(messages: Message[]): string[] {
 }
 
 function call(name: string, args: ToolCall["arguments"]) {
-  return fauxAssistantMessage(fauxToolCall(name, args), {
+  const withThread =
+    name === "agent" &&
+    ["start", "send", "interrupt"].some((action) => action === args["action"])
+      ? { thread: "none", ...args }
+      : args;
+  return fauxAssistantMessage(fauxToolCall(name, withThread), {
     stopReason: "toolUse",
   });
 }
@@ -369,6 +377,10 @@ describe("agent extension", () => {
         createAgentsExtension({
           abortTask: async (id) => {
             await harness?.abortTask(id, context);
+          },
+          threads: {
+            exists: (id) => id === FLIGHTS_THREAD || id === TRAINS_THREAD,
+            label: (id) => (id === FLIGHTS_THREAD ? "Flights" : "Trains"),
           },
           hold: () => {
             holds.active++;
@@ -1114,11 +1126,13 @@ describe("agent extension", () => {
               fauxToolCall("agent", {
                 action: "send",
                 name: "w",
+                thread: "none",
                 message: "long work",
               }),
               fauxToolCall("agent", {
                 action: "interrupt",
                 name: "w",
+                thread: "none",
                 message: "other",
               }),
             ],
@@ -1148,7 +1162,7 @@ describe("agent extension", () => {
         fauxToolCall("agent", {
           action,
           name: "w",
-          ...(message === undefined ? {} : { message }),
+          ...(message === undefined ? {} : { message, thread: "none" }),
         });
 
       async function idleAgent(steps: ReturnType<typeof step>[]) {
@@ -1736,7 +1750,7 @@ describe("agent extension", () => {
       after: { action: "status", name: "flights" },
     });
     const live =
-      /^flights \(medium\): working\. Working on "Comparing flights to Tokyo" for \d+ s\. Step: Checking prices with \[secret\] · using the browser \(east\.example\) \(for \d+ s\)\. Before: Searching flight sites\. Last task [^\n]+\. First task: Compare flights$/;
+      /^flights \(medium\): working\. Working on "Comparing flights to Tokyo" for \d+ s\. Step: Checking prices with \[secret\] · using the browser \(east\.example\) \(for \d+ s\)\. Before: Searching flight sites\. Thread: none\. Last task [^\n]+\. First task: Compare flights$/;
     let root = await open(await openNodeSqliteStorage(file));
     await say(root, "start");
     await expect.poll(() => childRequests.length).toBe(5);
@@ -1791,7 +1805,7 @@ describe("agent extension", () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await say(root, "show");
     expect((await toolResults(root)).at(-1)).toMatch(
-      /Working on "Run it" for \d+ s\. Step: running a command \(for \d+ s\)\. Last task /,
+      /Working on "Run it" for \d+ s\. Step: running a command \(for \d+ s\)\. Thread: none\. Last task /,
     );
 
     await say(root, "stop");
@@ -1800,11 +1814,175 @@ describe("agent extension", () => {
     await expect.poll(() => childRequests.at(-1)?.text).toBe("Answer only");
     await say(root, "fresh");
     expect((await toolResults(root)).at(-1)).toMatch(
-      /Working on "Answering" for \d+ s\. Step: none yet \(for \d+ s\)\. Last task /,
+      /Working on "Answering" for \d+ s\. Step: none yet \(for \d+ s\)\. Thread: none\. Last task /,
     );
     await expect
       .poll(() => reports(root), { timeout: 5000 })
       .toContain(report("job", "finished", "answered"));
+  });
+
+  describe("thread", () => {
+    async function threadOf(root: Conversation) {
+      const state = await harness?.snapshot(AgentsDoc, root.id, context);
+      const graph = await harness?.watchTaskGraph(context);
+      if (state === undefined || graph === undefined) {
+        throw new Error("The agent did not open");
+      }
+      const statuses = await readAgentStatuses(
+        harness as Harness,
+        state.agents,
+        graph.value,
+        redact,
+        context,
+      );
+      return statuses.map(({ name, threadId }) => ({ name, threadId }));
+    }
+
+    const start = {
+      action: "start",
+      tier: "medium",
+      name: "job",
+      message: "Do it",
+    };
+
+    it("moves a scheduled agent to the thread of a message that steers it, without a second agent", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      child = async () => {
+        await gate.promise;
+        return answer("done");
+      };
+      scriptMain({
+        scheduled: { ...start, thread: "none" },
+        ask: {
+          action: "send",
+          name: "job",
+          message: "Also this",
+          thread: FLIGHTS_THREAD,
+        },
+        show: { action: "status", name: "job" },
+        next: {
+          action: "send",
+          name: "job",
+          message: "Next week",
+          thread: "none",
+        },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "scheduled");
+      await expect.poll(() => childRequests.length).toBe(1);
+      expect(await threadOf(root)).toEqual([{ name: "job", threadId: null }]);
+
+      await say(root, "ask");
+      expect(await threadOf(root)).toEqual([
+        { name: "job", threadId: FLIGHTS_THREAD },
+      ]);
+      await say(root, "show");
+      expect((await toolResults(root)).at(-1)).toContain(". Thread: Flights");
+
+      gate.resolve(undefined);
+      await expect.poll(() => threadOf(root)).toEqual([]);
+
+      const second = Promise.withResolvers<undefined>();
+      child = async () => {
+        await second.promise;
+        return answer("done again");
+      };
+      await say(root, "next");
+      expect(await threadOf(root)).toEqual([{ name: "job", threadId: null }]);
+      second.resolve(undefined);
+      await expect.poll(() => threadOf(root)).toEqual([]);
+    });
+
+    it.each(["send", "interrupt"])(
+      "keeps the thread of the current work when %s gives none, until the thread action changes it",
+      async (action) => {
+        const gate = Promise.withResolvers<undefined>();
+        child = async () => {
+          await gate.promise;
+          return answer("done");
+        };
+        scriptMain({
+          ask: { ...start, thread: FLIGHTS_THREAD },
+          scheduled: {
+            action,
+            name: "job",
+            message: "Weekly check",
+            thread: "none",
+          },
+          move: { action: "thread", name: "job", thread: TRAINS_THREAD },
+          clear: { action: "thread", name: "job", thread: "none" },
+        });
+        const root = await open(new MemoryStorage());
+        await say(root, "ask");
+        await expect.poll(() => childRequests.length).toBe(1);
+
+        await say(root, "scheduled");
+        expect((await toolResults(root)).at(-1)).toContain(
+          "Its current work stays in the thread Flights until it finishes",
+        );
+        expect(await threadOf(root)).toEqual([
+          { name: "job", threadId: FLIGHTS_THREAD },
+        ]);
+
+        await say(root, "move");
+        expect(await threadOf(root)).toEqual([
+          { name: "job", threadId: TRAINS_THREAD },
+        ]);
+        await say(root, "clear");
+        expect((await toolResults(root)).at(-1)).toBe(
+          "The thread of job is now: none.",
+        );
+        expect(await threadOf(root)).toEqual([{ name: "job", threadId: null }]);
+
+        gate.resolve(undefined);
+        await expect.poll(() => threadOf(root)).toEqual([]);
+      },
+    );
+
+    it("stores the task of a new agent, so that later instructions can wait for it", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      child = async () => {
+        await gate.promise;
+        return answer("done");
+      };
+      scriptMain({ go: start });
+      const root = await open(new MemoryStorage());
+      await say(root, "go");
+      const state = await harness?.snapshot(AgentsDoc, root.id, context);
+      expect(state?.agents[0]?.lastReporter).toBeDefined();
+      gate.resolve(undefined);
+      await expect.poll(() => reports(root)).toHaveLength(1);
+    });
+
+    it("needs a thread for new work", async () => {
+      main = ({ text, messages }) =>
+        messages.at(-1)?.role === "toolResult"
+          ? answer(`ok: ${text}`)
+          : fauxAssistantMessage(fauxToolCall("agent", start), {
+              stopReason: "toolUse",
+            });
+      const root = await open(new MemoryStorage());
+      await say(root, "go");
+      expect((await toolResults(root))[0]).toMatch(/^start needs a thread\./);
+      expect(childRequests).toHaveLength(0);
+    });
+
+    it("needs a known thread or none", async () => {
+      scriptMain({
+        unknown: { ...start, thread: "main" },
+        wrong: { action: "cancel", name: "job", thread: "none" },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "unknown");
+      await say(root, "wrong");
+
+      const results = await toolResults(root);
+      expect(results[0]).toMatch(/^The thread does not exist\./);
+      expect(results[1]).toBe(
+        "Only start, send, interrupt and thread take a thread.",
+      );
+      expect(childRequests).toHaveLength(0);
+    });
   });
 
   it("lists agents with their state", async () => {
@@ -1847,7 +2025,7 @@ describe("agent extension", () => {
     expect(results).toContain("No agents.");
     expect(results).toContainEqual(
       expect.stringMatching(
-        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast\nslow \(medium\): working\. Working on "slow" for \d+ s\. Step: none yet \(for \d+ s\)\. Last task [^\n]+\. First task: slow$/,
+        /^fast \(medium\): idle \(send resumes it\)\. Last task [^\n]+\. First task: fast\nslow \(medium\): working\. Working on "slow" for \d+ s\. Step: none yet \(for \d+ s\)\. Thread: none\. Last task [^\n]+\. First task: slow$/,
       ),
     );
     expect(results).toContainEqual(

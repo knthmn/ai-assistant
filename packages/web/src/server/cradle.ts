@@ -20,6 +20,7 @@ import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { SecretCipher } from "@/server/secrets/encryption";
 import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { ActivityService } from "@/server/services/ActivityService";
+import type { AgentLiveStatusService } from "@/server/services/AgentLiveStatusService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
@@ -103,6 +104,7 @@ export type Cradle = {
   upload: UploadService;
   thumbnail: ThumbnailService;
   assistant: AssistantService;
+  agentLiveStatus: AgentLiveStatusService;
   auth: AuthService;
   webSettings: WebSettingsService;
   web: WebService;

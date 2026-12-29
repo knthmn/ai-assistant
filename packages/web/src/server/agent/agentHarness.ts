@@ -20,6 +20,8 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Logger } from "pino";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
+import { AgentsDoc } from "@/server/agent/agentRegistry";
 import {
   advanceChatHistory,
   type AgentState,
@@ -32,6 +34,7 @@ import {
   sameAgentState,
   agentsWorking,
 } from "@/server/agent/agentState";
+import { readAgentStatuses } from "@/server/agent/agentStatuses";
 import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
@@ -60,6 +63,8 @@ export type AgentHarness = {
   enqueue(draft: InputSubmissionDraft): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
+  liveStatuses(): Promise<AgentLiveStatusDto[]>;
+  watchWork(listener: () => void): () => void;
   placedChatMessageIds(): string[];
   abortConversation(id: ConversationId): Promise<void>;
   abortTask(id: TaskId): Promise<void>;
@@ -69,6 +74,7 @@ export type AgentHarness = {
 type Opened = {
   harness: Harness;
   root: Conversation;
+  graph: () => TaskGraph | undefined;
   state: () => AgentState;
   placed: () => string[];
   dispose: () => void;
@@ -95,6 +101,11 @@ export function createAgentHarness(options: {
   let published = IDLE_AGENT_STATE;
   let assistantExcluded: readonly string[] = [];
   const listeners = new Set<(state: AgentState) => void>();
+  const workListeners = new Set<() => void>();
+
+  function publishWork() {
+    for (const listener of workListeners) listener();
+  }
 
   function publish() {
     const next = active?.state() ?? IDLE_AGENT_STATE;
@@ -257,6 +268,7 @@ export function createAgentHarness(options: {
             if (call.kind !== "value") return;
             graph = call.value;
             schedule();
+            publishWork();
           },
           end: () => undefined,
         },
@@ -289,6 +301,7 @@ export function createAgentHarness(options: {
       };
     };
     return {
+      graph: () => graph,
       state,
       placed: () => [...history.placedIds],
       dispose,
@@ -364,6 +377,7 @@ export function createAgentHarness(options: {
     if (previous !== undefined && active !== previous) return;
     active = value;
     publish();
+    publishWork();
   }
 
   function getOpened(): Promise<Opened> {
@@ -456,6 +470,25 @@ export function createAgentHarness(options: {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    async liveStatuses() {
+      const graph = active?.graph();
+      if (active === undefined || graph === undefined) return [];
+      const { harness, root } = active;
+      const registered = await harness.snapshot(AgentsDoc, root.id, context);
+      return readAgentStatuses(
+        harness,
+        registered?.agents ?? [],
+        graph,
+        (text) => options.redactor.redact(text),
+        context,
+      );
+    },
+    watchWork(listener) {
+      workListeners.add(listener);
+      return () => {
+        workListeners.delete(listener);
       };
     },
     placedChatMessageIds() {

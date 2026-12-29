@@ -46,18 +46,21 @@ const entries: ActivityDto[] = [
     id: "019b0000-0000-7000-8000-000000000003",
     level: "failure",
     text: "Could not process the bill.",
+    threadId: null,
     createdAt: new Date("2026-01-03T12:30:00Z"),
   },
   {
     id: "019b0000-0000-7000-8000-000000000002",
     level: "warning",
     text: "Added the bill, but could not archive it.",
+    threadId: null,
     createdAt: new Date("2026-01-02T12:30:00Z"),
   },
   {
     id: "019b0000-0000-7000-8000-000000000001",
     level: "verbose",
     text: "Read **Receipt** from [the provider](https://example.com). ![scan](https://example.com/scan.png)",
+    threadId: null,
     createdAt: new Date("2026-01-01T12:30:00Z"),
   },
 ];

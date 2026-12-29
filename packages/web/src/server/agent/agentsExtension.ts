@@ -7,7 +7,6 @@ import {
   AssistantEntry,
   type ConversationId,
   configure,
-  defineDoc,
   defineExtension,
   defineTask,
   defineTool,
@@ -32,6 +31,12 @@ import { ModelTier } from "@/definitions/models.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { failedReplyNotice } from "@/server/agent/agentHarness";
 import {
+  type AgentRecord,
+  AgentsDoc,
+  agentTitle,
+  currentThread,
+} from "@/server/agent/agentRegistry";
+import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
 } from "@/server/agent/assistantExtension";
@@ -44,6 +49,12 @@ import {
   readLiveStatus,
 } from "@/server/agent/liveStatusExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
+import {
+  NO_THREAD,
+  parseWorkThread,
+  WORK_THREAD_DESCRIPTION,
+  WORK_THREAD_NOT_FOUND_TEXT,
+} from "@/server/agent/threadLabel";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
 import { WEBHOOKS_EXTENSION_NAME } from "@/server/agent/webhookExtension";
@@ -79,32 +90,6 @@ const EXCLUDED_EXTENSIONS = [
   WEBHOOKS_EXTENSION_NAME,
 ];
 export const AGENT_REPORT_TAG = "agent_report";
-
-type AgentRecord = {
-  name: string;
-  conversationId: ConversationId;
-  tier?: ModelTier;
-  oneOff?: boolean;
-  firstTask?: string;
-  title?: string;
-  lastSentAt?: number;
-  activeTask?: TaskId;
-  lastReporter?: TaskId;
-  interruptedBy?: TaskId;
-  cancelledThrough?: TaskId;
-  unreported?: { answer: EntryId } | { failure: string };
-  reportedAnswers: EntryId[];
-};
-
-export const AgentsDoc = defineDoc<{ agents: AgentRecord[] }>({
-  kind: "agent.registry",
-  version: 1,
-  scope: "conversation",
-  history: "latest",
-  fork: "initial",
-  checkpointWhen: () => false,
-  initial: () => ({ agents: [] }),
-});
 
 const terminal = <R>(
   outcome: { status: "completed"; result: R } | { status: "aborted" },
@@ -147,6 +132,14 @@ type AgentsDeps = {
 type ReporterDeps = AgentsDeps & {
   redactor: Pick<Redactor, "redact" | "redactPartial">;
   abortTask: (id: TaskId) => Promise<void>;
+};
+
+type AgentToolDeps = ReporterDeps & {
+  threads: {
+    exists: (id: string) => boolean;
+    label: (id: string) => string;
+  };
+  onChange?: () => void;
 };
 
 function recordTier(agent: AgentRecord | undefined): ModelTier {
@@ -424,18 +417,19 @@ function subagentInstructions(name: string, conversationId: number): string {
   ].join("\n");
 }
 
-export function createAgentsExtension(deps: ReporterDeps) {
+export function createAgentsExtension(deps: AgentToolDeps) {
   const reporter = createReporter(deps);
   const inTurn = createTurns();
 
   const tool = defineTool({
     name: "agent",
-    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, title, message: the task, optional oneOff), send (name, message: new instructions that the agent reads after its current tool calls, optional tier and title; also resumes a finished or cancelled agent), interrupt (name, message, optional title: stops the agent's running tool calls at once and gives it new instructions; it keeps its context and continues the same task), cancel (name: stops its work and running commands; it stays idle until send), status (name, or all agents without one, newest use first; shows the live status of working agents), peek (name, optional count and before: its latest tool calls and the start of the answer it is writing). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
+    description: `Manage background agents that work in parallel with you. Actions: start (name, tier, title, thread, message: the task, optional oneOff), send (name, thread, message: new instructions that the agent reads after its current tool calls, optional tier and title; also resumes a finished or cancelled agent), interrupt (name, thread, message, optional title: stops the agent's running tool calls at once and gives it new instructions; it keeps its context and continues the same task), thread (name, thread: changes the thread of its current work, without new instructions), cancel (name: stops its work and running commands; it stays idle until send), status (name, or all agents without one, newest use first; shows the live status of working agents), peek (name, optional count and before: its latest tool calls and the start of the answer it is writing). Starting returns at once. A report arrives as an input with an <${AGENT_REPORT_TAG}> block when an agent finishes or fails; the user does not see it. An agent remembers its earlier work.`,
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("start"),
         Type.Literal("send"),
         Type.Literal("interrupt"),
+        Type.Literal("thread"),
         Type.Literal("cancel"),
         Type.Literal("status"),
         Type.Literal("peek"),
@@ -467,7 +461,13 @@ export function createAgentsExtension(deps: ReporterDeps) {
           minLength: 1,
           maxLength: TITLE_MAX_LENGTH,
           description:
-            "For start, send and interrupt: a short label of the task, such as Comparing flights to Tokyo. status shows it while the agent works. send and interrupt keep the current title without one.",
+            "For start, send and interrupt: a short label of the task, such as Comparing flights to Tokyo. The user sees it while the agent works. send and interrupt keep the current title without one.",
+        }),
+      ),
+      thread: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description: `Required for start, send, interrupt and thread. ${WORK_THREAD_DESCRIPTION} It decides only where the user sees the agent's live status.`,
         }),
       ),
       message: Type.Optional(
@@ -503,6 +503,15 @@ export function createAgentsExtension(deps: ReporterDeps) {
         return failure("Only start, send and interrupt take a title.");
       }
       if (title === "") return failure("The title is empty.");
+      if (
+        args.thread !== undefined &&
+        action !== "start" &&
+        action !== "send" &&
+        action !== "interrupt" &&
+        action !== "thread"
+      ) {
+        return failure("Only start, send, interrupt and thread take a thread.");
+      }
       if (tier !== undefined && action !== "start" && action !== "send") {
         return failure("Only start and send take a tier.");
       }
@@ -535,7 +544,11 @@ export function createAgentsExtension(deps: ReporterDeps) {
               state === "working" && agent.oneOff !== true
                 ? describeLive(await liveStatus(api, agent, context))
                 : "";
-            return `${describeRecord(agent)}: ${state}${live}${describeUse(agent)}`;
+            const thread =
+              state === "working"
+                ? `. Thread: ${describeThread(await api.commit((tx) => threadNow(tx, agent), context), deps.threads.label)}`
+                : "";
+            return `${describeRecord(agent)}: ${state}${live}${thread}${describeUse(agent)}`;
           }),
         );
         return text(lines.join("\n"));
@@ -594,9 +607,29 @@ export function createAgentsExtension(deps: ReporterDeps) {
         );
       }
 
-      if (message === undefined) return failure(`${action} needs a message.`);
+      if (message === undefined && action !== "thread") {
+        return failure(`${action} needs a message.`);
+      }
       if (action !== "start" && existing === undefined) {
         return failure(`No agent named ${name}. Use start.`);
+      }
+      if (args.thread === undefined) {
+        return failure(`${action} needs a thread. ${WORK_THREAD_DESCRIPTION}`);
+      }
+      const threadId = parseWorkThread(args.thread, deps.threads.exists);
+      if (threadId === undefined) return failure(WORK_THREAD_NOT_FOUND_TEXT);
+      if (message === undefined) {
+        await api.commit(async (tx) => {
+          const state = await tx.doc(AgentsDoc, api.conversationId);
+          const agent = state.agents.find((entry) => entry.name === name);
+          if (agent === undefined) return;
+          agent.threadId = threadId;
+          delete agent.threadUntil;
+        }, context);
+        deps.onChange?.();
+        return text(
+          `The thread of ${name} is now: ${describeThread(threadId, deps.threads.label)}.`,
+        );
       }
       const interrupting =
         action === "interrupt" && existing !== undefined
@@ -639,13 +672,16 @@ export function createAgentsExtension(deps: ReporterDeps) {
             ...(oneOff === true ? { oneOff: true } : {}),
             firstTask: firstLine(message),
             ...(title === undefined ? {} : { title }),
+            threadId,
             lastSentAt: Date.now(),
             reportedAnswers: [],
           };
           state.agents.push(agent);
+          agent = state.agents.find((entry) => entry.name === name);
         } else if (agent !== undefined) {
           if (tier !== undefined) agent.tier = tier;
           if (title !== undefined) agent.title = title;
+          await setWorkThread(tx, agent, threadId);
           agent.lastSentAt = Date.now();
         }
         if (agent === undefined) return "missing" as const;
@@ -662,10 +698,22 @@ export function createAgentsExtension(deps: ReporterDeps) {
         );
         agent.lastReporter = reporterId;
         if (interrupts) agent.interruptedBy = reporterId;
-        return interrupts && pending !== undefined ? "pending" : "ok";
+        return {
+          status: interrupts && pending !== undefined ? "pending" : "ok",
+          kept:
+            threadId === null && agent.threadUntil !== undefined
+              ? (agent.threadId ?? null)
+              : null,
+        } as const;
       }, context);
+      if (typeof outcome !== "string") deps.onChange?.();
+      const status = typeof outcome === "string" ? outcome : outcome.status;
+      const kept =
+        typeof outcome === "string" || outcome.kept === null
+          ? ""
+          : ` Its current work stays in the thread ${deps.threads.label(outcome.kept)} until it finishes; use the thread action to change it now.`;
 
-      switch (outcome) {
+      switch (status) {
         case "noTier":
           return failure("start needs a tier.");
         case "taken":
@@ -676,18 +724,18 @@ export function createAgentsExtension(deps: ReporterDeps) {
           return failure(`No agent named ${name}. Use start.`);
         case "pending":
           return text(
-            `Interrupted ${name}. ${interrupting?.working === true ? `${interrupting.text} ` : ""}It had not read its latest instructions yet; it gets them together with these. Its report arrives when it finishes and covers the whole task.`,
+            `Interrupted ${name}. ${interrupting?.working === true ? `${interrupting.text} ` : ""}It had not read its latest instructions yet; it gets them together with these. Its report arrives when it finishes and covers the whole task.${kept}`,
           );
         case "ok":
           if (interrupting !== undefined) {
             return text(
-              `Interrupted ${name}. ${interrupting.text} Its report arrives when it finishes and covers the whole task.`,
+              `Interrupted ${name}. ${interrupting.text} Its report arrives when it finishes and covers the whole task.${kept}`,
             );
           }
           return text(
             action === "start"
               ? `Started ${name}. Its report arrives when it finishes.`
-              : `Sent to ${name}. Its report arrives when it finishes.`,
+              : `Sent to ${name}. Its report arrives when it finishes.${kept}`,
           );
       }
     },
@@ -985,6 +1033,39 @@ async function delivering(tx: Tx, reporter: TaskId): Promise<boolean> {
     return false;
   }
   return (task.state.checkpoint as ReporterState).phase === "deliver";
+}
+
+async function threadNow(tx: Tx, agent: AgentRecord): Promise<string | null> {
+  const held =
+    agent.threadUntil !== undefined &&
+    (await delivering(tx, agent.threadUntil));
+  return currentThread(agent, () => held);
+}
+
+async function setWorkThread(
+  tx: Tx,
+  agent: AgentRecord,
+  threadId: string | null,
+) {
+  const { lastReporter } = agent;
+  if (
+    threadId === null &&
+    lastReporter !== undefined &&
+    (await threadNow(tx, agent)) !== null &&
+    (await delivering(tx, lastReporter))
+  ) {
+    agent.threadUntil ??= lastReporter;
+    return;
+  }
+  agent.threadId = threadId;
+  delete agent.threadUntil;
+}
+
+function describeThread(
+  threadId: string | null,
+  label: (id: string) => string,
+): string {
+  return threadId === null ? NO_THREAD : label(threadId);
 }
 
 async function undelivered(
@@ -1370,7 +1451,7 @@ function liveStatus(
 ): Promise<LiveStatus | undefined> {
   return readLiveStatus(
     reader,
-    { ...agent, title: agent.title ?? agent.firstTask ?? agent.name },
+    { ...agent, title: agentTitle(agent) },
     context,
   );
 }
