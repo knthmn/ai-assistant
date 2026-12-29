@@ -11,6 +11,13 @@ import type { ThreadRef } from "@/definitions/thread.defn";
 import { orpc } from "@/lib/orpc";
 import { highlightTerms, matchPattern } from "@/lib/searchTerms";
 
+import {
+  isTopOverlay,
+  overlayValue,
+  withOverlay,
+  withoutOverlay,
+} from "./overlayHistory";
+
 export const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_KEY = "chatSearch";
 const NO_IDS: readonly string[] = [];
@@ -32,7 +39,7 @@ export function stepMatch(
 }
 
 function searchKeyOf(state: HistoryState): unknown {
-  return (state as Record<string, unknown>)[SEARCH_KEY];
+  return overlayValue(state, SEARCH_KEY);
 }
 
 export interface ChatSearch {
@@ -151,7 +158,7 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
       to: ".",
       search: (previous) => previous,
       resetScroll: false,
-      state: (previous) => ({ ...previous, [SEARCH_KEY]: created }),
+      state: (previous) => withOverlay(previous, SEARCH_KEY, created),
     });
   }, [navigate]);
 
@@ -161,8 +168,19 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
       token.current !== undefined &&
       searchKeyOf(router.history.location.state) === token.current;
     reset();
-    if (marked) router.history.back();
-  }, [router, reset]);
+    if (!marked) return;
+    if (isTopOverlay(router.history.location.state, SEARCH_KEY)) {
+      router.history.back();
+      return;
+    }
+    void navigate({
+      to: ".",
+      search: (previous) => previous,
+      resetScroll: false,
+      state: (previous) => withoutOverlay(previous, SEARCH_KEY),
+      replace: true,
+    });
+  }, [router, navigate, reset]);
 
   const change = useCallback(
     (value: string) => {

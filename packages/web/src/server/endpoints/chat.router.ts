@@ -302,7 +302,7 @@ export const chatRouter = {
       const { chatEvents, auth, thread } = context.cradle;
       const openedAt = Date.now();
       const signals = subscribeSignals(chatEvents, signal);
-      function summary(): ChatSummaryDto {
+      function summary() {
         return { mainUnread: thread.mainUnread(), threads: thread.list({}) };
       }
       let last = summary();
@@ -320,10 +320,10 @@ export const chatRouter = {
             continue;
           }
           const next = summary();
-          if (event === "heartbeat" || !isDeepStrictEqual(next, last)) {
-            last = next;
-            yield next;
-          }
+          const changed = !isDeepStrictEqual(next, last);
+          last = next;
+          if (changed) yield next;
+          else if (event === "heartbeat") yield { mainUnread: next.mainUnread };
         }
       } finally {
         await signals.close();

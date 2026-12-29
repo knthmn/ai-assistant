@@ -50,7 +50,7 @@ export function ThreadSwitcher({ children }: { children: ReactNode }) {
         setOpen(next);
       }}
     >
-      <PopoverTrigger className="flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 focus-ring outline-none hover:bg-muted pointer-coarse:h-11">
+      <PopoverTrigger className="flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 focus-ring outline-none hover:bg-muted focus-visible:ring-inset pointer-coarse:h-11">
         <span className="truncate">{children}</span>
         <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
         {unread > 0 && (

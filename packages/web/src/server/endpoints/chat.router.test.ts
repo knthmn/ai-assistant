@@ -626,7 +626,29 @@ describe("chatRouter.summary", () => {
     });
   });
 
-  it("sends the summary again on each heartbeat", async () => {
+  it("sends the threads when one becomes unread", async () => {
+    const { chatEvents, message, thread } = getContainer().cradle;
+    const created = thread.create({});
+    const next = await open();
+    await expect(next()).resolves.toMatchObject({
+      threads: [{ id: created.id, unread: false }],
+    });
+
+    message.append({
+      author: "assistant",
+      level: "normal",
+      text: "Done",
+      thread: created.id,
+    });
+    chatEvents.publish("chat", { type: "messageAdded" });
+
+    await expect(next()).resolves.toMatchObject({
+      mainUnread: false,
+      threads: [{ id: created.id, unread: true }],
+    });
+  });
+
+  it("sends only the unread state on a heartbeat without changes", async () => {
     vi.useFakeTimers();
     try {
       const next = await open();
@@ -634,10 +656,7 @@ describe("chatRouter.summary", () => {
 
       await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
 
-      await expect(next()).resolves.toEqual({
-        mainUnread: false,
-        threads: [],
-      });
+      await expect(next()).resolves.toEqual({ mainUnread: false });
     } finally {
       vi.useRealTimers();
     }

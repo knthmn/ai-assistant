@@ -1,17 +1,15 @@
 import { Link, type LinkProps, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, useId } from "react";
 
 export function PageHeader({
   title,
   headingId,
-  headingRef,
   wide = false,
   children,
 }: {
   title: ReactNode;
   headingId?: string;
-  headingRef?: Ref<HTMLHeadingElement>;
   wide?: boolean;
   children?: ReactNode;
 }) {
@@ -25,7 +23,6 @@ export function PageHeader({
       >
         <h1
           id={headingId}
-          ref={headingRef}
           tabIndex={-1}
           className="flex min-h-11 items-center ps-14 text-xl font-semibold text-balance outline-none md:min-h-0 md:ps-0 md:text-2xl"
         >
@@ -49,7 +46,7 @@ export function PageTabs({
       aria-label={label}
       className="-mx-4 overflow-x-auto border-b px-4 md:mx-0 md:px-0"
     >
-      <ul className="flex gap-5">{children}</ul>
+      <ul className="flex gap-4 sm:gap-5">{children}</ul>
     </nav>
   );
 }

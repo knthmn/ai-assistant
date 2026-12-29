@@ -251,6 +251,7 @@ export function useChatStream(options: {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", reconnectNow);
       stop.abort();
+      setMainRead(undefined);
       setLastStreamEnd(Date.now());
     };
   }, [options.enabled]);

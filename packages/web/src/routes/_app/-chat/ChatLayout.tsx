@@ -56,7 +56,7 @@ export function ChatLayout() {
       mainMessages.at(-1)?.id,
       ...(threads.data ?? []).map((entry) => entry.lastMessageId),
     ]),
-    enabled: main.data !== undefined && !threads.isPending,
+    enabled: main.data !== undefined && !threads.isPending && !covered,
   });
 
   const media = useSearch({

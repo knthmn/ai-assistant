@@ -99,6 +99,51 @@ test.describe("Browser panel", () => {
   });
 });
 
+test.describe("Browser beside the chat", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("stays open while the user switches threads", async ({ page }) => {
+    await page.goto("/?browser=true");
+    await waitForHydration(page);
+    const navigation = page.getByRole("navigation", { name: "Main" });
+
+    await navigation.getByRole("link", { name: "New thread" }).click();
+    await expect(page).toHaveURL("/threads/new?browser=true");
+    await navigation.getByRole("link", { name: /^Main chat/ }).click();
+    await expect(page).toHaveURL("/?browser=true");
+  });
+
+  test("closes the browser and keeps a later search open", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    await page.getByRole("link", { name: "Browser" }).click();
+    await expect(page).toHaveURL("/?browser=true");
+    await page.getByRole("button", { name: "Search in the chat" }).click();
+
+    await page.getByRole("button", { name: "Close browser" }).click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("searchbox")).toBeVisible();
+    await page.getByRole("button", { name: "Close search" }).click();
+    await expect(page.getByRole("searchbox")).toBeHidden();
+    await expect(page).toHaveURL("/");
+  });
+
+  test("closes the search and keeps a later browser open", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Search in the chat" }).click();
+    await expect(page.getByRole("searchbox")).toBeFocused();
+    await page.getByRole("link", { name: "Browser" }).click();
+    await expect(page).toHaveURL("/?browser=true");
+
+    await page.getByRole("button", { name: "Close search" }).click();
+    await expect(page.getByRole("searchbox")).toBeHidden();
+    await expect(page).toHaveURL("/?browser=true");
+    await page.getByRole("button", { name: "Close browser" }).click();
+    await expect(page).toHaveURL("/");
+  });
+});
+
 test.describe("Browser viewer files", () => {
   test("gives viewer responses their own strict CSP", async ({ request }) => {
     const missing = await request.get("/api/browser/viewer/index.html");

@@ -547,6 +547,32 @@ test.describe("Phone navigation", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("keeps main unread while the browser covers it", async ({ page }) => {
+    markEverythingRead();
+    const text = `Behind the browser ${randomUUID().slice(0, 8)}`;
+    seedMessage(text);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (/markThreadRead|chat\/stream/.test(request.url())) {
+        requests.push(request.url());
+      }
+    });
+    await page.goto("/?browser=true");
+    await waitForHydration(page);
+    const back = page.getByRole("button", {
+      name: "Main chat, unread messages",
+    });
+    await expect(back).toBeVisible();
+    await expect(page.getByText(text)).toBeAttached();
+    expect(requests).toEqual([]);
+
+    await back.click();
+    await expect(page.getByText(text)).toBeInViewport();
+    await expect
+      .poll(() => requests.filter((url) => url.includes("markThreadRead")))
+      .not.toHaveLength(0);
+  });
+
   test("returns the focus after search and rename", async ({ page }) => {
     const threadId = seedThread(`Actions ${randomUUID().slice(0, 8)}`);
     await page.goto(`/threads/${threadId}`);
@@ -585,6 +611,36 @@ test.describe("Phone navigation", () => {
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);
   });
+});
+
+test.describe("Going back on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  for (const way of ["arrow", "system Back"]) {
+    test(`goes to main from a thread in the full list with the ${way}`, async ({
+      page,
+    }) => {
+      const title = `Listed ${randomUUID().slice(0, 8)}`;
+      seedThread(title);
+      await page.goto("/settings/general");
+      await waitForHydration(page);
+      await openNavigation(page);
+      await page.getByRole("link", { name: /^Main chat/ }).click();
+      await expect(page).toHaveURL("/");
+      const list = await openThreadList(page);
+      await list.getByRole("link", { name: title }).click();
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+
+      await (way === "arrow" ? returnToMainChat(page) : page.goBack());
+      await expect(page).toHaveURL("/");
+      await expect(
+        page.getByRole("button", { name: "Open menu" }),
+      ).toBeVisible();
+
+      await page.goBack();
+      await expect(page).toHaveURL("/settings/general");
+    });
+  }
 });
 
 test.describe("Collapsed sidebar", () => {

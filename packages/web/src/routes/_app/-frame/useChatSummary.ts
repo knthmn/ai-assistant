@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
 import { setNavigationState } from "../-chat/chatSession";
@@ -30,6 +31,7 @@ export function useChatSummary(enabled: boolean) {
         };
         stop.signal.addEventListener("abort", abortAttempt);
         let watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
+        let threads: readonly ThreadSummaryDto[] | undefined;
         try {
           const events = await client.chat.summary(undefined, {
             signal: attempt.signal,
@@ -37,7 +39,10 @@ export function useChatSummary(enabled: boolean) {
           for await (const event of events) {
             clearTimeout(watchdog);
             watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
-            setNavigationState(event);
+            threads = event.threads ?? threads;
+            if (threads !== undefined) {
+              setNavigationState({ mainUnread: event.mainUnread, threads });
+            }
           }
         } catch {
           if (stop.signal.aborted) return;

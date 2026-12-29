@@ -2,8 +2,10 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MessageDto } from "@/definitions/message.defn";
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import {
+  anyUnread,
   attachments,
   cancelReply,
   clearChatSession,
@@ -198,5 +200,26 @@ describe("chat session", () => {
     expect(scrollPositions.size).toBe(0);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:1");
     Reflect.deleteProperty(URL, "revokeObjectURL");
+  });
+});
+
+describe("anyUnread", () => {
+  function thread(unread: boolean, archivedAt: Date | null) {
+    return {
+      id: "0198f2a0-0000-7000-8000-0000000000aa",
+      unread,
+      archivedAt,
+    } as ThreadSummaryDto;
+  }
+
+  it("counts main and open threads, but not archived threads", () => {
+    expect(anyUnread(undefined)).toBe(false);
+    expect(anyUnread({ mainUnread: true, threads: [] })).toBe(true);
+    expect(
+      anyUnread({ mainUnread: false, threads: [thread(true, null)] }),
+    ).toBe(true);
+    expect(
+      anyUnread({ mainUnread: false, threads: [thread(true, new Date(0))] }),
+    ).toBe(false);
   });
 });

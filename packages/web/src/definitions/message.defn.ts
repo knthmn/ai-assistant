@@ -157,6 +157,6 @@ export type ChatEventDto = z.infer<typeof ChatEventDto>;
 
 export const ChatSummaryDto = z.object({
   mainUnread: z.boolean(),
-  threads: z.array(ThreadSummaryDto),
+  threads: z.array(ThreadSummaryDto).optional(),
 });
 export type ChatSummaryDto = z.infer<typeof ChatSummaryDto>;

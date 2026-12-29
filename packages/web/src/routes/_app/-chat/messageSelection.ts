@@ -18,11 +18,17 @@ import {
   toggleSelected,
   useSelectedMessages,
 } from "./chatSession";
+import {
+  isTopOverlay,
+  overlayValue,
+  withOverlay,
+  withoutOverlay,
+} from "./overlayHistory";
 
 const SELECTION_KEY = "messageSelection";
 
 function selectionKeyOf(state: HistoryState): unknown {
-  return (state as Record<string, unknown>)[SELECTION_KEY];
+  return overlayValue(state, SELECTION_KEY);
 }
 
 export function selectionText(
@@ -78,7 +84,18 @@ export function useMessageSelection(
     function leave() {
       const marked = markedHere(router.history.location.state);
       clearSelection(chatKey);
-      if (marked) router.history.back();
+      if (!marked) return;
+      if (isTopOverlay(router.history.location.state, SELECTION_KEY)) {
+        router.history.back();
+        return;
+      }
+      void navigate({
+        to: ".",
+        search: (previous) => previous,
+        resetScroll: false,
+        state: (previous) => withoutOverlay(previous, SELECTION_KEY),
+        replace: true,
+      });
     }
     return {
       start: (messageId: string) => {
@@ -87,7 +104,7 @@ export function useMessageSelection(
           to: ".",
           search: (previous) => previous,
           resetScroll: false,
-          state: (previous) => ({ ...previous, [SELECTION_KEY]: token }),
+          state: (previous) => withOverlay(previous, SELECTION_KEY, token),
         });
       },
       toggle: (messageId: string) => {

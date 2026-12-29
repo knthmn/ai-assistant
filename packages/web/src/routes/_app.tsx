@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
 import { registerServiceWorker } from "@/lib/push";
 
+import { useChatCovered } from "./_app/-browser/browserPanelState";
 import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
 import { addSharedContent } from "./_app/-chat/sharedContent";
 import { useTrackedHistory } from "./_app/-frame/mainChatReturn";
@@ -32,7 +33,8 @@ function AppFrame() {
   const navigate = useNavigate();
   const inChat =
     useMatch({ from: "/_app/_chat", shouldThrow: false }) !== undefined;
-  useChatSummary(!inChat);
+  const covered = useChatCovered();
+  useChatSummary(!inChat || covered);
   useTrackedHistory();
   const { t, i18n } = useLingui();
   const attentionChannel = t`Messages that need attention`;

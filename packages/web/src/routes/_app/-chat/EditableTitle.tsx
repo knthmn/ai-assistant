@@ -49,16 +49,20 @@ export function EditableTitle({
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const startedHere = useRef(false);
   const composition = useCompositionGuard();
   useEffect(() => {
     if (editing) {
       inputRef.current?.focus();
       inputRef.current?.select();
-    } else if (returnFocus.current) {
-      returnFocus.current = false;
-      if (buttonRef.current === null) focusActions();
-      else buttonRef.current.focus();
+      return;
     }
+    const button = startedHere.current ? buttonRef.current : null;
+    startedHere.current = false;
+    if (!returnFocus.current) return;
+    returnFocus.current = false;
+    if (button === null) focusActions();
+    else button.focus();
   }, [editing, focusActions]);
   const rename = useMutation({
     mutationFn: (input: { id: string; title: string }) =>
@@ -150,6 +154,7 @@ export function EditableTitle({
           aria-label={t`Rename thread`}
           className="shrink-0"
           onClick={() => {
+            startedHere.current = true;
             onEditingChange(true);
           }}
         >

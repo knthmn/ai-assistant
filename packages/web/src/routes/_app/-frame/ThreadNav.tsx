@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { PlusIcon, SpoolIcon } from "lucide-react";
 
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import { useNavigationState } from "../-chat/chatSession";
+import { threadsOptions } from "../-chat/chatView";
 import { ThreadTitle, UnreadDot } from "../-chat/ThreadTitle";
 import { NAV_ROW_CLASS, type NavLinkClick } from "./navItems";
 
@@ -20,7 +22,8 @@ export function ThreadNav({
   replace?: boolean;
 }) {
   const { t } = useLingui();
-  const threads = useNavigationState()?.threads;
+  const loaded = useQuery({ ...threadsOptions, enabled: false });
+  const threads = useNavigationState()?.threads ?? loaded.data;
   const open = threads?.filter((thread) => thread.archivedAt === null) ?? [];
   const unread = open.filter((thread) => thread.unread);
   const others = open.filter((thread) => !thread.unread);
@@ -79,7 +82,26 @@ export function ThreadNav({
         </Link>
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto p-1">
-        {threads === undefined ? (
+        {threads === undefined && loaded.isError && !loaded.isFetching ? (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-2 px-3 py-2"
+          >
+            <p className="text-sm">
+              <Trans>Could not load the threads.</Trans>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              onClick={() => {
+                void loaded.refetch();
+              }}
+            >
+              <Trans>Try again</Trans>
+            </Button>
+          </div>
+        ) : threads === undefined ? (
           <div role="status" aria-label={t`Loading threads…`}>
             {SKELETON_WIDTHS.map((width) => (
               <span

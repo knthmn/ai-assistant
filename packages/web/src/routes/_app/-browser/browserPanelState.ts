@@ -8,15 +8,16 @@ import {
 } from "@tanstack/react-router";
 import { type MouseEvent, useCallback } from "react";
 
+import {
+  isTopOverlay,
+  withOverlay,
+  withoutOverlay,
+} from "../-chat/overlayHistory";
 import { useMediaQuery } from "../-chat/useMediaQuery";
 import { BROWSER_BESIDE_QUERY } from "../-frame/breakpoints";
 import { isPlainClick, type NavLinkClick } from "../-frame/navItems";
 
 const OPENED_KEY = "browserOpened";
-
-function openedInChat(state: HistoryState): boolean {
-  return (state as Record<string, unknown>)[OPENED_KEY] === true;
-}
 
 export function useBrowserOpen(): boolean {
   return useSearch({
@@ -34,13 +35,15 @@ export function useCloseBrowser() {
   const router = useRouter();
   const navigate = useNavigate();
   return useCallback(() => {
-    if (openedInChat(router.history.location.state)) {
+    if (isTopOverlay(router.history.location.state, OPENED_KEY)) {
       router.history.back();
       return;
     }
     void navigate({
       to: ".",
       search: (previous) => ({ ...previous, browser: undefined }),
+      state: (previous) => withoutOverlay(previous, OPENED_KEY),
+      resetScroll: false,
       replace: true,
     });
   }, [router, navigate]);
@@ -66,10 +69,8 @@ export function useBrowserLink(onLinkClick?: NavLinkClick) {
           ...previous,
           browser: open ? undefined : true,
         }),
-        state: (previous: HistoryState) => ({
-          ...previous,
-          [OPENED_KEY]: true,
-        }),
+        state: (previous: HistoryState) =>
+          withOverlay(previous, OPENED_KEY, true),
       }
     : { to: "/", search: { browser: true } };
   function onClick(event: MouseEvent<HTMLAnchorElement>) {

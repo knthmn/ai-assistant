@@ -11,6 +11,7 @@ import {
 } from "@/definitions/browser.defn";
 import { client } from "@/lib/orpc";
 
+import { anyUnread, useNavigationState } from "../-chat/chatSession";
 import { useCloseBrowser } from "./browserPanelState";
 
 const VIEWER_URL = `${VIEWER_PATH_PREFIX}index.html?${new URLSearchParams({
@@ -28,6 +29,7 @@ const VIEWER_URL = `${VIEWER_PATH_PREFIX}index.html?${new URLSearchParams({
 
 export function BrowserPanel({ backLabel }: { backLabel: string }) {
   const close = useCloseBrowser();
+  const unread = anyUnread(useNavigationState());
   const { t } = useLingui();
   const status = useQuery({
     queryKey: ["browser", "status"],
@@ -110,9 +112,18 @@ export function BrowserPanel({ backLabel }: { backLabel: string }) {
           type="button"
           variant="ghost"
           className="h-11 xl:hidden"
+          aria-label={unread ? t`${backLabel}, unread messages` : undefined}
           onClick={close}
         >
-          <ArrowLeftIcon aria-hidden className="size-5" />
+          <span className="relative">
+            <ArrowLeftIcon aria-hidden className="size-5" />
+            {unread && (
+              <span
+                aria-hidden
+                className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+              />
+            )}
+          </span>
           {backLabel}
         </Button>
         <h2

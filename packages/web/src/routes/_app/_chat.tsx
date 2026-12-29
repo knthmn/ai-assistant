@@ -9,8 +9,16 @@ import { ChatLayout } from "./-chat/ChatLayout";
 import { MEDIA_FROM_LIST } from "./-chat/mediaViewerControls";
 
 export const Route = createFileRoute("/_app/_chat")({
-  head: () => ({
-    meta: [{ title: getI18n()._(msg`Chat · AI Assistant`) }],
+  head: ({ match }) => ({
+    meta: [
+      {
+        title: getI18n()._(
+          match.search.browser === true
+            ? msg`Browser · AI Assistant`
+            : msg`Chat · AI Assistant`,
+        ),
+      },
+    ],
   }),
   validateSearch: z.object({
     media: z.uuid().toLowerCase().optional(),
