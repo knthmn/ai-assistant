@@ -10,11 +10,13 @@ import type {
 
 import { googleProvider } from "./google";
 import { notionProvider } from "./notion";
+import { outlookProvider } from "./outlook";
 import type { OAuthCredential, Provider } from "./provider";
 
 export const providers: Record<ConnectionProvider, Provider> = {
   google: googleProvider,
   notion: notionProvider,
+  outlook: outlookProvider,
 };
 export function oauthCredential(provider: ConnectionProvider): OAuthCredential {
   const { credential } = providers[provider];
@@ -30,6 +32,20 @@ export function connectionDto(
   if (!info) throw new Error("Expected a connection");
   const { access } = info;
   const provider = providers[info.provider];
+  const granted =
+    provider.credential.type === "oauth"
+      ? provider.credential.grantedKeys(account.grantedScopes)
+      : [];
+  const partial =
+    info.provider === "outlook"
+      ? granted.filter((key) =>
+          apiServices.some(
+            (service) =>
+              provider.hosts[service] !== undefined &&
+              !provider.granted(account.grantedScopes, service, key),
+          ),
+        )
+      : [];
   return {
     id: row.id,
     revision: row.revision,
@@ -38,7 +54,18 @@ export function connectionDto(
     name: row.description || account.name,
     account: account.name,
     access,
-    status: account.lastError === "client_rejected" ? "client" : account.status,
+    ...(provider.personal
+      ? { personal: provider.personal(account.identityKey) }
+      : {}),
+    ...(info.secretExpires ? { secretExpires: info.secretExpires } : {}),
+    status:
+      account.lastError === "admin_required"
+        ? "approval"
+        : account.lastError === "secret_expired"
+          ? "expired"
+          : account.lastError === "client_rejected"
+            ? "client"
+            : account.status,
     missing: apiServices.filter(
       (service) =>
         provider.hosts[service] !== undefined &&
@@ -51,7 +78,8 @@ export function connectionDto(
     ...(provider.credential.type === "oauth"
       ? {
           clientId: row.clientId ?? "",
-          granted: provider.credential.grantedKeys(account.grantedScopes),
+          granted,
+          ...(partial.length ? { partial } : {}),
         }
       : {}),
   };

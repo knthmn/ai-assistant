@@ -2,6 +2,7 @@ import {
   createLocalJWKSet,
   jwtVerify,
   type JSONWebKeySet,
+  type JWK,
   type JWTPayload,
 } from "jose";
 
@@ -112,12 +113,21 @@ function jwks(value: unknown): JSONWebKeySet {
   return value as JSONWebKeySet;
 }
 
+export type ValidateIssuer = (
+  payload: JWTPayload,
+  key: JWK | undefined,
+) => boolean;
+type IdentityInput = {
+  clientId: string;
+  nonce?: string;
+  validateIssuer?: ValidateIssuer | undefined;
+};
 async function resolveOidc(
   configuration: OAuthConfiguration & {
     identity: Extract<OAuthConfiguration["identity"], { type: "oidc" }>;
   },
   tokens: OAuthTokenSet,
-  input: { clientId: string; nonce?: string },
+  input: IdentityInput,
   http: OAuthHttp,
 ): Promise<OAuthResolvedIdentity> {
   if (tokens.idToken === null) invalid();
@@ -132,17 +142,14 @@ async function resolveOidc(
   }
   try {
     const template = configuration.identity.issuerTemplateClaims.length > 0;
-    const verified = await jwtVerify(
-      tokens.idToken,
-      createLocalJWKSet(jwks(response.body)),
-      {
-        algorithms: configuration.identity.algorithms,
-        audience: input.clientId,
-        ...(template ? {} : { issuer: configuration.identity.issuer }),
-        clockTolerance: 60,
-        maxTokenAge: 600,
-      },
-    );
+    const keys = jwks(response.body);
+    const verified = await jwtVerify(tokens.idToken, createLocalJWKSet(keys), {
+      algorithms: configuration.identity.algorithms,
+      audience: input.clientId,
+      ...(template ? {} : { issuer: configuration.identity.issuer }),
+      clockTolerance: 60,
+      maxTokenAge: 600,
+    });
     validateAudience(verified.payload, input.clientId);
     if (input.nonce !== undefined && verified.payload["nonce"] !== input.nonce)
       invalid();
@@ -159,6 +166,16 @@ async function resolveOidc(
         )
       : configuration.identity.issuer;
     if (verified.payload.iss !== issuer) invalid();
+    if (input.validateIssuer) {
+      const { kid } = verified.protectedHeader;
+      const matches = keys.keys.filter((key) => key.kid === kid);
+      if (
+        !kid ||
+        matches.length !== 1 ||
+        !input.validateIssuer(verified.payload, matches[0])
+      )
+        invalid();
+    }
     const subject = subjectFrom(
       verified.payload,
       configuration.identity.subjectPath,
@@ -203,7 +220,7 @@ async function resolveUserinfo(
 export function resolveIdentity(
   configuration: OAuthConfiguration,
   tokens: OAuthTokenSet,
-  input: { clientId: string; nonce?: string },
+  input: IdentityInput,
   http: OAuthHttp,
 ): Promise<OAuthResolvedIdentity> {
   if (configuration.identity.type === "none") {

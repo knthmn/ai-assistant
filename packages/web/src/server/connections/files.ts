@@ -5,8 +5,11 @@ import { basename, join } from "node:path";
 
 import { WORKSPACE_VM_DIR } from "@/server/sandbox/vmPaths";
 
-import { ClientError, type FileData } from "./clients/contracts";
-import { maxAttachmentBytes } from "./clients/googleMail";
+import {
+  ClientError,
+  maxAttachmentBytes,
+  type FileData,
+} from "./clients/contracts";
 
 const directory =
   constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;

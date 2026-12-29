@@ -6,9 +6,9 @@ import {
   OAuthRevisionInput,
 } from "./oauth.defn.ts";
 
-export const connectionProviders = ["google", "notion"] as const;
+export const connectionProviders = ["google", "notion", "outlook"] as const;
 export type ConnectionProvider = (typeof connectionProviders)[number];
-export const oauthProviders = ["google"] as const;
+export const oauthProviders = ["google", "outlook"] as const;
 export const tokenProviders = ["notion"] as const;
 export const ConnectionAccess = z.object({
   read: z.boolean(),
@@ -33,9 +33,12 @@ export const ConnectionDto = OAuthRevisionInput.extend({
   name: z.string(),
   account: z.string(),
   clientId: z.string().optional(),
+  personal: z.boolean().optional(),
+  secretExpires: z.iso.date().optional(),
   access: ConnectionAccess,
-  status: z.enum(["connected", "reconnect", "client"]),
+  status: z.enum(["connected", "reconnect", "client", "expired", "approval"]),
   missing: z.array(z.enum(apiServices)),
+  partial: z.array(z.enum(toolPermissions)).optional(),
   granted: z.array(z.enum(toolPermissions)).optional(),
 });
 export type ConnectionDto = z.infer<typeof ConnectionDto>;
@@ -45,6 +48,7 @@ export const ConnectionListDto = z.object({
 });
 export type ConnectionListDto = z.infer<typeof ConnectionListDto>;
 const client = OAuthClientInput.pick({ clientId: true }).extend({
+  secretExpires: ConnectionDto.shape.secretExpires,
   clientSecret: z
     .string()
     .trim()
@@ -83,6 +87,7 @@ export const ConnectionActionInput = z.discriminatedUnion("action", [
   OAuthClientInput.extend({
     action: z.literal("client"),
     clientSecret: client.shape.clientSecret.optional(),
+    secretExpires: client.shape.secretExpires,
   }),
 ]);
 export type ConnectionActionInput = z.infer<typeof ConnectionActionInput>;
@@ -100,7 +105,10 @@ export function needsSignIn(
   return (
     granted !== undefined &&
     toolPermissions.some(
-      (key) => access[key] && !connection.access[key] && !granted.includes(key),
+      (key) =>
+        access[key] &&
+        !connection.access[key] &&
+        (!granted.includes(key) || connection.partial?.includes(key)),
     )
   );
 }
@@ -110,6 +118,18 @@ export function retainsAccess(
 ) {
   return (
     access.commands &&
-    (connection.granted?.some((key) => !access[key]) ?? false)
+    (connection.granted?.some(
+      (key) =>
+        !access[key] &&
+        !(connection.provider === "outlook" && key === "read" && access.write),
+    ) ??
+      false)
   );
+}
+
+export function secretDays(connection: ConnectionDto) {
+  if (!connection.secretExpires) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (Date.parse(connection.secretExpires) - today) / 86_400_000;
 }

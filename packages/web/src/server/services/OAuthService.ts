@@ -452,6 +452,14 @@ export class OAuthService {
           "This connection expired or its configuration changed. Start Connect account again.",
         );
       }
+      if (
+        integration.connection?.provider === "outlook" &&
+        parsed.data.error === "admin_consent_required"
+      )
+        return oauthError(
+          "OAUTH_ADMIN_REQUIRED",
+          "Ask an administrator to approve this Microsoft app.",
+        );
       if (parsed.data.error !== undefined)
         return oauthError(
           "OAUTH_INVALID",
@@ -472,6 +480,9 @@ export class OAuthService {
               claimed.encryptedVerifier,
               flowIdentity(stateHash),
             );
+      const credential = integration.connection
+        ? oauthCredential(integration.connection.provider)
+        : undefined;
       const code = parsed.data.code;
       const tokens = await protocolResult(() =>
         exchangeCode(
@@ -482,18 +493,25 @@ export class OAuthService {
             redirectUri: claimed.redirectUri,
             ...(verifier === null ? {} : { verifier }),
           },
-          this.deps.oauthHttp,
+          credential?.tokenHttp?.(this.deps.oauthHttp) ?? this.deps.oauthHttp,
         ),
       );
       if (tokens.isErr()) {
         if (
           integration.connection &&
           claimed.accountId &&
-          tokens.error.type === "OAUTH_NOT_READY"
+          (tokens.error.type === "OAUTH_NOT_READY" ||
+            tokens.error.type === "OAUTH_SECRET_EXPIRED")
         ) {
           this.deps.database
             .update(oauthAccountTable)
-            .set({ lastError: "client_rejected", lastErrorAt: new Date() })
+            .set({
+              lastError:
+                tokens.error.type === "OAUTH_SECRET_EXPIRED"
+                  ? "secret_expired"
+                  : "client_rejected",
+              lastErrorAt: new Date(),
+            })
             .where(eq(oauthAccountTable.id, claimed.accountId))
             .run();
           this.deps.oauthRuntime.publish();
@@ -506,6 +524,7 @@ export class OAuthService {
           tokens.value,
           {
             clientId: integration.clientId ?? "",
+            validateIssuer: credential?.validateIssuer,
             ...(claimed.nonce === null ? {} : { nonce: claimed.nonce }),
           },
           this.deps.oauthHttp,

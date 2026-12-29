@@ -379,6 +379,56 @@ describe("createSecretHttpHooks", () => {
     await blocked("https://evil.example/", oauth.placeholder);
   });
 
+  it("keeps Outlook upload sessions out of commands, including after disconnect", async () => {
+    const { runtime, hooks, send } = setup();
+    const binding = {
+      key: "connection:outlook/1",
+      mode: "inject" as const,
+      hosts: ["graph.microsoft.com"],
+      value: "example-token",
+      placeholder: `AIA_SECRET_${"7".repeat(32)}`,
+      oauth: { accountId: "example", allowReveal: false },
+    };
+    runtime.publish([binding], "oauth");
+    runtime.setOAuthResolver(() => Promise.resolve(ok(undefined)));
+    const headers = { authorization: `Bearer ${binding.placeholder}` };
+    const graph = "https://graph.microsoft.com/v1.0";
+    expect(
+      (await send(`${graph}/me/messages`, headers)).headers.get(
+        "authorization",
+      ),
+    ).toBe("Bearer example-token");
+    for (const path of [
+      "/me/messages/a/attachments/createUploadSession",
+      "/me/events/b/attachments/%43reateuploadsession",
+      "/$batch",
+      "/%24batch",
+    ]) {
+      await expect(
+        hooks.onRequest?.(
+          new Request(graph + path, { method: "POST", headers }),
+        ),
+      ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    }
+    runtime.publish([], "oauth");
+    await expect(
+      hooks.onRequest?.(
+        new Request("https://outlook.office.com/upload?ticket=synthetic", {
+          method: "PUT",
+          headers: { "Content-Range": "bytes 0-2/3" },
+          body: new Uint8Array([1, 2, 3]),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    for (const url of [
+      "https://outlook.office.com/api/v2.0/AttachmentSessions('a')",
+      "https://outlook.office.com/upload?authtoken=example",
+    ]) {
+      await expect(
+        hooks.onRequest?.(new Request(url, { method: "PUT" })),
+      ).rejects.toBeInstanceOf(HttpRequestBlockedError);
+    }
+  });
   it("blocks command requests from a disabled connection even after the same account is re-enabled", async () => {
     const { runtime, send } = setup();
     const binding = {

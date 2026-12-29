@@ -22,6 +22,11 @@ export function captureOAuthCallback(
   if ((values.code === undefined) === (values.error === undefined)) {
     return { kind: "invalid" };
   }
+  if (
+    values.error &&
+    /^AADSTS90094(?:1)?:/u.test(url.searchParams.get("error_description") ?? "")
+  )
+    values.error = "admin_consent_required";
   const parsed = OAuthCompleteInput.safeParse(values);
   if (!parsed.success) return { kind: "invalid" };
   return {

@@ -78,7 +78,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Browser (/app/docs/features/browser.md): The assistant's Chromium browser, how the user can watch it and take over, what stays between restarts and what the browser can reach. Read before using the browser.
 - Web search and page reading (/app/docs/features/web.md): The web_search and web_fetch tools, the search providers and the limits of page reading.
 - Secrets (/app/docs/features/secrets.md): How the assistant declares secrets, how the user enters them, how commands get them, host patterns, and what inject and reveal protect. Read before declaring or using a secret.
-- Connections (/app/docs/features/connections.md): How to connect Gmail, Google Calendar and Notion, choose permissions and use mail, calendars, Notion pages, databases and comments. Read before using mail, calendar or Notion tools.
+- Connections (/app/docs/features/connections.md): How to connect Gmail, Google Calendar, Outlook and Notion, choose permissions and use mail, calendars, Notion pages, databases and comments. Read before using mail, calendar or Notion tools.
 - OAuth accounts (/app/docs/features/oauth.md): How the assistant declares OAuth integrations, how the user approves them and links accounts, how commands use the tokens, and the approval rules. Read before declaring or using an OAuth integration.
 - Webhooks (/app/docs/features/webhooks.md): Public webhook addresses that wake the assistant, the webhook tool, the handler API, limits and signing secrets. Read before creating or changing a webhook or its handler.
 - Install with Docker (/app/docs/setup/install.md): How to build the image, deploy the app with Docker and put a reverse proxy in front of it.
@@ -228,7 +228,7 @@ List built-in account references, names, switches, missing services and status. 
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## mail_search
-List messages with provider search syntax (Gmail query), or set labels to list labels. Use next as pageToken.
+Use Gmail or Outlook search syntax (Outlook: from:sam subject:invoice, up to 1,000 results), or set labels to list labels or Outlook folders. Use next as pageToken.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## mail_read
@@ -242,25 +242,25 @@ Download one untrusted attachment into /workspace, up to 24 MiB. Returns path an
 Create or fully replace a draft (draftId). Provide a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). To delete, supply only draftId and delete:true. Never sends.
 
 ## mail_organize
-Change message labels. Remove INBOX to archive, UNREAD to mark read.
+Change message labels. Remove INBOX to archive, UNREAD to mark read. On Outlook add folder:<id> to move or add/remove category:<name>.
 
 ## mail_send
-Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send an existing draft.
+Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send a saved draft. Drafts and Outlook attachments above 2 MiB also need Change. Outlook acceptance is not delivery.
 
 ## calendar_list
-List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one (cancelled: true means deleted). Use RFC 3339 timestamps and next as pageToken.
+List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one. Use RFC 3339 timestamps and next as pageToken. Outlook searches event titles, default next 30 days.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## calendar_availability
-List busy times for calendars or people between RFC 3339 timestamps.
+List busy times for calendars or people between RFC 3339 timestamps. Unavailable means unknown, not free. Personal Outlook accounts cannot check other people.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## calendar_save
-Create (title, start and exclusive end required) or update an event. Cannot create repeating events or change how they repeat. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.
+Create (title, start and exclusive end required) or update an event. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; Outlook may notify guests automatically.
 - series: Required for repeating events. True for the whole series or false for the given occurrence.
 
 ## calendar_delete
-Delete an event. Requires Send and notifies all guests if present.
+Delete an event. Requires Send if guests are present and can email them.
 - series: Required for repeating events. True for the whole series or false for the given occurrence.
 
 ## calendar_respond

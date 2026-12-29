@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { CopyIcon, CheckIcon } from "lucide-react";
-import { type RefObject, useId, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,7 +12,11 @@ import {
   type ConnectionProvider,
 } from "@/definitions/connection.defn";
 
-import { OutsideLink, useProviderText } from "./connectionProviders";
+import {
+  MicrosoftAccountLink,
+  OutsideLink,
+  useProviderText,
+} from "./connectionProviders";
 import { Attention, Part } from "./SettingsDialog";
 
 export function CopyValue({
@@ -72,7 +76,13 @@ export function CopyValue({
     </span>
   );
 }
+const entra = "https://entra.microsoft.com/";
+
 export function ClientFields({
+  provider,
+  secretOnly,
+  expiresInput,
+  status,
   connection,
   redirectUri,
   clientId,
@@ -80,6 +90,10 @@ export function ClientFields({
   setEntered,
   secretInput,
 }: {
+  provider: ConnectionProvider;
+  secretOnly: boolean;
+  expiresInput: RefObject<HTMLInputElement | null>;
+  status: ReactNode;
   connection: ConnectionDto | undefined;
   redirectUri: string;
   clientId: string;
@@ -89,30 +103,42 @@ export function ClientFields({
 }) {
   const { t } = useLingui();
   const id = useId();
+  const outlook = provider === "outlook";
   const fields = (
     <>
-      <Field>
-        <FieldLabel htmlFor={`${id}-id`}>{t`Client ID`}</FieldLabel>
-        <Input
-          id={`${id}-id`}
-          required
-          autoComplete="off"
-          value={clientId}
-          maxLength={2048}
-          onChange={(event) => {
-            setClientId(event.target.value);
-          }}
-        />
-        {connection && (
-          <FieldHelp>{t`Changing it requires signing in again.`}</FieldHelp>
-        )}
-      </Field>
+      {!secretOnly && (
+        <Field>
+          <FieldLabel htmlFor={`${id}-id`}>
+            {outlook ? t`Application (client) ID` : t`Client ID`}
+          </FieldLabel>
+          <Input
+            id={`${id}-id`}
+            required
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby={connection ? `${id}-id-help` : undefined}
+            value={clientId}
+            maxLength={2048}
+            onChange={(event) => {
+              setClientId(event.target.value);
+            }}
+          />
+          {connection && (
+            <FieldHelp
+              id={`${id}-id-help`}
+            >{t`Changing it requires signing in again.`}</FieldHelp>
+          )}
+        </Field>
+      )}
       <Field>
         <FieldLabel htmlFor={`${id}-secret`}>{t`Client secret`}</FieldLabel>
         <Input
           id={`${id}-secret`}
           type="password"
           ref={secretInput}
+          aria-describedby={
+            connection && outlook ? `${id}-secret-help` : undefined
+          }
           autoComplete="new-password"
           data-1p-ignore
           data-bwignore
@@ -123,28 +149,91 @@ export function ClientFields({
             setEntered(Boolean(e.target.value.trim()));
           }}
         />
-        {connection?.status === "client" && (
-          <Attention
-            danger
-          >{t`Google rejected the saved client ID or secret.`}</Attention>
-        )}
-        {connection && (
-          <OutsideLink href="https://console.cloud.google.com/auth/clients">{t`Open Google Cloud`}</OutsideLink>
-        )}
+        {connection &&
+          (outlook ? (
+            <>
+              {status}
+              <FieldHelp
+                id={`${id}-secret-help`}
+              >{t`Copy the secret's value, not its ID.`}</FieldHelp>
+              <OutsideLink
+                href={entra}
+              >{t`Create a secret in Microsoft Entra`}</OutsideLink>
+            </>
+          ) : (
+            <>
+              {connection.status === "client" && (
+                <Attention
+                  danger
+                >{t`Google rejected the saved client ID or secret.`}</Attention>
+              )}
+              <OutsideLink href="https://console.cloud.google.com/auth/clients">{t`Open Google Cloud`}</OutsideLink>
+            </>
+          ))}
       </Field>
+      {outlook && (
+        <Field>
+          <FieldLabel
+            htmlFor={`${id}-expires`}
+          >{t`Secret expires (optional)`}</FieldLabel>
+          <Input
+            id={`${id}-expires`}
+            type="date"
+            ref={expiresInput}
+            className="w-44"
+            autoComplete="off"
+            max="9999-12-31"
+            aria-describedby={`${id}-expires-help`}
+          />
+          <FieldHelp
+            id={`${id}-expires-help`}
+          >{t`Microsoft shows this date next to the secret. If you enter it, Settings warns you 30 days before.`}</FieldHelp>
+        </Field>
+      )}
     </>
   );
   if (connection)
     return (
       <>
-        <p
-          title={connection.name}
-          className="truncate text-sm text-muted-foreground"
-        >
-          {connection.name}
-        </p>
+        {outlook ? (
+          <p className="text-sm wrap-anywhere text-muted-foreground">
+            {connection.account}
+          </p>
+        ) : (
+          <p
+            title={connection.name}
+            className="truncate text-sm text-muted-foreground"
+          >
+            {connection.name}
+          </p>
+        )}
         {fields}
       </>
+    );
+  const redirect = (
+    <div className="my-1">
+      <CopyValue wrap value={redirectUri} label={t`Copy redirect URI`} />
+    </div>
+  );
+  if (outlook)
+    return (
+      <Part title={t`Microsoft Entra app`}>
+        <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm">
+          <li>
+            <Trans>
+              <OutsideLink href={entra}>Register an app</OutsideLink> for any
+              Entra ID tenant and personal Microsoft accounts. You need an Azure
+              subscription.
+            </Trans>
+          </li>
+          <li>
+            {t`Add this redirect URI for the Web platform:`}
+            {redirect}
+          </li>
+          <li>{t`In Certificates & secrets, create a client secret. Copy its value, not its ID.`}</li>
+        </ol>
+        {fields}
+      </Part>
     );
   return (
     <Part title={t`Google Cloud client`}>
@@ -165,9 +254,7 @@ export function ClientFields({
             </OutsideLink>{" "}
             with this redirect URI:
           </Trans>
-          <div className="my-1">
-            <CopyValue wrap value={redirectUri} label={t`Copy redirect URI`} />
-          </div>
+          {redirect}
         </li>
       </ol>
       {fields}
@@ -209,11 +296,13 @@ export function AccessFields({
   value,
   set,
   retained,
+  saved,
   provider,
 }: {
   value: ConnectionAccess;
   set: (value: ConnectionAccess) => void;
-  retained: boolean;
+  retained: ConnectionDto | undefined;
+  saved: boolean;
   provider: ConnectionProvider;
 }) {
   const { t } = useLingui();
@@ -255,11 +344,29 @@ export function AccessFields({
             set({ ...value, commands });
           }}
         />
-        <div className="ps-6.5">
+        <div className="flex flex-col gap-1 ps-6.5">
+          {provider === "outlook" &&
+            value.write &&
+            value.commands &&
+            !value.read && (
+              <Attention>{t`Change lets scripts read mail and calendars even when Read is off. Turn off Use in commands to stop script access.`}</Attention>
+            )}
+          {retained?.provider === "outlook" && value.write && !value.send && (
+            <Attention>{text.warning}</Attention>
+          )}
           <Attention>
-            {retained
-              ? t`Scripts keep the access you turned off until you sign in again.`
-              : text.warning}
+            {retained?.provider === "outlook" ? (
+              <span className="flex flex-col gap-1">
+                {saved
+                  ? t`Scripts can keep the access you turned off. To end it, remove the app in Microsoft, then sign in again here.`
+                  : t`Scripts can keep the access you turned off. To end it, save, remove the app in Microsoft, then sign in again here.`}
+                <MicrosoftAccountLink personal={retained.personal} />
+              </span>
+            ) : retained ? (
+              t`Scripts keep the access you turned off until you sign in again.`
+            ) : (
+              text.warning
+            )}
           </Attention>
         </div>
       </div>

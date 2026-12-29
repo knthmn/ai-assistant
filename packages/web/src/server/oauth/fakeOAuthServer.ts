@@ -124,7 +124,7 @@ export class FakeOAuthServer {
 export function parseOAuthRequestBody(
   init: OAuthHttpInit,
 ): Record<string, unknown> {
-  if (init.body === undefined || init.body === "") return {};
+  if (typeof init.body !== "string" || init.body === "") return {};
   const contentType = Object.entries(init.headers ?? {}).find(
     ([name]) => name.toLowerCase() === "content-type",
   )?.[1];

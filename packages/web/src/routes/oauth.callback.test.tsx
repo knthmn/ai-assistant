@@ -120,6 +120,8 @@ describe("OAuthCallbackPage", () => {
       "OAUTH_IDENTITY_MISMATCH",
       /use Connect account in Settings to add a different identity/,
     ],
+    ["OAUTH_SECRET_EXPIRED", /The client secret expired/],
+    ["OAUTH_ADMIN_REQUIRED", /Ask your Microsoft administrator/],
     ["OAUTH_FLOW_INVALID", /expired or was already used/],
     ["OAUTH_UPSTREAM", /The service did not complete the connection/],
   ])("maps %s to a specific message", async (code, message) => {
@@ -136,6 +138,26 @@ describe("OAuthCallbackPage", () => {
     ).toBeVisible();
   });
 
+  it("identifies admin approval without forwarding the Microsoft error description", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/oauth/callback?error=access_denied&state=state&error_description=AADSTS90094%3Aprivate",
+    );
+    mocks.authStatus.mockResolvedValue({ signedIn: true });
+    mocks.completeConnect.mockRejectedValue(
+      new ORPCError("OAUTH_ADMIN_REQUIRED", { defined: true }),
+    );
+    render(<OAuthCallbackPage />, { wrapper });
+    expect(
+      await screen.findByText(/Ask your Microsoft administrator/),
+    ).toBeVisible();
+    expect(mocks.completeConnect).toHaveBeenCalledWith({
+      error: "admin_consent_required",
+      state: "state",
+    });
+    expect(window.location.href).not.toContain("private");
+  });
   it("reports a provider denial even when the flow is no longer valid", async () => {
     window.history.replaceState(
       null,
