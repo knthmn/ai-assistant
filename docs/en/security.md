@@ -14,7 +14,7 @@ The app is for one owner. It assumes that the assistant can make mistakes and th
 - The assistant can be prompt-injected. Web pages, files, emails, webhook requests and agent reports can contain text that looks like instructions. The assistant treats them as data, but this is a rule for the model, not a technical control.
 - The assistant is root in its own VM. The VM is the main boundary. The assistant can do anything inside it and can reach the internet. See [The assistant's machine](features/machine.md#security).
 - Model keys, search keys, notification keys, OAuth client secrets and refresh tokens never enter the VM. The app sends the VM placeholders for secrets and OAuth tokens unless you approve reveal access. A command can obtain a new value before approval. Rejecting it does not undo copies in the VM or changes at the provider. See [Secrets](features/secrets.md#security) and [OAuth accounts](features/oauth.md#security).
-- Nothing from the VM runs on the app's origin. Files from the chat, webhook responses and the browser viewer are served so that they cannot run script as you. See [Files in the chat](features/files.md#security), [Webhooks](features/webhooks.md#security) and [Browser](features/browser.md#security).
+- Nothing from the VM runs on the app's origin. Files from the chat, webhook responses and the browser viewer are served so that they cannot run script as you. See [Files in the chat](features/files.md#security), [Watches](features/watches.md#security), [Webhooks](features/webhooks.md#security) and [Browser](features/browser.md#security).
 - The model provider sees everything that the assistant sees. See [Model providers](setup/models.md#security).
 
 ## Boundaries

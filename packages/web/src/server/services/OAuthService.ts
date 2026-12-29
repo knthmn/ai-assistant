@@ -54,6 +54,7 @@ import {
   revokeToken,
 } from "@/server/oauth/tokenExchange";
 import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
+import { changeRead } from "@/server/watches/store";
 
 export const OAUTH_MAX_INTEGRATIONS = 50;
 export const OAUTH_MAX_ACCOUNTS = 20;
@@ -610,6 +611,8 @@ export class OAuthService {
           const allowed = grantedKeys(tokens.value.scopes ?? []);
           for (const key of toolPermissions)
             if (!allowed.includes(key)) access[key] = false;
+          if (integration.connection.access.read !== access.read)
+            changeRead(this.deps.database, integration.id, access.read);
           this.#updateIntegration(current, {
             connection: {
               ...integration.connection,
@@ -678,6 +681,8 @@ export class OAuthService {
           .get();
       });
       this.deps.oauthRuntime.publish();
+      this.deps.watchCheck.request(integration.id);
+      this.deps.watchDelivery.notify();
       return ok({
         integrationId: integration.id,
         ...(integration.connection ? { connection: true } : {}),

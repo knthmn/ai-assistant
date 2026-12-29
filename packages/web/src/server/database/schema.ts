@@ -20,6 +20,12 @@ import {
 import { pushDeviceTable } from "./push.schema";
 import { secretTable, retiredSecretKeyTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
+import {
+  watchAppearanceTable,
+  watchEventTable,
+  watchSourceTable,
+  watchTable,
+} from "./watch.schema";
 import { webhookRequestTable, webhookTable } from "./webhook.schema";
 
 export const schema = {
@@ -42,6 +48,10 @@ export const schema = {
   session: sessionTable,
   setupToken: setupTokenTable,
   timer: timerTable,
+  watch: watchTable,
+  watchAppearance: watchAppearanceTable,
+  watchEvent: watchEventTable,
+  watchSource: watchSourceTable,
   webhook: webhookTable,
   webhookRequest: webhookRequestTable,
 };

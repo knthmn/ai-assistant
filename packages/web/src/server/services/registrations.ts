@@ -1,4 +1,4 @@
-import { asClass, type NameAndRegistrationPair } from "awilix";
+import { asClass, asFunction, type NameAndRegistrationPair } from "awilix";
 
 import { BrowserReminder } from "@/server/browser/BrowserReminder";
 import type { Cradle } from "@/server/cradle";
@@ -6,6 +6,7 @@ import { ActivityService } from "@/server/services/ActivityService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { ConnectionService } from "@/server/services/ConnectionService";
+import { GmailPushService } from "@/server/services/GmailPushService";
 import { InstructionsService } from "@/server/services/InstructionsService";
 import { LinkPreviewService } from "@/server/services/LinkPreviewService";
 import { LinkService } from "@/server/services/LinkService";
@@ -22,10 +23,12 @@ import { ThreadService } from "@/server/services/ThreadService";
 import { ThumbnailService } from "@/server/services/ThumbnailService";
 import { TimerService } from "@/server/services/TimerService";
 import { UploadService } from "@/server/services/UploadService";
+import { WatchService } from "@/server/services/WatchService";
 import { WebhookDeliveryService } from "@/server/services/WebhookDeliveryService";
 import { WebhookService } from "@/server/services/WebhookService";
 import { WebService } from "@/server/services/WebService";
 import { WebSettingsService } from "@/server/services/WebSettingsService";
+import { getSharedWatchServices } from "@/server/watches/sharedWatchServices";
 
 export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   activity: asClass(ActivityService).singleton(),
@@ -40,6 +43,14 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   skill: asClass(SkillService).singleton(),
   webhook: asClass(WebhookService).singleton(),
   webhookDelivery: asClass(WebhookDeliveryService).singleton(),
+  gmailPush: asClass(GmailPushService).singleton(),
+  watchCheck: asFunction(
+    (cradle: Cradle) => getSharedWatchServices(cradle).watchCheck,
+  ).singleton(),
+  watchDelivery: asFunction(
+    (cradle: Cradle) => getSharedWatchServices(cradle).watchDelivery,
+  ).singleton(),
+  watch: asClass(WatchService).singleton(),
   upload: asClass(UploadService).singleton(),
   thumbnail: asClass(ThumbnailService).singleton(),
   assistant: asClass(AssistantService).singleton(),

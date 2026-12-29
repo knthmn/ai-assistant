@@ -10,6 +10,7 @@ import { pushRouter } from "@/server/endpoints/push.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
 import { skillRouter } from "@/server/endpoints/skill.router";
 import { timerRouter } from "@/server/endpoints/timer.router";
+import { watchRouter } from "@/server/endpoints/watch.router";
 import { webhookRouter } from "@/server/endpoints/webhook.router";
 import { webSettingsRouter } from "@/server/endpoints/webSettings.router";
 
@@ -25,6 +26,7 @@ export const appRouter = {
   secret: secretRouter,
   skill: skillRouter,
   timer: timerRouter,
+  watch: watchRouter,
   webSettings: webSettingsRouter,
   browser: browserRouter,
   webhook: webhookRouter,

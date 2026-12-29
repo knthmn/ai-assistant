@@ -6,7 +6,7 @@ order: 16
 
 # Google connections
 
-Connect Google in Settings to use Gmail and Calendar in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). Signing in does not wake the assistant or start watching your mail.
+Connect Google in Settings to use Gmail and Calendar in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). Signing in does not start watching your mail. To act on new mail, ask the assistant for a [watch](watches.md).
 
 ## Connect an account
 
@@ -19,7 +19,7 @@ Connect Google in Settings to use Gmail and Calendar in chat and background task
 
 Only Read starts on. Open the connection to change its switches. Android can save changes that need no sign-in.
 
-- **Read:** Search mail, read messages and threads, download attachments, list calendars and events, and check availability.
+- **Read:** Watch for new mail, search mail, read messages and threads, download attachments, list calendars and events, and check availability.
 - **Change:** Create, replace and delete drafts, update labels, and create, edit or delete events without guests.
 - **Send:** Send new mail without confirmation. Replies also need Read to find the recipient. Sending an existing draft needs Change because it removes the draft.
 - **Change and Send:** Answer invitations or change events with guests, even to remove the last guest. The assistant asks Google to notify all guests. Rooms and your account do not count as guests.
@@ -43,4 +43,4 @@ Turning off access blocks the next tool request. With commands enabled, **Save o
 
 - **Sign in again:** Use the original Google account. If access is incomplete, grant the missing permissions.
 - **Check client:** Edit the client in Settings. A new secret applies immediately. Changing the client ID requires a new sign-in.
-- **Disconnect:** Use the connection menu. The app deletes its saved credentials and asks Google to revoke access. If Google does not confirm, remove the app in [your Google Account](https://myaccount.google.com/connections). Disconnecting does not delete mail or calendar events.
+- **Disconnect:** Use the connection menu. The app deletes its saved credentials and asks Google to revoke access. If Google does not confirm, remove the app in [your Google Account](https://myaccount.google.com/connections). Its [watches](watches.md) are deleted. Disconnecting does not delete mail or calendar events.

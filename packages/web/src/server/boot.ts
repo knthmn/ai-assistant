@@ -11,6 +11,8 @@ export async function shutDown(
     sandbox: Pick<Cradle["sandbox"], "close">;
     timerScheduler: Pick<Cradle["timerScheduler"], "close">;
     webhookDelivery: Pick<Cradle["webhookDelivery"], "stop">;
+    watchCheck: Pick<Cradle["watchCheck"], "stop">;
+    watchDelivery: Pick<Cradle["watchDelivery"], "stop">;
     linkPreview: Pick<Cradle["linkPreview"], "stop">;
     browserReminder: Pick<Cradle["browserReminder"], "stop">;
   },
@@ -25,6 +27,12 @@ export async function shutDown(
     await cradle.webhookDelivery.stop();
   } catch (error) {
     cradle.logger.error({ err: error }, "Could not stop the webhook delivery");
+  }
+  try {
+    await cradle.watchCheck.stop();
+    await cradle.watchDelivery.stop();
+  } catch (error) {
+    cradle.logger.error({ err: error }, "Could not stop the watches");
   }
   try {
     await cradle.linkPreview.stop();

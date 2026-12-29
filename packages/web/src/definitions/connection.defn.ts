@@ -6,6 +6,8 @@ import {
   OAuthRevisionInput,
 } from "./oauth.defn.ts";
 
+export const connectionProviders = ["google"] as const;
+export type ConnectionProvider = (typeof connectionProviders)[number];
 export const ConnectionAccess = z.object({
   read: z.boolean(),
   write: z.boolean(),
@@ -24,7 +26,7 @@ export type Permission = (typeof toolPermissions)[number];
 export type ApiService = "mail" | "calendar";
 export const ConnectionDto = OAuthRevisionInput.extend({
   ref: z.string(),
-  provider: z.literal("google"),
+  provider: z.enum(connectionProviders),
   name: z.string(),
   account: z.string(),
   clientId: z.string(),
@@ -54,7 +56,10 @@ export const ConnectionActionInput = z.discriminatedUnion("action", [
     access: ConnectionAccess,
     signIn: z.boolean(),
   }),
-  OAuthRevisionInput.extend({ action: z.literal("disconnect") }),
+  OAuthRevisionInput.extend({
+    action: z.literal("disconnect"),
+    watchCount: z.number().int().nonnegative().optional(),
+  }),
   OAuthRenameInput.extend({ action: z.literal("rename") }),
   OAuthClientInput.extend({
     action: z.literal("client"),

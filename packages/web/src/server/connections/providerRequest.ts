@@ -132,20 +132,27 @@ export function providerRequest(
       if (response.status === 403)
         throw new ClientError(
           `Access denied. Check ${service} permissions and enabled APIs in Settings.`,
+          response.status,
         );
       if (response.status === 404)
-        throw new ClientError("Not found. Check the IDs and connection.");
+        throw new ClientError(
+          "Not found. Check the IDs and connection.",
+          response.status,
+        );
       if (response.status === 412)
         throw new ClientError(
           "The event changed. Check the event before retrying.",
+          response.status,
         );
       if (response.status === 429 || response.status >= 500)
         throw new ClientError(
           "Provider busy. Check the result before retrying later.",
+          response.status,
         );
       if (response.status < 200 || response.status >= 300)
         throw new ClientError(
           "Request rejected. Check the inputs and account permissions.",
+          response.status,
         );
       return new Response(
         response.status === 204 ? null : JSON.stringify(response.body),
