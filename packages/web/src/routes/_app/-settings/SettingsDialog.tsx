@@ -13,6 +13,7 @@ import {
 
 export function SettingsDialog({
   title,
+  icon,
   initialFocus,
   finalFocus,
   wide = false,
@@ -22,6 +23,7 @@ export function SettingsDialog({
   children,
 }: {
   title: string;
+  icon?: ReactNode;
   finalFocus?: () => HTMLElement | null;
   initialFocus?: RefObject<HTMLElement | null> | undefined;
   wide?: boolean;
@@ -49,6 +51,7 @@ export function SettingsDialog({
         )}
       >
         <div className="flex max-h-[30dvh] items-start gap-2.5 overflow-y-auto border-b py-3 ps-5 pe-2">
+          {icon}
           <DialogTitle
             ref={heading}
             tabIndex={-1}

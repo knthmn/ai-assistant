@@ -485,7 +485,21 @@ export class OAuthService {
           this.deps.oauthHttp,
         ),
       );
-      if (tokens.isErr()) return err(tokens.error);
+      if (tokens.isErr()) {
+        if (
+          integration.connection &&
+          claimed.accountId &&
+          tokens.error.type === "OAUTH_NOT_READY"
+        ) {
+          this.deps.database
+            .update(oauthAccountTable)
+            .set({ lastError: "client_rejected", lastErrorAt: new Date() })
+            .where(eq(oauthAccountTable.id, claimed.accountId))
+            .run();
+          this.deps.oauthRuntime.publish();
+        }
+        return err(tokens.error);
+      }
       const identity = await protocolResult(() =>
         resolveIdentity(
           config,
@@ -527,7 +541,7 @@ export class OAuthService {
           );
         if (duplicate)
           return oauthError(
-            "OAUTH_IDENTITY_MISMATCH",
+            "OAUTH_DUPLICATE",
             "This account is already connected.",
           );
       }
@@ -666,6 +680,7 @@ export class OAuthService {
       this.deps.oauthRuntime.publish();
       return ok({
         integrationId: integration.id,
+        ...(integration.connection ? { connection: true } : {}),
         accountId: account.id,
         needsName: account.needsName,
       });

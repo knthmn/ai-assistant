@@ -10,6 +10,8 @@ import { client } from "@/lib/orpc";
 import { PageTab, PageTabs, TabbedPage } from "./-frame/PageHeader";
 import {
   needsSetup,
+  connectionsQuery,
+  connectionProblem,
   needsSignature,
   needsValue,
   secretsQuery,
@@ -43,7 +45,9 @@ function SettingsLayout() {
   const secrets = useQuery(secretsQuery);
   const services = useQuery(servicesQuery);
   const webhooks = useQuery(webhooksQuery);
+  const connections = useQuery(connectionsQuery);
   const attention =
+    connections.data?.connections.some(connectionProblem) ||
     secrets.data?.some((s) => s.pending !== null || needsValue(s)) ||
     services.data?.integrations.some(
       (s) => s.pendingConfiguration !== null || needsSetup(s),

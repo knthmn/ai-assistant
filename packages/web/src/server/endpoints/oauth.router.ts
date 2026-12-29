@@ -64,6 +64,11 @@ const oauthErrors = {
     message: "The OAuth service could not complete the request",
     data,
   },
+  OAUTH_DUPLICATE: {
+    status: 409,
+    message: "This account is already connected",
+    data,
+  },
   OAUTH_IDENTITY_MISMATCH: {
     status: 409,
     message: "The OAuth account identity does not match",

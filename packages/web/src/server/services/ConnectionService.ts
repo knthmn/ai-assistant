@@ -128,8 +128,10 @@ export class ConnectionService {
         (action.action === "access" &&
           (action.signIn || needsSignIn(current, requested)));
       const access = { ...requested };
-      if (signIn)
+      if (signIn) {
+        access.commands &&= info.access.commands;
         for (const key of toolPermissions) access[key] &&= info.access[key];
+      }
       const revoke =
         newClient ||
         (signIn &&
@@ -190,6 +192,7 @@ export class ConnectionService {
           and(
             isNotNull(integrations.connection),
             isNull(integrations.deletedAt),
+            lt(integrations.updatedAt, new Date(now.getTime() - 60 * 60_000)),
             notInArray(
               integrations.id,
               database.select({ id: accounts.integrationId }).from(accounts),

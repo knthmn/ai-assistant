@@ -267,6 +267,7 @@ export const OAuthConnectOutput = z.object({ url: z.string() });
 export type OAuthConnectOutput = z.infer<typeof OAuthConnectOutput>;
 
 export const OAuthCompleteOutput = z.object({
+  connection: z.boolean().optional(),
   integrationId: z.string(),
   accountId: z.string(),
   needsName: z.boolean(),
@@ -288,6 +289,7 @@ export const oauthErrorTypes = [
   "OAUTH_REVEAL_DENIED",
   "OAUTH_UPSTREAM",
   "OAUTH_IDENTITY_MISMATCH",
+  "OAUTH_DUPLICATE",
 ] as const;
 export type OAuthError = {
   type: (typeof oauthErrorTypes)[number];

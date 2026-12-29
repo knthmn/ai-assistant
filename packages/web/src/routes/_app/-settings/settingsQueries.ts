@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import type { ConnectionDto } from "@/definitions/connection.defn";
 import type {
   OAuthAccountDto,
   OAuthIntegrationDto,
@@ -57,4 +58,13 @@ export function needsSetup(service: OAuthIntegrationDto) {
     clientNeedsSecret(service) ||
     service.accounts.some(accountNeedsAttention)
   );
+}
+
+export const connectionsQuery = queryOptions({
+  queryKey: [...oauthQueryKey, "connections"],
+  queryFn: () => client.oauth.connections(),
+  ...freshness,
+});
+export function connectionProblem(c: ConnectionDto) {
+  return c.status !== "connected" || c.missing.length > 0;
 }
