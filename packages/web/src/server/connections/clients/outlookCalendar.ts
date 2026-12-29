@@ -1,3 +1,4 @@
+import { escapeText } from "entities";
 import { Parser } from "htmlparser2";
 import * as z from "zod";
 
@@ -206,11 +207,7 @@ function descriptionBody(description: string, raw?: OutlookEventData) {
   });
   parser.end(content);
   if (start === undefined || start < prefixEnd) throw unsafe;
-  const escaped = description
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll(/\r?\n/gu, "<br>");
+  const escaped = escapeText(description).replaceAll(/\r?\n/gu, "<br>");
   return {
     contentType,
     content: `${content.slice(0, prefixEnd)}<div>${escaped}</div>${wrappers.join("")}${content.slice(start)}`,

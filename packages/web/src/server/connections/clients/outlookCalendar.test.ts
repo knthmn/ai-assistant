@@ -249,11 +249,12 @@ describe("Outlook calendar", () => {
       event,
     ]);
     const previous = await calendar.check(target, name, "change");
-    await calendar.save("primary", { description: "New <text>\n&" }, previous);
+    const description = 'New </div><img src="x">\r\n&copy;\nNext';
+    await calendar.save("primary", { description }, previous);
     expect(calls[1]?.body).toEqual({
       body: {
         contentType: "html",
-        content: `<html><body><div>New &lt;text&gt;<br>&amp;</div>${blob}</body></html>`,
+        content: `<html><body><div>New &lt;/div&gt;&lt;img src="x"&gt;<br>&amp;copy;<br>Next</div>${blob}</body></html>`,
       },
     });
   });
