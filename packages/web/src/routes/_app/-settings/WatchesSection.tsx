@@ -172,8 +172,21 @@ function WatchItem({
       }
       removal = "missing";
     }
-    await cache.invalidateQueries({ queryKey: watchesQuery.queryKey });
+    await cache.cancelQueries({ queryKey: watchesQuery.queryKey });
+    flushSync(() => {
+      setConfirming(false);
+      setOpen(false);
+    });
+    cache.setQueryData(
+      watchesQuery.queryKey,
+      (list) =>
+        list && {
+          ...list,
+          watches: list.watches.filter((item) => item.id !== watch.id),
+        },
+    );
     onRemoved(removal);
+    void cache.invalidateQueries({ queryKey: watchesQuery.queryKey });
   }
 
   const confirm = () => {

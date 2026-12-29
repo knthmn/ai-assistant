@@ -96,6 +96,20 @@ describe("WatchesSection", () => {
     expect(second?.queryByRole("link")).toBeNull();
   });
 
+  it("closes the dialog and removes the watch even if reloading fails", async () => {
+    show([invoices]);
+    fireEvent.click(await screen.findByRole("button", { name: "Invoices" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Delete watch" }));
+    const confirm = within(await screen.findByRole("alertdialog"));
+    mocks.list.mockRejectedValue(new Error("offline"));
+    fireEvent.click(confirm.getByRole("button", { name: "Delete watch" }));
+    await screen.findByText("Watch deleted.");
+    expect(screen.getByRole("status")).toHaveFocus();
+    await screen.findByText(/There are no watches/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Invoices")).toBeNull();
+  });
   it("shows the instruction only in the details and deletes after a failure", async () => {
     show([invoices]);
     fireEvent.click(await screen.findByRole("button", { name: "Invoices" }));
