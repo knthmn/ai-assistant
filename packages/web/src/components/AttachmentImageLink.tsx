@@ -8,8 +8,9 @@ import {
 import { openOnPlainClick } from "@/lib/plainClick";
 
 const variants = {
-  attachment: { link: "block", maxHeight: 320 },
-  inline: { link: "inline-block max-w-full", maxHeight: 384 },
+  attachment: { link: "block rounded-xl", maxHeight: 320 },
+  row: { link: "block rounded-md", maxHeight: undefined },
+  inline: { link: "inline-block max-w-full rounded-xl", maxHeight: 384 },
 };
 
 export function AttachmentImageLink({
@@ -39,10 +40,7 @@ export function AttachmentImageLink({
       target="_blank"
       rel="noopener"
       onClick={openOnPlainClick(onOpen)}
-      className={cn(
-        "rounded-xl focus-ring outline-none",
-        variants[variant].link,
-      )}
+      className={cn("focus-ring outline-none", variants[variant].link)}
     >
       {image}
     </a>

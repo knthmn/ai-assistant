@@ -6,6 +6,8 @@ import { SpoolIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
+import { formatRelative } from "@/lib/formatRelative";
+import { useNow } from "@/lib/useNow";
 
 import { ThreadTitle, UnreadDot } from "./ThreadTitle";
 
@@ -17,13 +19,17 @@ export function ThreadCard({
   className?: string | undefined;
 }) {
   const { i18n } = useLingui();
-  const time =
-    thread.lastMessageAt === null
+  const now = useNow();
+  const last = thread.lastMessageAt;
+  const ago =
+    last === null
       ? undefined
-      : new Intl.DateTimeFormat(i18n.locale, {
-          dateStyle: "medium",
-          timeStyle: "short",
-        }).format(thread.lastMessageAt);
+      : formatRelative(
+          last,
+          Math.max(now, last.getTime() + 1),
+          i18n.locale,
+          "narrow",
+        );
 
   return (
     <Link
@@ -31,11 +37,14 @@ export function ThreadCard({
       params={{ threadId: thread.id }}
       data-thread-card={thread.id}
       className={cn(
-        "flex items-center gap-3 self-start rounded-xl border bg-card px-4 py-3 text-sm focus-ring outline-none hover:bg-muted",
+        "flex max-w-full items-center gap-3 self-start rounded-lg border px-3 py-2.5 text-sm focus-ring outline-none hover:bg-muted",
         className,
       )}
     >
-      <SpoolIcon aria-hidden className="size-5 text-muted-foreground" />
+      <SpoolIcon
+        aria-hidden
+        className="size-5 shrink-0 text-muted-foreground"
+      />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="flex items-center gap-2 font-medium">
           <span className="truncate" title={thread.title || undefined}>
@@ -54,11 +63,16 @@ export function ThreadCard({
             one="# message"
             other="# messages"
           />
-          {time !== undefined && (
-            <>
-              {" · "}
-              <Trans>last {time}</Trans>
-            </>
+          {last !== null && (
+            <time
+              dateTime={last.toISOString()}
+              title={new Intl.DateTimeFormat(i18n.locale, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }).format(last)}
+            >
+              <Trans>, last {ago}</Trans>
+            </time>
           )}
         </span>
       </span>

@@ -207,7 +207,7 @@ describe("MessageList", () => {
     input.remove();
   });
 
-  it("shows one time for messages from one author in the same minute", () => {
+  it("shows the time under each message", () => {
     render(
       <MessageList
         scrollKey="test"
@@ -232,7 +232,7 @@ describe("MessageList", () => {
     const timed = Array.from(document.querySelectorAll("[data-message-id]"))
       .filter((article) => article.querySelector("time") !== null)
       .map((article) => article.getAttribute("data-message-id"));
-    expect(timed).toEqual(["0002", "0003"]);
+    expect(timed).toEqual(["0001", "0002", "0003"]);
   });
 
   it("reports the newest message as seen when it is on screen", () => {

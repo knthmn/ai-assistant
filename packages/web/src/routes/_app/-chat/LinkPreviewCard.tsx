@@ -7,9 +7,6 @@ import {
   linkPreviewImageUrl,
 } from "@/definitions/linkPreview.defn";
 
-const MIN_ASPECT_RATIO = 1;
-const MAX_ASPECT_RATIO = 2;
-
 export function LinkPreviewCard({
   card,
   align,
@@ -19,11 +16,10 @@ export function LinkPreviewCard({
 }) {
   const { preview, domain } = card;
   const [imageFailed, setImageFailed] = useState(false);
-  const image = imageFailed ? null : preview.image;
   const site =
     preview.siteName === "" || preview.siteName.toLowerCase() === domain
       ? domain
-      : `${preview.siteName} · ${domain}`;
+      : `${preview.siteName}, ${domain}`;
   return (
     <a
       href={card.url}
@@ -31,44 +27,38 @@ export function LinkPreviewCard({
       rel="noopener noreferrer"
       data-link-preview=""
       className={cn(
-        "flex w-80 max-w-full flex-col overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/10 focus-ring outline-none hover:bg-accent",
+        "flex w-lg max-w-full overflow-hidden rounded-lg border focus-ring outline-none hover:bg-muted",
         align === "end" ? "self-end" : "self-start",
       )}
     >
-      {image !== null && (
-        <img
-          src={linkPreviewImageUrl(preview.id)}
-          alt=""
-          width={image.width}
-          height={image.height}
-          loading="lazy"
-          draggable={false}
-          onError={() => {
-            setImageFailed(true);
-          }}
-          style={{
-            aspectRatio: Math.min(
-              Math.max(image.width / image.height, MIN_ASPECT_RATIO),
-              MAX_ASPECT_RATIO,
-            ),
-          }}
-          className="h-auto w-full bg-muted object-cover"
-        />
-      )}
-      <span className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
-        <span className="truncate text-xs text-muted-foreground">{site}</span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-3 py-2.5">
         <span className="line-clamp-2 text-sm font-medium break-words">
           {preview.title === "" ? card.url : preview.title}
         </span>
         {preview.description !== "" && (
-          <span className="line-clamp-2 text-xs break-words text-muted-foreground">
+          <span className="line-clamp-3 text-sm break-words text-muted-foreground sm:line-clamp-2">
             {preview.description}
           </span>
         )}
+        <span className="truncate text-xs text-muted-foreground">{site}</span>
         <span className="sr-only">
           <Trans>(opens in a new tab)</Trans>
         </span>
       </span>
+      {preview.image !== null && !imageFailed && (
+        <span className="relative w-20 shrink-0 sm:w-36">
+          <img
+            src={linkPreviewImageUrl(preview.id)}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            onError={() => {
+              setImageFailed(true);
+            }}
+            className="absolute inset-0 size-full bg-muted object-cover"
+          />
+        </span>
+      )}
     </a>
   );
 }
