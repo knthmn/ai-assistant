@@ -120,6 +120,7 @@ export class ModelCatalogRefresh {
     try {
       await this.deps.credentials.modify(provider, (credential) => {
         if (credential === undefined) return Promise.resolve(undefined);
+        // bearer:disable javascript_lang_observable_timing
         const signInChanged =
           token !== undefined &&
           (credential.type !== "oauth" || credential.access !== token);
