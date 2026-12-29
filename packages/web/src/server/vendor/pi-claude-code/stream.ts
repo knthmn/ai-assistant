@@ -18,7 +18,7 @@ import {
 import { describeUsageCreditsRejection } from "./billing.ts";
 import { runClaudeRequest, type ClaudeCodeHints } from "./claude-cli.ts";
 import type { RequestFilter } from "./request-filters.ts";
-import { nativeModel, supportsNativeToolChanges } from "./model-catalog.ts";
+import { type API_ID, nativeModel, supportsNativeToolChanges, type ClaudeCatalogRoute } from "./model-catalog.ts";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage, NativeUsage } from "./native-types.ts";
 import {
   buildExtraBody,
@@ -333,6 +333,8 @@ export function normalizeError(error: unknown): string {
 
 /** How a request runs Claude Code. The Pi extension uses the defaults; apps set them through the provider factory. */
 export interface ClaudeCodeTransport {
+  /** Route lookup of the discovered catalog. A model without a route fails. */
+  route?: { of: (model: Model<typeof API_ID>) => ClaudeCatalogRoute | undefined } | undefined;
   /** Working directory of the Claude Code process, which Claude Code reports to the model. Defaults to process.cwd(). */
   cwd?: string | undefined;
   /** Environment that Claude Code inherits. Defaults to the whole process environment. */
@@ -366,10 +368,14 @@ export function streamClaudeCode(
 
   void (async () => {
     try {
+      const route = transport.route?.of(model);
+      if (transport.route && !route) {
+        throw new Error(transport.hints?.route ?? "No verified Claude Code route for this model.");
+      }
       const context = { ...sourceContext, messages: prepareMessages(sourceContext.messages, model) };
       const nativeTranscript = prepareNativeTranscript(
         context.messages,
-        supportsNativeToolChanges(model.id),
+        route?.nativeToolChanges ?? supportsNativeToolChanges(model.id),
       );
       const transcript = nativeTranscript ? context : collapseSystemMessages(context);
       const initialSystem = getInitialSystemMessage(transcript.messages);
@@ -386,12 +392,13 @@ export function streamClaudeCode(
         model.id,
         nativeTranscript?.requestTools ?? preparedTools.nativeTools,
         options,
+        route,
       );
       const translator = new EventTranslator(model, output, stream);
 
       stream.push({ type: "start", partial: output });
       const response = await runClaudeRequest({
-        model: nativeModel(model.id),
+        model: route?.value ?? nativeModel(model.id),
         cwd: transport.cwd ?? process.cwd(),
         frames,
         systemPrompt,
