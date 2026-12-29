@@ -20,6 +20,18 @@ import { watchesQuery } from "./settingsQueries";
 
 const PUBLISHER = "gmail-api-push@system.gserviceaccount.com";
 
+export function OutlookDelay() {
+  return (
+    <Attention>
+      <Plural
+        value={WATCH_CHECK_MINUTES}
+        one="Faster delivery is unavailable. Mail is checked every minute."
+        other="Faster delivery is unavailable. Mail is checked every # minutes."
+      />
+    </Attention>
+  );
+}
+
 export function PushPart({
   source,
   readOff,

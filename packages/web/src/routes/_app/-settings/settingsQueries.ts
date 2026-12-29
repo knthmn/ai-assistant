@@ -94,7 +94,9 @@ export function pushNeedsSetup(
 ) {
   return (
     connection.access.read &&
-    list?.sources.find((source) => source.connectionId === connection.id)?.push
-      ?.problem != null
+    (connection.provider === "outlook"
+      ? (list?.delayedOutlook?.includes(connection.id) ?? false)
+      : list?.sources.find((source) => source.connectionId === connection.id)
+          ?.push?.problem != null)
   );
 }

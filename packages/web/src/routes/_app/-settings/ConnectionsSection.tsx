@@ -22,6 +22,7 @@ import {
   type ConnectionProvider,
   type ConnectionActionInput,
 } from "@/definitions/connection.defn";
+import { watchableProviders } from "@/definitions/watch.defn";
 import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
@@ -42,7 +43,7 @@ import {
   TokenField,
   type TokenProblem,
 } from "./NotionFields";
-import { PushDialog, PushPart } from "./PushSetup";
+import { PushDialog, PushPart, OutlookDelay } from "./PushSetup";
 import { SettingsDialog, Attention, Facts, Part } from "./SettingsDialog";
 import {
   SettingsList,
@@ -271,6 +272,7 @@ export function ConnectionsSection({
                         {label}
                       </Button>
                     ) : (
+                      provider === "google" &&
                       pushProblem(connection) && (
                         <Button
                           variant="outline"
@@ -289,9 +291,12 @@ export function ConnectionsSection({
                   )}
                   <Enabled access={access} />
                   {fix && <Status item={connection} fix={fix} />}
-                  {pushProblem(connection) && (
-                    <Attention>{t`Faster delivery stopped.`}</Attention>
-                  )}
+                  {pushProblem(connection) &&
+                    (provider === "outlook" ? (
+                      <OutlookDelay />
+                    ) : (
+                      <Attention>{t`Faster delivery stopped.`}</Attention>
+                    ))}
                 </SettingsRow>
               );
             }}
@@ -447,7 +452,9 @@ function ConnectionDialog({
   const editingClient =
     !usesToken && (kind === "create" || kind === "client" || kind === "secret");
   const pendingCount =
-    kind === "disconnect" && (!watches.isSuccess || watches.isFetching);
+    kind === "disconnect" &&
+    watchableProviders.includes(provider) &&
+    (!watches.isSuccess || watches.isFetching);
   const disabled =
     busy ||
     pendingCount ||
@@ -821,10 +828,17 @@ function ConnectionDialog({
             retained={retained ? connection : undefined}
             saved={!dirty}
             watches={
-              kind === "access" && !watches.isSuccess ? null : watchCount
+              kind === "access" && !usesToken && !watches.isSuccess
+                ? null
+                : watchCount
             }
           />
         )}
+        {kind === "access" &&
+          outlook &&
+          connection &&
+          access.read &&
+          pushNeedsSetup(connection, watches.data) && <OutlookDelay />}
         {kind === "access" && source && (
           <PushPart
             source={source}

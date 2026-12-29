@@ -394,6 +394,27 @@ describe("Connections", () => {
       screen.getByRole("link", { name: "your Google Account" }),
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
   });
+  it("can disconnect an account without watch support while the list is unavailable", async () => {
+    watch.list.mockReturnValue(Promise.withResolvers<unknown>().promise);
+    show([notion]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Recipes" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Disconnect" }),
+    );
+    const disconnect = await screen.findByRole("button", {
+      name: "Disconnect",
+    });
+    expect(disconnect).toBeEnabled();
+    fireEvent.click(disconnect);
+    expect(mocks.changeConnection).toHaveBeenCalledWith({
+      action: "disconnect",
+      id: notion.id,
+      revision: notion.revision,
+      watchCount: 0,
+    });
+  });
   it("connects Notion on Android, where Google and Outlook are blocked", async () => {
     mocks.native.mockReturnValue(true);
     show([]);
@@ -709,6 +730,24 @@ describe("Connections", () => {
       expect(
         dialog.getByRole("button", { name: "Save and sign in" }),
       ).toBeEnabled();
+    });
+    it("shows Outlook polling when Microsoft cannot deliver notifications", async () => {
+      watch.list.mockResolvedValue({
+        watches: [],
+        sources: [],
+        delayedOutlook: [outlook.id],
+      });
+      show([outlook]);
+      await screen.findByText(
+        /Faster delivery is unavailable. Mail is checked every 5 minutes/,
+      );
+      expect(screen.queryByRole("button", { name: /Edit setup/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: outlook.name }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(/Faster delivery is unavailable/)).toBeVisible();
+      expect(
+        dialog.queryByRole("button", { name: /Set up faster/ }),
+      ).toBeNull();
     });
     it("links to personal consent management when disconnecting a personal account", async () => {
       watch.list.mockResolvedValue({
