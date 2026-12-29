@@ -24,6 +24,7 @@ import { ChatLiveStatus } from "./AgentLiveStatus";
 import { type ScrollPosition, scrollPositions } from "./chatSession";
 import { dayLabel, type TimelineItem, timelineItems } from "./chatView";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
+import { focusMessageRow } from "./messageFocus";
 import { readScrollPosition, restoreScrollPosition } from "./scrollAnchor";
 import { ThreadCard } from "./ThreadCard";
 import { dayKey, messageGroups } from "./threadData";
@@ -33,10 +34,22 @@ const NEAR_BOTTOM_PX = 80;
 const BOTTOM_FADE_PX = 12;
 const HIGHLIGHT_MS = 2500;
 const UNREAD_DIVIDER_MARGIN_PX = 64;
+const MATCH_VISIBLE_PX = 40;
 
 function scrollToDistanceFromBottom(scroller: HTMLElement, distance: number) {
   scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - distance;
 }
+
+function messageRow(
+  scroller: HTMLElement,
+  messageId: string,
+): HTMLElement | null {
+  return scroller.querySelector<HTMLElement>(
+    `[data-message-id="${CSS.escape(messageId)}"]`,
+  );
+}
+
+type MatchPosition = { messageId: string; offset: number };
 
 type ScrollState = {
   oldest: string | undefined;
@@ -63,6 +76,7 @@ export function MessageList({
   focusMode = "focus",
   onMessageFocused,
   search,
+  submissions = 0,
   bottomInset = 0,
   scrollKey,
   cards = [],
@@ -107,6 +121,7 @@ export function MessageList({
   search?:
     | { pattern: RegExp | undefined; currentId: string | undefined }
     | undefined;
+  submissions?: number;
   bottomInset?: number;
   scrollKey: string;
   cards?: readonly ThreadSummaryDto[];
@@ -155,6 +170,10 @@ export function MessageList({
   const pinnedTop = useRef(0);
   const previous = useRef<ScrollState | undefined>(undefined);
   const [showJump, setShowJump] = useState(false);
+  const readingPosition = useRef<ScrollPosition | undefined>(undefined);
+  const seenSubmissions = useRef(submissions);
+  const lastMatch = useRef<MatchPosition | undefined>(undefined);
+  const [matchBehind, setMatchBehind] = useState<MatchPosition>();
   const jumpingToBottom = useRef(false);
   const [awayFrom, setAwayFrom] = useState<string>();
   const [highlightedId, setHighlightedId] = useState<string>();
@@ -280,35 +299,104 @@ export function MessageList({
     scroller.scrollTop = scroller.scrollHeight;
   }, [bottomInset]);
 
+  const searching = search !== undefined;
+  const rememberReading = useEffectEvent(() => {
+    const scroller = scrollRef.current;
+    lastMatch.current = undefined;
+    readingPosition.current =
+      scroller === null
+        ? undefined
+        : readScrollPosition(scroller, nearBottom.current);
+  });
+  const returnToReading = useEffectEvent(() => {
+    const position = readingPosition.current;
+    const match = lastMatch.current;
+    readingPosition.current = undefined;
+    const scroller = scrollRef.current;
+    if (scroller === null || position === undefined) return;
+    if (position.atBottom) {
+      pinnedAnchor.current = undefined;
+      scroller.scrollTop = scroller.scrollHeight;
+    } else {
+      const anchorId = messages.find(
+        (message) => message.id >= position.anchorId,
+      )?.id;
+      if (anchorId !== undefined) {
+        const anchor = { ...position, anchorId };
+        restoreScrollPosition(scroller, anchor);
+        pinnedAnchor.current = anchor;
+        pinnedTop.current = scroller.scrollTop;
+      }
+    }
+    syncScrollState(scroller);
+    syncAway(newest);
+    setMatchBehind(
+      match !== undefined && !matchInView(scroller, match) ? match : undefined,
+    );
+  });
+  useLayoutEffect(() => {
+    if (searching) rememberReading();
+    else returnToReading();
+  }, [searching]);
+  useLayoutEffect(() => {
+    if (submissions === seenSubmissions.current) return;
+    seenSubmissions.current = submissions;
+    if (readingPosition.current !== undefined) {
+      readingPosition.current = { atBottom: true };
+    }
+  }, [submissions]);
+
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (scroller === null || focusMessageId === undefined) return;
-    const target = scroller.querySelector(
-      `[data-message-id="${CSS.escape(focusMessageId)}"]`,
-    );
-    if (!(target instanceof HTMLElement)) return;
+    const target = messageRow(scroller, focusMessageId);
+    if (target === null) return;
     pinnedAnchor.current = undefined;
     if (focusMode === "scroll") {
-      (target.querySelector("[data-search-match]") ?? target).scrollIntoView({
-        block: "center",
-      });
+      const hit = target.querySelector("[data-search-match]") ?? target;
+      const rect = hit.getBoundingClientRect();
+      lastMatch.current = {
+        messageId: focusMessageId,
+        offset: rect.top + rect.height / 2 - target.getBoundingClientRect().top,
+      };
+      hit.scrollIntoView({ block: "center" });
     } else {
       target.scrollIntoView({ block: "center" });
-      target.tabIndex = -1;
-      target.addEventListener(
-        "blur",
-        () => {
-          target.removeAttribute("tabindex");
-        },
-        { once: true },
-      );
-      target.focus({ preventScroll: true });
+      focusMessageRow(target);
     }
     syncScrollState(scroller);
     syncAway(messages.at(-1)?.id);
     setHighlightedId(focusMode === "focus" ? focusMessageId : undefined);
     onMessageFocused?.();
   }, [focusMessageId, focusMode, messages, onMessageFocused]);
+
+  function matchInView(scroller: HTMLElement, match: MatchPosition): boolean {
+    const row = messageRow(scroller, match.messageId)?.getBoundingClientRect();
+    if (row === undefined) return false;
+    const view = scroller.getBoundingClientRect();
+    return (
+      row.top + match.offset >= view.top + MATCH_VISIBLE_PX &&
+      row.top + match.offset <= view.bottom - bottomInset - MATCH_VISIBLE_PX
+    );
+  }
+
+  function backToMatch(match: MatchPosition) {
+    const scroller = scrollRef.current;
+    const row =
+      scroller === null ? null : messageRow(scroller, match.messageId);
+    setMatchBehind(undefined);
+    if (scroller === null || row === null) return;
+    pinnedAnchor.current = undefined;
+    jumpingToBottom.current = false;
+    focusMessageRow(row);
+    scroller.scrollTop +=
+      row.getBoundingClientRect().top +
+      match.offset -
+      scroller.getBoundingClientRect().top -
+      (scroller.clientHeight - bottomInset) / 2;
+    syncScrollState(scroller);
+    syncAway(newest);
+  }
 
   useEffect(() => {
     const midnight = new Date(now);
@@ -356,6 +444,9 @@ export function MessageList({
     if (scroller === null || previous.current === undefined) return;
     syncScrollState(scroller);
     syncAway(newest);
+    if (matchBehind !== undefined && matchInView(scroller, matchBehind)) {
+      setMatchBehind(undefined);
+    }
     if (nearBottom.current && newest !== undefined) onLatestSeen?.(newest);
     if (Math.abs(scroller.scrollTop - pinnedTop.current) > 1) {
       pinnedAnchor.current = undefined;
@@ -627,26 +718,47 @@ export function MessageList({
           <p key={announcement.key}>{announcement.text}</p>
         </div>
       </section>
-      {showJump && (
-        <Button
-          type="button"
-          variant="floating"
-          onClick={jumpToLatest}
-          aria-label={
-            arrived > 0
-              ? t`Jump to latest, ${plural(arrived, {
-                  one: "# new message",
-                  other: "# new messages",
-                })}`
-              : undefined
-          }
+      {!searching && (
+        <div
           style={{ bottom: bottomInset + 12 }}
-          className="absolute left-1/2 -translate-x-1/2"
+          className="pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-2 px-4"
         >
-          <ArrowDownIcon />
-          <Trans>Jump to latest</Trans>
-          {arrived > 0 && <Badge className="tabular-nums">{arrived}</Badge>}
-        </Button>
+          {matchBehind !== undefined &&
+            messages.some(
+              (message) => message.id === matchBehind.messageId,
+            ) && (
+              <Button
+                type="button"
+                variant="floating"
+                className="pointer-events-auto pointer-coarse:h-11"
+                onClick={() => {
+                  backToMatch(matchBehind);
+                }}
+              >
+                <Trans>Back to match</Trans>
+              </Button>
+            )}
+          {showJump && (
+            <Button
+              type="button"
+              variant="floating"
+              onClick={jumpToLatest}
+              aria-label={
+                arrived > 0
+                  ? t`Jump to latest, ${plural(arrived, {
+                      one: "# new message",
+                      other: "# new messages",
+                    })}`
+                  : undefined
+              }
+              className="pointer-events-auto pointer-coarse:h-11"
+            >
+              <ArrowDownIcon />
+              <Trans>Jump to latest</Trans>
+              {arrived > 0 && <Badge className="tabular-nums">{arrived}</Badge>}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

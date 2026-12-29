@@ -13,7 +13,11 @@ import { type MouseEvent, useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
 import { useChatCovered } from "../-browser/browserPanelState";
-import { anyUnread, useNavigationState } from "../-chat/chatSession";
+import {
+  anyUnread,
+  useMainSearchOpen,
+  useNavigationState,
+} from "../-chat/chatSession";
 import {
   isTopOverlay,
   overlayValue,
@@ -42,6 +46,7 @@ export function MobileBar() {
   const navigate = useNavigate();
   const unread = anyUnread(useNavigationState());
   const covered = useChatCovered();
+  const searching = useMainSearchOpen();
   const chat = useMatch({ from: "/_app/_chat", shouldThrow: false });
   const chatMain = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const inChatPanel = chat !== undefined && chatMain === undefined;
@@ -112,7 +117,9 @@ export function MobileBar() {
     window.history.back();
   }
 
-  if (inChatPanel || covered) return null;
+  if (inChatPanel || covered || (chatMain !== undefined && searching)) {
+    return null;
+  }
 
   return (
     <div className="pointer-events-none absolute start-0 top-0 z-20 p-2.5 md:hidden">

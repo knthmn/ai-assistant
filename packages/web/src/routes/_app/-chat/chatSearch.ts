@@ -29,13 +29,19 @@ export function stepMatch(
   current: string | undefined,
   direction: MatchDirection,
 ): string | undefined {
-  const count = ids.length;
-  if (count === 0) return undefined;
-  const index = current === undefined ? -1 : ids.indexOf(current);
-  if (index === -1) return ids[0];
-  return ids[
-    direction === "older" ? (index + 1) % count : (index - 1 + count) % count
-  ];
+  if (current === undefined) return ids[0];
+  return direction === "older"
+    ? (ids.find((id) => id < current) ?? ids[0])
+    : (ids.findLast((id) => id > current) ?? ids.at(-1));
+}
+
+export function matchIndex(
+  ids: readonly string[],
+  chosen: string | undefined,
+): number {
+  if (chosen === undefined) return 0;
+  const index = ids.findIndex((id) => id <= chosen);
+  return index === -1 ? Math.max(ids.length - 1, 0) : index;
 }
 
 function searchKeyOf(state: HistoryState): unknown {
@@ -44,15 +50,18 @@ function searchKeyOf(state: HistoryState): unknown {
 
 export interface ChatSearch {
   open: boolean;
+  closing: boolean;
   input: string;
   query: string;
   loading: boolean;
   failed: boolean;
   total: number;
+  reachable: number;
   position: number | undefined;
   currentId: string | undefined;
   jumpTarget: string | undefined;
   pattern: RegExp | undefined;
+  retry: () => void;
   start: () => void;
   close: () => void;
   change: (value: string) => void;
@@ -81,15 +90,23 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
     ...orpc.chat.search.queryOptions({
       input: { scope: scope ?? "main", query },
     }),
+    networkMode: "always",
     enabled: open && scope !== undefined && query !== "",
   });
   const ids = results.data?.ids ?? NO_IDS;
-  const chosenIndex = chosenId === undefined ? -1 : ids.indexOf(chosenId);
-  const lost =
-    chosenId !== undefined && results.data !== undefined && chosenIndex === -1;
-  const index = Math.max(chosenIndex, 0);
+  const failed =
+    results.isError && !results.isFetching && results.data === undefined;
+  const index = matchIndex(ids, chosenId);
   const currentId = ids[index];
   const pattern = useMemo(() => matchPattern(highlightTerms(query)), [query]);
+
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (!closing) return;
+    return router.subscribe("onRendered", () => {
+      setClosing(false);
+    });
+  }, [closing, router]);
 
   const reset = useCallback(() => {
     window.clearTimeout(debounce.current);
@@ -109,6 +126,7 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
       if (action.type === "PUSH" || action.type === "REPLACE") return;
       if (searchKeyOf(location.state) !== token.current) {
         restoreFocus.current = true;
+        setClosing(true);
         reset();
       }
     });
@@ -140,12 +158,12 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
 
   const step = useCallback(
     (direction: MatchDirection) => {
-      const next = stepMatch(ids, currentId, direction);
+      const next = stepMatch(ids, chosenId ?? ids[0], direction);
       if (next === undefined) return;
       setChosenId(next);
       setJumpPending(true);
     },
-    [ids, currentId],
+    [ids, chosenId],
   );
 
   const start = useCallback(() => {
@@ -169,6 +187,7 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
       searchKeyOf(router.history.location.state) === token.current;
     reset();
     if (!marked) return;
+    setClosing(true);
     if (isTopOverlay(router.history.location.state, SEARCH_KEY)) {
       router.history.back();
       return;
@@ -214,15 +233,20 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
 
   return {
     open,
+    closing,
     input,
     query,
-    loading: results.isFetching && results.data === undefined,
-    failed: results.isError,
+    loading: results.data === undefined && !failed,
+    failed,
     total: results.data?.total ?? 0,
+    reachable: ids.length,
     position: currentId === undefined ? undefined : index + 1,
     currentId,
-    jumpTarget: jumpPending || lost ? currentId : undefined,
+    jumpTarget: jumpPending ? currentId : undefined,
     pattern,
+    retry: () => {
+      void results.refetch();
+    },
     start,
     close,
     change,

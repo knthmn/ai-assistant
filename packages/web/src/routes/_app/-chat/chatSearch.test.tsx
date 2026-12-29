@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -18,8 +22,13 @@ import {
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MessageSearchQuery } from "@/definitions/message.defn";
 
-import { stepMatch, useChatSearch } from "./chatSearch";
-import { ChatSearchBar, ChatSearchButton } from "./ChatSearchBar";
+import { matchIndex, stepMatch, useChatSearch } from "./chatSearch";
+import {
+  ChatSearchBar,
+  ChatSearchButton,
+  type OlderMatches,
+  type SearchedChat,
+} from "./ChatSearchBar";
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn<(input: MessageSearchQuery) => Promise<unknown>>(),
@@ -53,8 +62,25 @@ describe("stepMatch", () => {
 
   it("starts at the newest match", () => {
     expect(stepMatch(ids, undefined, "older")).toBe("c");
-    expect(stepMatch(ids, "gone", "newer")).toBe("c");
     expect(stepMatch([], undefined, "older")).toBeUndefined();
+  });
+
+  it("continues from the place of a match that was moved away", () => {
+    expect(stepMatch(["d", "a"], "b", "older")).toBe("a");
+    expect(stepMatch(["d", "a"], "b", "newer")).toBe("d");
+  });
+});
+
+describe("matchIndex", () => {
+  it("starts at the newest match", () => {
+    expect(matchIndex(["c", "b", "a"], undefined)).toBe(0);
+    expect(matchIndex([], "a")).toBe(0);
+  });
+
+  it("keeps the place when the chosen match was moved away", () => {
+    expect(matchIndex(["c", "b", "a"], "b")).toBe(1);
+    expect(matchIndex(["c", "a"], "b")).toBe(1);
+    expect(matchIndex(["c", "b"], "a")).toBe(1);
   });
 });
 
@@ -67,15 +93,24 @@ describe("useChatSearch", () => {
     mocks.search.mockReset();
   });
 
-  function renderSearch() {
+  function renderSearch(
+    options: { chat?: SearchedChat; older?: OlderMatches } = {},
+  ) {
+    const retryOlder = vi.fn<() => void>();
     function Probe() {
       const search = useChatSearch("main");
       return (
         <>
           {search.open ? (
-            <ChatSearchBar search={search} label="Search in the chat" />
+            <ChatSearchBar
+              search={search}
+              main
+              chat={options.chat ?? "ready"}
+              older={options.older}
+              onRetryOlder={retryOlder}
+            />
           ) : (
-            <ChatSearchButton search={search} label="Search in the chat" />
+            <ChatSearchButton search={search} main />
           )}
           <output aria-label="Jump">{search.jumpTarget ?? ""}</output>
           <output aria-label="Current">{search.currentId ?? ""}</output>
@@ -106,14 +141,16 @@ describe("useChatSearch", () => {
         </QueryClientProvider>
       </ComponentTestingProvider>,
     );
-    return { router, queryClient };
+    return { router, queryClient, retryOlder };
   }
 
   async function open() {
     fireEvent.click(
-      await screen.findByRole("button", { name: "Search in the chat" }),
+      await screen.findByRole("button", { name: "Search in Main chat" }),
     );
-    const input = screen.getByRole("searchbox", { name: "Search in the chat" });
+    const input = screen.getByRole("searchbox", {
+      name: "Search in Main chat",
+    });
     expect(input).toHaveFocus();
     return input;
   }
@@ -152,7 +189,7 @@ describe("useChatSearch", () => {
     expect(output("Current")).toBe("c");
   });
 
-  it("jumps again when the current match leaves the results", async () => {
+  it("keeps its place when the current match leaves the results", async () => {
     const queryClient = renderSearch().queryClient;
     const input = await open();
     fireEvent.change(input, { target: { value: "dentist" } });
@@ -166,8 +203,9 @@ describe("useChatSearch", () => {
     mocks.search.mockResolvedValue({ ids: ["c", "a"], total: 2 });
     await act(() => queryClient.invalidateQueries());
 
-    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
-    expect(output("Jump")).toBe("c");
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(output("Jump")).toBe("");
+    expect(output("Current")).toBe("a");
   });
 
   it("searches after a pause in typing", async () => {
@@ -201,8 +239,90 @@ describe("useChatSearch", () => {
     fireEvent.change(input, { target: { value: "zzz" } });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(await screen.findByText("No matches")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^No message in Main chat contains/u),
+    ).toHaveTextContent(
+      "No message in Main chat contains “zzz”. Threads are not searched.",
+    );
     expect(output("Jump")).toBe("");
+    expect(screen.getByRole("button", { name: "Older match" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  async function searchFor(value: string) {
+    const input = await open();
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    return input;
+  }
+
+  it("offers another try after a failure and keeps the focus in the field", async () => {
+    mocks.search.mockRejectedValueOnce(new Error("offline"));
+    renderSearch();
+    const input = await searchFor("dentist");
+
+    expect(await screen.findByText("Search failed.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(input).toHaveFocus();
+    expect(await screen.findByText("1 of 3")).toBeInTheDocument();
+    expect(screen.queryByText("Search failed.")).toBeNull();
+  });
+
+  it("reports a failure when the browser is offline", async () => {
+    onlineManager.setOnline(false);
+    try {
+      mocks.search.mockRejectedValue(new Error("offline"));
+      renderSearch();
+      await searchFor("dentist");
+
+      expect(await screen.findByText("Search failed.")).toBeInTheDocument();
+      expect(screen.queryByText(/^No message/u)).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("tells an empty chat from a chat without matches", async () => {
+    mocks.search.mockResolvedValue({ ids: [], total: 0 });
+    renderSearch({ chat: "empty" });
+    await searchFor("dentist");
+
+    expect(
+      await screen.findByText("Main chat has no messages to search yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("reports matches that still have to load", async () => {
+    renderSearch({ older: "loading" });
+    await searchFor("dentist");
+
+    expect(
+      await screen.findByText("Loading older messages…"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers another try when older messages did not load", async () => {
+    const { retryOlder } = renderSearch({ older: "failed" });
+    await searchFor("dentist");
+
+    expect(
+      await screen.findByText("Could not load older messages."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retryOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when only the newest matches are shown", async () => {
+    mocks.search.mockResolvedValue({ ids: ["c", "b", "a"], total: 1200 });
+    renderSearch();
+    await searchFor("dentist");
+
+    expect(
+      await screen.findByText("Only the 3 newest of 1,200 matches are shown."),
+    ).toBeInTheDocument();
   });
 
   it("closes on Escape and returns the focus to the search button", async () => {
@@ -213,7 +333,7 @@ describe("useChatSearch", () => {
     fireEvent.keyDown(input, { key: "Escape" });
 
     const button = await screen.findByRole("button", {
-      name: "Search in the chat",
+      name: "Search in Main chat",
     });
     expect(button).toHaveFocus();
     await expect
@@ -231,7 +351,7 @@ describe("useChatSearch", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: "Search in the chat" }),
+      await screen.findByRole("button", { name: "Search in Main chat" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("searchbox")).toBeNull();
   });

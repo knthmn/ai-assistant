@@ -34,10 +34,15 @@ import {
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
 import { useChatSearch } from "./chatSearch";
-import { ChatSearchBar, ChatSearchButton } from "./ChatSearchBar";
+import {
+  ChatSearchBar,
+  ChatSearchButton,
+  type OlderMatches,
+} from "./ChatSearchBar";
 import {
   bottomInsets,
   focusComposerAfterNavigation,
+  setMainSearchOpen,
   startReply,
   useUnavailableThread,
 } from "./chatSession";
@@ -52,6 +57,7 @@ import {
 import { Composer } from "./Composer";
 import { EditableTitle } from "./EditableTitle";
 import { FileDropZone } from "./FileDropZone";
+import { messageFocusTarget } from "./messageFocus";
 import { MessageInfoDialog } from "./MessageInfoDialog";
 import { MessageList } from "./MessageList";
 import { selectionText, useMessageSelection } from "./messageSelection";
@@ -128,8 +134,10 @@ export function ChatPane({
     !missingThread;
   const inPanel = view.kind !== "main";
 
+  const search = useChatSearch(currentRef);
   const shown = useInfiniteQuery({
     ...messagesOptions(currentRef ?? MAIN_THREAD),
+    networkMode: search.open ? "always" : "online",
     enabled: view.kind !== "new" && !missingThread,
   });
   const messages = view.kind === "new" ? [] : threadMessages(shown.data);
@@ -177,7 +185,6 @@ export function ChatPane({
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const search = useChatSearch(currentRef);
   const { jumped, buttonRef: searchReturnRef } = search;
   const setActionsRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -191,9 +198,9 @@ export function ChatPane({
   const focusTarget = focusMessageId ?? searchJump;
   const location = useQuery({
     ...orpc.chat.locate.queryOptions({
-      input: { messageId: focusTarget ?? "" },
+      input: { messageId: focusMessageId ?? "" },
     }),
-    enabled: focusTarget !== undefined,
+    enabled: focusMessageId !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
   });
@@ -211,9 +218,11 @@ export function ChatPane({
     }
   }, [searchJump, clearFocus, jumped]);
   const focusRef =
-    location.data?.found === true
-      ? threadRefOf(location.data.threadId)
-      : undefined;
+    searchJump !== undefined
+      ? currentRef
+      : location.data?.found === true
+        ? threadRefOf(location.data.threadId)
+        : undefined;
   const step =
     focusTarget === undefined ||
     !loaded ||
@@ -226,13 +235,13 @@ export function ChatPane({
           hasOlder: hasNextPage,
           loadingOlder: isFetchingNextPage,
           olderFailed: shown.isFetchNextPageError,
+          waitForNewer: searchJump === undefined || shown.isFetching,
         });
 
   const placement =
-    focusTarget === undefined
+    focusMessageId === undefined
       ? undefined
       : focusLocation({
-          fromSearch: searchJump !== undefined,
           failed: location.isError,
           found: location.data?.found,
           focusRef,
@@ -245,14 +254,21 @@ export function ChatPane({
     } else if (
       placement === "navigate" &&
       focusRef !== undefined &&
-      focusTarget !== undefined
+      focusMessageId !== undefined
     ) {
       void navigate({
-        ...threadLocation(focusRef, focusTarget),
+        ...threadLocation(focusRef, focusMessageId),
         replace: true,
       });
     }
-  }, [placement, focusTarget, focusRef, navigate, finishFocus, t]);
+  }, [placement, focusMessageId, focusRef, navigate, finishFocus, t]);
+
+  const older: OlderMatches =
+    searchJump === undefined || (step !== "wait" && step !== "loadOlder")
+      ? undefined
+      : shown.isFetchNextPageError && !isFetchingNextPage
+        ? "failed"
+        : "loading";
 
   useEffect(() => {
     if (step === "giveUp") {
@@ -263,6 +279,7 @@ export function ChatPane({
     }
   }, [step, finishFocus, fetchNextPage, t]);
 
+  const [submissions, setSubmissions] = useState(0);
   const [seenId, setSeenId] = useState<string>();
   const marked = useRef<string | undefined>(undefined);
   const readRef =
@@ -314,6 +331,9 @@ export function ChatPane({
 
   const [moving, setMoving] = useState<readonly MessageDto[]>();
   const [moveFromSelection, setMoveFromSelection] = useState(false);
+  const dialogOrigin = useRef<{ messageId?: string; opener: Element | null }>({
+    opener: null,
+  });
   const [info, setInfo] = useState<MessageDto>();
   const listRef = useRef<HTMLElement>(null);
   const selection = useMessageSelection(
@@ -357,6 +377,26 @@ export function ChatPane({
       if (outcome === "sent") toast.success(t`This message was already sent.`);
       if (outcome === "edited" && missingThread) goToMain();
     });
+  }
+
+  const mainSearching = !inPanel && search.open && !selection.active;
+  useEffect(() => {
+    if (!mainSearching) return;
+    setMainSearchOpen(true);
+    return () => {
+      setMainSearchOpen(false);
+    };
+  }, [mainSearching]);
+
+  function focusAfterDialog() {
+    const list = listRef.current;
+    const { messageId, opener } = dialogOrigin.current;
+    if (messageId === undefined) {
+      return opener instanceof HTMLElement && opener.isConnected
+        ? opener
+        : list;
+    }
+    return list === null ? null : messageFocusTarget(list, messageId, opener);
   }
 
   function copySelection() {
@@ -407,6 +447,7 @@ export function ChatPane({
                     );
                     return;
                   }
+                  dialogOrigin.current = { opener: document.activeElement };
                   setMoveFromSelection(true);
                   setMoving(selectedList);
                 }
@@ -416,8 +457,20 @@ export function ChatPane({
       ) : search.open ? (
         <ChatSearchBar
           search={search}
-          label={inPanel ? t`Search in this thread` : t`Search in the chat`}
-          className={inPanel ? undefined : "ps-16 md:ps-3"}
+          main={!inPanel}
+          chat={
+            !loaded || threadFailed
+              ? shown.isError || threadFailed
+                ? "failed"
+                : "loading"
+              : messages.length === 0 && !hasNextPage
+                ? "empty"
+                : "ready"
+          }
+          older={older}
+          onRetryOlder={() => {
+            void fetchNextPage();
+          }}
         />
       ) : inPanel ? (
         <PanelHeader
@@ -428,7 +481,7 @@ export function ChatPane({
               <>
                 <ChatSearchButton
                   search={search}
-                  label={t`Search in this thread`}
+                  main={false}
                   className="max-md:hidden"
                 />
                 <ThreadActions
@@ -488,7 +541,7 @@ export function ChatPane({
             </h1>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <ChatSearchButton search={search} label={t`Search in the chat`} />
+            <ChatSearchButton search={search} main />
             <ChatActions />
           </div>
         </header>
@@ -544,6 +597,7 @@ export function ChatPane({
               loadingOlder={isFetchingNextPage}
               onLoadOlder={loadOlder}
               onRetry={(entry: PendingMessage) => {
+                setSubmissions((count) => count + 1);
                 retry(entry);
                 focusComposer();
               }}
@@ -555,10 +609,11 @@ export function ChatPane({
               focusMode={searchJump === undefined ? "focus" : "scroll"}
               onMessageFocused={finishFocus}
               search={
-                search.open
+                search.open || search.closing
                   ? { pattern: search.pattern, currentId: search.currentId }
                   : undefined
               }
+              submissions={submissions}
               bottomInset={bottomInset}
               cards={view.kind === "main" ? allThreads : []}
               emptyText={
@@ -570,6 +625,10 @@ export function ChatPane({
                 view.kind === "new"
                   ? undefined
                   : (message: MessageDto) => {
+                      dialogOrigin.current = {
+                        messageId: message.id,
+                        opener: document.activeElement,
+                      };
                       setMoveFromSelection(false);
                       setMoving([message]);
                     }
@@ -581,7 +640,13 @@ export function ChatPane({
                       selection.start(message.id);
                     }
               }
-              onInfo={setInfo}
+              onInfo={(message: MessageDto) => {
+                dialogOrigin.current = {
+                  messageId: message.id,
+                  opener: document.activeElement,
+                };
+                setInfo(message);
+              }}
               selection={
                 selection.active
                   ? {
@@ -617,6 +682,7 @@ export function ChatPane({
               placeholder={inPanel ? t`Reply in thread` : undefined}
               onSend={(text, files, replyTo) => {
                 unreadDivider.clear();
+                setSubmissions((count) => count + 1);
                 send(text, files, replyTo);
               }}
               canSend={
@@ -640,8 +706,9 @@ export function ChatPane({
         </div>
         <MoveDialog
           messages={moving}
-          threads={allThreads}
-          finalFocus={moveFromSelection ? listRef : composerRef}
+          returnFocus={(moved) =>
+            moved ? listRef.current : focusAfterDialog()
+          }
           onClose={() => {
             setMoving(undefined);
           }}
@@ -650,7 +717,7 @@ export function ChatPane({
         <MessageInfoDialog
           message={info}
           threads={allThreads}
-          finalFocus={listRef}
+          returnFocus={focusAfterDialog}
           onClose={() => {
             setInfo(undefined);
           }}

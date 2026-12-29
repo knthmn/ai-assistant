@@ -143,6 +143,7 @@ export function useChatStream(options: {
   });
   const resync = useEffectEvent(() => {
     void queryClient.invalidateQueries({ queryKey: orpc.chat.list.key() });
+    void queryClient.invalidateQueries({ queryKey: orpc.chat.search.key() });
   });
   const initialAfter = useEffectEvent(() => options.after);
 
