@@ -32,6 +32,7 @@ import type { MediaService } from "@/server/services/MediaService";
 import type { MemoryService } from "@/server/services/MemoryService";
 import type { MessageService } from "@/server/services/MessageService";
 import type { ModelSettingsService } from "@/server/services/ModelSettingsService";
+import type { NotionPushService } from "@/server/services/NotionPushService";
 import type { OAuthService } from "@/server/services/OAuthService";
 import type { PushService } from "@/server/services/PushService";
 import type { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
@@ -105,6 +106,7 @@ export type Cradle = {
   webhook: WebhookService;
   webhookDelivery: WebhookDeliveryService;
   gmailPush: GmailPushService;
+  notionPush: NotionPushService;
   watchCheck: WatchCheckService;
   watchDelivery: WatchDeliveryService;
   watch: WatchService;

@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { v7 } from "uuid";
 
-import { WATCH_CHECK_INTERVAL_MS } from "@/definitions/watch.defn";
+import {
+  type MailFilters,
+  WATCH_CHECK_INTERVAL_MS,
+} from "@/definitions/watch.defn";
 import { redactErrorForLog } from "@/server/agent/redaction";
 import {
   ClientError,
@@ -226,6 +229,7 @@ export class WatchCheckService {
     const source = watchSource(database, id);
     if (
       connection === undefined ||
+      connection.provider === "notion" ||
       connection.problem !== null ||
       source === undefined
     )
@@ -270,6 +274,13 @@ export class WatchCheckService {
     const from = source.since?.getTime() ?? 0;
     const active = watches
       .filter((watch) => !watch.folderMissing)
+      .filter(
+        (
+          watch,
+        ): watch is WatchRow & {
+          filters: MailFilters;
+        } => "folders" in watch.filters,
+      )
       .map((watch) => ({
         id: watch.id,
         filters: {
@@ -481,7 +492,10 @@ export class WatchCheckService {
           database,
           source.integrationId,
         )) {
-          if (!filters.folders.some((folder) => missing.has(folder.id)))
+          if (
+            !("folders" in filters) ||
+            !filters.folders.some((folder) => missing.has(folder.id))
+          )
             continue;
           const folders = filters.folders.map((folder) =>
             missing.has(folder.id) ? { ...folder, missing: true } : folder,

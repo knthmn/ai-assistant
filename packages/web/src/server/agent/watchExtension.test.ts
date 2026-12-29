@@ -83,7 +83,7 @@ describe("watch tool", () => {
       folders: ["Trash"],
     });
     expect(changed.text).toContain("folders: Trash");
-    expect(cradle.watch.list().watches[0]?.filters.folders).toEqual([
+    expect(cradle.watch.list().watches[0]?.filters).toHaveProperty("folders", [
       { name: "Trash", kind: "trash" },
     ]);
     expect(changed.text).not.toContain("from:");

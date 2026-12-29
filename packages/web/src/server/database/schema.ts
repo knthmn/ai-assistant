@@ -22,6 +22,7 @@ import { secretTable, retiredSecretKeyTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
 import {
   outlookSubscriptionTable,
+  notionSubscriptionTable,
   watchAppearanceTable,
   watchEventTable,
   watchSourceTable,
@@ -49,6 +50,7 @@ export const schema = {
   session: sessionTable,
   setupToken: setupTokenTable,
   timer: timerTable,
+  notionSubscription: notionSubscriptionTable,
   watch: watchTable,
   outlookSubscription: outlookSubscriptionTable,
   watchAppearance: watchAppearanceTable,

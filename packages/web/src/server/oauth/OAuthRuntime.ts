@@ -35,6 +35,7 @@ import type {
   ActiveSecret,
   SecretRuntime,
 } from "@/server/secrets/SecretRuntime";
+import { restartNotionWatches } from "@/server/watches/notionStore";
 
 type OAuthRuntimeDependencies = {
   database: Drizzle;
@@ -240,7 +241,10 @@ export class OAuthRuntime {
   }
 
   public expireConnection(account: OAuthAccountRow) {
-    this.#markReconnect(account, "grant_rejected");
+    this.#deps.database.transaction(() => {
+      this.#markReconnect(account, "grant_rejected");
+      restartNotionWatches(this.#deps.database, account.integrationId);
+    });
   }
 
   async #refresh(

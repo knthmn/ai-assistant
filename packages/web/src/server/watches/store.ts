@@ -13,6 +13,7 @@ import {
   oauthIntegrationTable,
 } from "@/server/database/oauth.schema";
 import {
+  notionSubscriptionTable,
   watchEventTable,
   watchSourceTable,
   watchTable,
@@ -29,6 +30,7 @@ export type WatchConnection = {
   ref: string;
   provider: NonNullable<OAuthIntegrationRow["connection"]>["provider"];
   account: string;
+  name?: string;
   problem: Exclude<(typeof watchProblems)[number], "folder" | "check"> | null;
 };
 
@@ -43,7 +45,11 @@ function connectionProblem(
   if (
     account.status !== "connected" ||
     account.encryptedAccessToken === null ||
-    !providers[row.provider].granted(account.grantedScopes, "mail", "read")
+    !providers[row.provider].granted(
+      account.grantedScopes,
+      row.provider === "notion" ? "notion" : "mail",
+      "read",
+    )
   )
     return "signin";
   return null;
@@ -54,16 +60,24 @@ export function watchConnections(
   id?: string,
 ): Map<string, WatchConnection> {
   const rows = database
-    .select({ row: oauthIntegrationTable, account: oauthAccountTable })
+    .select({
+      row: oauthIntegrationTable,
+      account: oauthAccountTable,
+      enabledAt: notionSubscriptionTable.enabledAt,
+    })
     .from(oauthIntegrationTable)
     .innerJoin(
       oauthAccountTable,
       eq(oauthAccountTable.integrationId, oauthIntegrationTable.id),
     )
+    .leftJoin(
+      notionSubscriptionTable,
+      eq(notionSubscriptionTable.integrationId, oauthIntegrationTable.id),
+    )
     .where(id === undefined ? undefined : eq(oauthIntegrationTable.id, id))
     .all();
   return new Map(
-    rows.flatMap(({ row, account }) =>
+    rows.flatMap(({ row, account, enabledAt }) =>
       row.connection === null ||
       !watchableProviders.includes(row.connection.provider) ||
       row.deletedAt !== null
@@ -76,7 +90,14 @@ export function watchConnections(
                 ref: row.key.slice("connection:".length),
                 provider: row.connection.provider,
                 account: account.name,
-                problem: connectionProblem(row.connection, account),
+                ...(row.connection.provider === "notion"
+                  ? { name: row.description }
+                  : {}),
+                problem:
+                  connectionProblem(row.connection, account) ??
+                  (row.connection.provider === "notion" && !enabledAt
+                    ? "setup"
+                    : null),
               },
             ] as const,
           ],
@@ -112,22 +133,27 @@ export function watchDto(
     name: row.name,
     event: row.event,
     connection,
-    filters: {
-      ...row.filters,
-      folders: row.filters.folders.map(({ name, kind, missing }) => ({
-        name,
-        kind,
-        missing,
-      })),
-    },
+    filters:
+      "page" in row.filters
+        ? row.filters
+        : {
+            ...row.filters,
+            folders: row.filters.folders.map(({ name, kind, missing }) => ({
+              name,
+              kind,
+              missing,
+            })),
+          },
     instruction: row.instruction,
     problem:
       problem ??
-      (row.checkFailures >= 2 && !row.folderMissing
-        ? "check"
-        : row.filters.folders.some((folder) => folder.missing)
-          ? "folder"
-          : null),
+      ("page" in row.filters
+        ? row.notionProblem
+        : row.checkFailures >= 2 && !row.folderMissing
+          ? "check"
+          : row.filters.folders.some((folder) => folder.missing)
+            ? "folder"
+            : null),
     lastMatchAt: row.lastMatchAt,
     createdAt: row.createdAt,
   };
@@ -244,6 +270,10 @@ export function deleteSource(
   database
     .delete(watchSourceTable)
     .where(eq(watchSourceTable.integrationId, integrationId))
+    .run();
+  database
+    .delete(notionSubscriptionTable)
+    .where(eq(notionSubscriptionTable.integrationId, integrationId))
     .run();
   return watches.map((watch) => watch.name);
 }

@@ -35,6 +35,8 @@ import {
 import { THREAD_TITLE_MAX_LENGTH } from "@/definitions/thread.defn";
 import { TIMER_NOTE_MAX_LENGTH } from "@/definitions/timer.defn";
 import {
+  NOTION_SETUP_MS,
+  NOTION_RETRY_MS,
   WATCH_CHECK_INTERVAL_MS,
   WATCH_FILTER_VALUES_MAX,
   WATCH_FOLDERS_MAX,
@@ -174,6 +176,8 @@ export const docValues: Readonly<Record<string, string>> = {
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
   "connections.directFiles": formatBytes(directFileLimit),
   "connections.fileCount": String(maxAttachmentCount),
+  "watches.notionSetup": formatDuration(NOTION_SETUP_MS),
+  "watches.notionRetry": formatDuration(NOTION_RETRY_MS),
   "watches.max": formatCount(WATCHES_MAX),
   "watches.interval": formatDuration(WATCH_CHECK_INTERVAL_MS),
   "watches.instructionMaxLength": formatCount(WATCH_INSTRUCTION_MAX_LENGTH),

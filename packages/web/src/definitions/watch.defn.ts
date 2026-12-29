@@ -8,6 +8,7 @@ import {
 export const watchableProviders: readonly ConnectionProvider[] = [
   "google",
   "outlook",
+  "notion",
 ];
 export const WATCH_CHECK_MINUTES = 5;
 export const WATCH_CHECK_INTERVAL_MS = WATCH_CHECK_MINUTES * 60 * 1000;
@@ -18,9 +19,12 @@ export const WATCH_FOLDERS_MAX = 10;
 export const WATCH_FILTER_VALUES_MAX = 50;
 export const WATCH_FILTER_VALUE_MAX_LENGTH = 254;
 
+export const NOTION_SETUP_MS = 15 * 60 * 1000;
+export const NOTION_RETRY_MS = 24 * 60 * 60 * 1000;
 export const notionWatchEvents = ["notion.comment", "notion.edit"] as const;
 export type NotionWatchEvent = (typeof notionWatchEvents)[number];
-export const watchEvents = ["mail.new"] as const;
+export const watchEvents = ["mail.new", ...notionWatchEvents] as const;
+export const notionProblems = ["page", "comments", "missed"] as const;
 export const watchProblems = [
   "signin",
   "client",
@@ -29,6 +33,8 @@ export const watchProblems = [
   "expired",
   "approval",
   "check",
+  "setup",
+  ...notionProblems,
 ] as const;
 export const pushProblems = ["topic", "account"] as const;
 
@@ -50,6 +56,10 @@ export const MailFilters = z.object({
 });
 export type MailFilters = z.infer<typeof MailFilters>;
 
+export const NotionFilters = z.object({
+  page: z.object({ id: z.string(), name: z.string() }),
+});
+export type NotionFilters = z.infer<typeof NotionFilters>;
 export const WatchDto = z.object({
   id: z.string(),
   name: z.string(),
@@ -59,13 +69,17 @@ export const WatchDto = z.object({
     ref: z.string(),
     provider: z.enum(connectionProviders),
     account: z.string(),
+    name: z.string().optional(),
   }),
-  filters: MailFilters.extend({
-    folders: z
-      .array(WatchFolder.omit({ id: true }))
-      .min(1)
-      .max(WATCH_FOLDERS_MAX),
-  }),
+  filters: z.union([
+    MailFilters.extend({
+      folders: z
+        .array(WatchFolder.omit({ id: true }))
+        .min(1)
+        .max(WATCH_FOLDERS_MAX),
+    }),
+    NotionFilters,
+  ]),
   instruction: z.string(),
   problem: z.enum(watchProblems).nullable(),
   lastMatchAt: z.date().nullable(),
@@ -107,3 +121,21 @@ export const WatchIdInput = z.object({ id: z.string().min(1) });
 export const ConnectionIdInput = z.object({ connectionId: z.string().min(1) });
 export const PushSetupInput = PushSetup.extend(ConnectionIdInput.shape);
 export type PushSetupInput = z.infer<typeof PushSetupInput>;
+
+export const NotionSetupDto = z.object({
+  state: z.enum(["none", "waiting", "received", "expired", "enabled"]),
+  revision: z.string(),
+  endpoint: z.string().nullable(),
+  expiresAt: z.date().nullable(),
+  lastNotificationAt: z.date().nullable(),
+});
+export type NotionSetupDto = z.infer<typeof NotionSetupDto>;
+export const NotionTokenCopyInput = ConnectionIdInput.extend({
+  revision: z.string(),
+});
+export type NotionTokenCopyInput = z.infer<typeof NotionTokenCopyInput>;
+export const NotionSetupChangeInput = NotionTokenCopyInput.extend({
+  action: z.enum(["start", "enable", "reset"]),
+  watchCount: z.number().int().nonnegative(),
+});
+export type NotionSetupChangeInput = z.infer<typeof NotionSetupChangeInput>;
