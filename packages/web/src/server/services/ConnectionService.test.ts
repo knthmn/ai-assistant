@@ -1,15 +1,18 @@
+import { call } from "@orpc/server";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { defaultAccess } from "@/definitions/connection.defn";
+import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { oauthJsonResponse } from "@/server/oauth/fakeOAuthServer";
 import { OAuthTestHttp } from "@/server/oauth/oauthLifecycleTestUtils";
 import { useTestDependencies } from "@/server/testUtils";
 
 const http = new OAuthTestHttp();
 describe("Built-in accounts", () => {
-  const { getContainer, nukeAppState } = useTestDependencies({
-    oauthHttp: http.http,
-  });
+  const { getContainer, nukeAppState, signedInHeaders, agentSubmissions } =
+    useTestDependencies({
+      oauthHttp: http.http,
+    });
   afterEach(() => {
     http.requests.length = 0;
     nukeAppState();
@@ -128,5 +131,116 @@ describe("Built-in accounts", () => {
     expect(http.requests.at(-1)?.body["token"]).toBe("refresh-first");
     await finish(await start());
     expect(current().ref).not.toBe(c.ref);
+  });
+  it("defers new switches during consent and disables the account while revoking stale permissions", async () => {
+    const { connections, secretRuntime } = getContainer().cradle;
+    (await finish(await start()))._unsafeUnwrap();
+    const old = current();
+    const ref = `connection:${old.ref}`;
+    const next = await connections.change(
+      {
+        ...old,
+        action: "access",
+        access: { ...defaultAccess, commands: true, send: true },
+        signIn: false,
+      },
+      "session",
+    );
+    expect(current().access).toEqual(defaultAccess);
+    expect((await secretRuntime.prepare({ TOKEN: ref })).isErr()).toBe(true);
+    (await finish(next._unsafeUnwrap().url ?? ""))._unsafeUnwrap();
+    expect(current().access).toEqual({ ...defaultAccess, commands: true });
+    const updated = await connections.change(
+      {
+        ...current(),
+        action: "access",
+        access: { ...defaultAccess, read: false, commands: true },
+        signIn: true,
+      },
+      "session",
+    );
+    expect(updated._unsafeUnwrap().url).toBeDefined();
+    expect(http.requests.at(-1)?.url).toContain("/revoke");
+    expect(current().status).toBe("reconnect");
+    expect((await secretRuntime.prepare({ TOKEN: ref })).isErr()).toBe(true);
+  });
+  it("applies a secret change without signing in but disables the old account on client ID changes", async () => {
+    const { connections } = getContainer().cradle;
+    (await finish(await start()))._unsafeUnwrap();
+    const before = current();
+    const change = await connections.change(
+      { ...before, action: "client", clientSecret: "replacement-secret" },
+      "session",
+    );
+    expect(change._unsafeUnwrap()).toEqual({});
+    expect(current().status).toBe("connected");
+    const replace = await connections.change(
+      {
+        ...current(),
+        action: "client",
+        clientId: "second-client",
+        clientSecret: "second-secret",
+      },
+      "session",
+    );
+    expect(replace._unsafeUnwrap().url).toContain("second-client");
+    expect(current().status).toBe("reconnect");
+  });
+  it("links a Google account through authenticated Settings without waking the assistant", async () => {
+    const cradle = getContainer().cradle;
+    const context = {
+      cradle,
+      headers: signedInHeaders(),
+      resHeaders: new Headers(),
+    };
+    const input = {
+      action: "create",
+      clientId: "example-web",
+      clientSecret: "example-client-secret",
+      access: defaultAccess,
+    } as const;
+    await expect(
+      call(oauthRouter.changeConnection, input, {
+        context: { ...context, headers: new Headers() },
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    const start = await call(oauthRouter.changeConnection, input, { context });
+    expect(context.resHeaders.get("Cache-Control")).toBe("no-store");
+    const state = new URL(start.url ?? "").searchParams.get("state") ?? "";
+    http.handler = ({ url }) =>
+      url.endsWith("/token")
+        ? oauthJsonResponse({
+            access_token: "example-access-token",
+            refresh_token: "example-refresh-token",
+            token_type: "Bearer",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/gmail.readonly",
+          })
+        : oauthJsonResponse({
+            sub: "account-id",
+            email: "example@example.com",
+          });
+    const connected = await call(
+      oauthRouter.completeConnect,
+      { state, code: "example-code" },
+      { context },
+    );
+    expect(connected.connection).toBe(true);
+    const result = await call(oauthRouter.connections, undefined, { context });
+    expect(result.connections).toMatchObject([
+      {
+        id: connected.integrationId,
+        ref: "google/1",
+        account: "example@example.com",
+        missing: ["calendar"],
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(
+      /example-client-secret|example-access-token|example-refresh-token/u,
+    );
+    expect(
+      (await call(oauthRouter.list, undefined, { context })).integrations,
+    ).toEqual([]);
+    expect(agentSubmissions).toHaveLength(0);
   });
 });

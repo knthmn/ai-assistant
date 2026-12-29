@@ -52,6 +52,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Browser (/app/docs/features/browser.md): The assistant's Chromium browser, how the user can watch it and take over, what stays between restarts and what the browser can reach. Read before using the browser.
 - Web search and page reading (/app/docs/features/web.md): The web_search and web_fetch tools, the search providers and the limits of page reading.
 - Secrets (/app/docs/features/secrets.md): How the assistant declares secrets, how the user enters them, how commands get them, host patterns, and what inject and reveal protect. Read before declaring or using a secret.
+- Google connections (/app/docs/features/connections.md): How to connect Gmail and Google Calendar, choose account permissions and use mail, attachments, calendars and invitations. Read before using mail or calendar tools.
 - OAuth accounts (/app/docs/features/oauth.md): How the assistant declares OAuth integrations, how the user approves them and links accounts, how commands use the tokens, and the approval rules. Read before declaring or using an OAuth integration.
 - Webhooks (/app/docs/features/webhooks.md): Public webhook addresses that wake the assistant, the webhook tool, the handler API, limits and signing secrets. Read before creating or changing a webhook or its handler.
 - Install with Docker (/app/docs/setup/install.md): How to build the image, deploy the app with Docker and put a reverse proxy in front of it.

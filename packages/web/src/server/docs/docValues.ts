@@ -60,6 +60,7 @@ import {
 import { BROWSER_REMINDER_MS } from "@/server/browser/BrowserReminder";
 import { SESSION_CHECK_MS } from "@/server/browser/viewerSocket";
 import { configSchema, MAX_KEEP_AWAKE_MINUTES_LIMIT } from "@/server/config";
+import { maxAttachmentBytes } from "@/server/connections/clients/googleMail";
 import {
   LINK_PREVIEW_HTML_MAX_BYTES,
   LINK_PREVIEW_TIMEOUT_MS,
@@ -160,6 +161,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "auth.setupLinkLifetime": formatDuration(SETUP_TOKEN_LIFETIME_MS),
   "browser.reminder": formatDuration(BROWSER_REMINDER_MS),
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
+  "connections.files": formatBytes(maxAttachmentBytes),
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
   "files.perMessage": formatCount(FILES_PER_MESSAGE_MAX),
   "files.textPreviewMax": formatBytes(TEXT_PREVIEW_MAX_BYTES),

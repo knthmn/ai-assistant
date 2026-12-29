@@ -173,12 +173,14 @@ type RowAction = {
 };
 export function SettingsRow({
   name,
+  icon,
   onOpen,
   action,
   menuItems = [],
   children,
 }: {
   name: string;
+  icon?: ReactNode;
   onOpen: () => void;
   action?: ReactNode;
   menuItems?: RowAction[];
@@ -188,6 +190,7 @@ export function SettingsRow({
   const menu = useItemMenu();
   return (
     <li className="relative flex items-center gap-3 py-3">
+      {icon}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <button
           type="button"

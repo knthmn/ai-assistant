@@ -24,6 +24,8 @@ type CallbackStatus =
   | "signedOut"
   | "invalid"
   | "denied"
+  | "client"
+  | "duplicate"
   | "identityMismatch"
   | "flowInvalid"
   | "upstream"
@@ -35,6 +37,10 @@ function failureStatus(error: unknown, providerError: boolean): CallbackStatus {
   }
   if (providerError) return "denied";
   switch (oauthErrorCode(error)) {
+    case "OAUTH_NOT_READY":
+      return "client";
+    case "OAUTH_DUPLICATE":
+      return "duplicate";
     case "OAUTH_IDENTITY_MISMATCH":
       return "identityMismatch";
     case "OAUTH_FLOW_INVALID":
@@ -81,7 +87,7 @@ export function OAuthCallbackPage() {
         await navigate({
           to: "/settings/accounts",
           search: { oauth: "connected" },
-          hash: `oauth-${output.integrationId}`,
+          hash: `${output.connection ? "connection" : "oauth"}-${output.integrationId}`,
         });
       } catch (error) {
         setStatus(failureStatus(error, providerError));
@@ -141,6 +147,27 @@ export function OAuthCallbackPage() {
               <SettingsLink />
             </>
           ) : null}
+          {status === "client" && (
+            <>
+              <p>
+                <Trans>
+                  Check the client ID and secret in Settings and sign in again.
+                </Trans>
+              </p>
+              <SettingsLink />
+            </>
+          )}
+          {status === "duplicate" && (
+            <>
+              <p>
+                <Trans>
+                  This Google account is already connected. Open the existing
+                  connection in Settings.
+                </Trans>
+              </p>
+              <SettingsLink />
+            </>
+          )}
           {status === "identityMismatch" ? (
             <>
               <p className="text-pretty">
