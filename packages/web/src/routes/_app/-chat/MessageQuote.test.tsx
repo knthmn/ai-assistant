@@ -127,6 +127,7 @@ describe("MessageQuote", () => {
           state: "sending",
         }}
         onRetry={() => undefined}
+        onEdit={() => undefined}
         onDiscard={() => undefined}
       />,
     );

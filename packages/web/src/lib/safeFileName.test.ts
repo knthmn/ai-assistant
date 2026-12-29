@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { safeFileName } from "@/server/uploads/safeFileName";
+import { safeFileName } from "@/lib/safeFileName";
 
 describe("safeFileName", () => {
   it.each([

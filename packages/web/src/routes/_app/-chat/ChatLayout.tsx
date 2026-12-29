@@ -104,13 +104,22 @@ export function ChatLayout() {
     }
     const root = rootRef.current;
     if (root === null) return;
-    const target = panelOpen
+    const focusRequested = takeComposerFocus(pathname);
+    if (
+      focusRequested &&
+      panelOpen &&
+      root
+        .querySelector("[data-main-chat]")
+        ?.contains(document.activeElement) === true
+    )
+      return;
+    const target = focusRequested
       ? root.querySelector<HTMLElement>(
-          takeComposerFocus()
-            ? "[data-chat-panel] textarea"
-            : "[data-panel-heading]",
+          panelOpen ? "[data-chat-panel] textarea" : "textarea",
         )
-      : root.querySelector<HTMLElement>("h1");
+      : root.querySelector<HTMLElement>(
+          panelOpen ? "[data-panel-heading]" : "h1",
+        );
     target?.focus();
   }, [pathname, panelOpen, openingMessage]);
 
@@ -143,6 +152,7 @@ export function ChatLayout() {
       <MediaViewerContext value={mediaControls.open}>
         <div ref={rootRef} data-chat-sheets="" className="relative flex h-full">
           <div
+            data-main-chat=""
             inert={covered}
             className={cn(
               "min-w-0 flex-1",

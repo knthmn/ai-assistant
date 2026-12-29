@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { v4 } from "uuid";
 
+import { isInlineImage } from "@/definitions/attachment.defn";
 import {
   type MessageDto,
   type MessageQuoteDto,
@@ -152,6 +154,7 @@ function draft(key: string): string {
   if (!loadedDrafts.has(key)) {
     loadedDrafts.add(key);
     drafts.prime(key, readStoredDraft(key));
+    restoreOtherDrafts(key);
   }
   return drafts.get(key);
 }
@@ -159,7 +162,8 @@ function draft(key: string): string {
 export function setDraft(key: string, text: string) {
   loadedDrafts.add(key);
   drafts.set(key, text);
-  writeStoredDraft(key, text);
+  clearEmptyCorrection(key);
+  if (editing.get(key) === undefined) persistText(key, text);
 }
 
 export function appendToDraft(key: string, text: string) {
@@ -234,6 +238,179 @@ export function cancelReply(key: string) {
 
 export function useReplyTarget(key: string): MessageQuoteDto | undefined {
   return useKeyed(replyTargets, key);
+}
+
+type Draft = {
+  text: string;
+  files: File[];
+  replyTo: MessageQuoteDto | undefined;
+  edit: Edit | undefined;
+};
+
+type Edit = {
+  clientKey: string;
+  originalFiles: File[];
+  correction: boolean;
+};
+
+const savedDrafts = new KeyedStore<readonly Draft[]>([]);
+const editing = new KeyedStore<Edit | undefined>(undefined);
+const restoredFiles = new KeyedStore<
+  { count: number; key: number } | undefined
+>(undefined);
+
+function otherDraftsKey(key: string) {
+  return `kept:v1:${key}`;
+}
+
+function restoreOtherDrafts(key: string) {
+  const stored = readStoredDraft(otherDraftsKey(key));
+  if (stored === "") return;
+  try {
+    const texts: unknown = JSON.parse(stored);
+    if (!Array.isArray(texts)) return;
+    savedDrafts.prime(
+      key,
+      texts.flatMap((text: unknown) =>
+        typeof text === "string" && text !== ""
+          ? [{ text, files: [], replyTo: undefined, edit: undefined }]
+          : [],
+      ),
+    );
+  } catch {
+    return;
+  }
+}
+
+export function clearEmptyCorrection(key: string) {
+  if (
+    editing.get(key)?.correction === true &&
+    drafts.get(key).trim() === "" &&
+    attachments.get(key).length === 0
+  ) {
+    editing.set(key, undefined);
+  }
+}
+
+function persistText(key: string, text: string) {
+  const retained = savedDrafts
+    .get(key)
+    .flatMap((item) =>
+      item.edit === undefined && item.text !== "" ? [item.text] : [],
+    );
+  writeStoredDraft(key, text !== "" ? text : (retained.shift() ?? ""));
+  writeStoredDraft(
+    otherDraftsKey(key),
+    retained.length === 0 ? "" : JSON.stringify(retained),
+  );
+}
+
+export function draftEdit(key: string) {
+  return editing.get(key);
+}
+
+export function useDraftRecovery(key: string) {
+  const saved = useKeyed(savedDrafts, key);
+  const edit = useKeyed(editing, key);
+  const restored = useKeyed(restoredFiles, key);
+  return {
+    edit,
+    restored,
+    saved: saved[0],
+    savedCorrection: saved.some((item) => item.edit?.correction === true),
+  };
+}
+
+function currentDraft(key: string): Draft | undefined {
+  const text = draft(key);
+  const files = attachments.get(key).map((item) => item.file);
+  const replyTo = replyTargets.get(key);
+  if (text === "" && files.length === 0 && replyTo === undefined) return;
+  return { text, files, replyTo, edit: editing.get(key) };
+}
+
+export function draftAttachment(file: File): Attachment {
+  return {
+    key: v4(),
+    file,
+    previewUrl: isInlineImage(file.type)
+      ? URL.createObjectURL(file)
+      : undefined,
+  };
+}
+
+function replaceDraft(key: string, next?: Draft) {
+  for (const item of attachments.get(key)) revokePreview(item);
+  attachments.set(key, next?.files.map(draftAttachment) ?? attachments.empty);
+  attachmentProblems.set(key, undefined);
+  replyTargets.set(key, next?.replyTo);
+  editing.set(key, next?.edit);
+  persistText(key, next?.edit === undefined ? (next?.text ?? "") : "");
+  restoredFiles.update(key, (previous) =>
+    next === undefined
+      ? undefined
+      : { key: (previous?.key ?? 0) + 1, count: next.files.length },
+  );
+  loadedDrafts.add(key);
+  drafts.set(key, next?.text ?? "");
+}
+
+function openDraft(key: string, next: Draft) {
+  const previous = currentDraft(key);
+  if (previous !== undefined) {
+    savedDrafts.update(key, (saved) => [previous, ...saved]);
+  }
+  replaceDraft(key, next);
+}
+
+export function recoverDraft(
+  key: string,
+  entry: PendingMessage,
+  correction: boolean,
+) {
+  const next: Draft = {
+    text: entry.text,
+    files: entry.files,
+    replyTo:
+      entry.reason === "reply" ||
+      (key === MAIN_CHAT && entry.thread !== MAIN_CHAT)
+        ? undefined
+        : (entry.replyTo ?? undefined),
+    edit: {
+      clientKey: correction ? v4() : entry.clientKey,
+      originalFiles:
+        !correction && entry.filesChanged === true ? [] : entry.files,
+      correction,
+    },
+  };
+  if (correction && currentDraft(key) !== undefined) {
+    savedDrafts.update(key, (saved) => [next, ...saved]);
+  } else {
+    openDraft(key, next);
+  }
+}
+
+export function swapDraft(key: string) {
+  const [next, ...rest] = savedDrafts.get(key);
+  if (next === undefined) return;
+  const previous = currentDraft(key);
+  if (previous !== undefined) rest.push(previous);
+  savedDrafts.set(key, rest);
+  replaceDraft(key, next);
+}
+
+export function finishDraft(key: string) {
+  replaceDraft(key);
+}
+
+export function moveDraftToMain(key: string) {
+  const active = currentDraft(key);
+  if (active === undefined || key === MAIN_CHAT) return;
+  finishDraft(key);
+  openDraft(MAIN_CHAT, {
+    ...active,
+    replyTo: undefined,
+  });
 }
 
 const NO_SELECTION: ReadonlySet<string> = new Set();
@@ -325,15 +502,25 @@ export function anyUnread(state: NavigationState | undefined): boolean {
 
 let streamEndedAt: number | undefined;
 
-let composerFocusPending = false;
+const unavailableThreads = new KeyedStore(false);
 
-export function focusComposerAfterCreate() {
-  composerFocusPending = true;
+export function markThreadUnavailable(key: string) {
+  unavailableThreads.set(key, true);
 }
 
-export function takeComposerFocus(): boolean {
-  const pending = composerFocusPending;
-  composerFocusPending = false;
+export function useUnavailableThread(key: string) {
+  return useKeyed(unavailableThreads, key);
+}
+
+let composerFocusPending: string | undefined;
+
+export function focusComposerAfterNavigation(path: string) {
+  composerFocusPending = path;
+}
+
+export function takeComposerFocus(path: string): boolean {
+  const pending = composerFocusPending === path;
+  composerFocusPending = undefined;
   return pending;
 }
 
@@ -376,6 +563,11 @@ export function clearChatSession() {
   removeStoredDrafts();
   loadedDrafts.clear();
   drafts.clear();
+  editing.clear();
+  restoredFiles.clear();
+  unavailableThreads.clear();
+  composerFocusPending = undefined;
+  savedDrafts.clear();
   for (const items of attachments.values()) {
     for (const item of items) revokePreview(item);
   }

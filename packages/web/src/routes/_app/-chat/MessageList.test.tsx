@@ -121,6 +121,7 @@ function renderList(
       loadingOlder={false}
       onLoadOlder={vi.fn()}
       onRetry={vi.fn()}
+      onEdit={vi.fn()}
       onDiscard={vi.fn()}
       onJumpToLatest={vi.fn()}
       focusMessageId={focusMessageId}
@@ -262,6 +263,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -334,6 +336,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
         selection={{ selected: new Set(["0002"]), onToggle: vi.fn() }}
@@ -410,6 +413,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -443,6 +447,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -502,6 +507,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -597,6 +603,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -636,6 +643,7 @@ describe("MessageList", () => {
         loadingOlder={false}
         onLoadOlder={vi.fn()}
         onRetry={vi.fn()}
+        onEdit={vi.fn()}
         onDiscard={vi.fn()}
         onJumpToLatest={vi.fn()}
       />,
@@ -713,6 +721,7 @@ describe("MessageList", () => {
           loadingOlder={false}
           onLoadOlder={vi.fn()}
           onRetry={vi.fn()}
+          onEdit={vi.fn()}
           onDiscard={vi.fn()}
           onJumpToLatest={vi.fn()}
           {...extra}

@@ -233,6 +233,20 @@ describe("chatRouter", () => {
     expect(page.messages).toEqual([first]);
   });
 
+  it("distinguishes a replay from a stored replacement file with the same name and size", async () => {
+    const clientKey = v4();
+    const send = (value: string) =>
+      call(
+        chatRouter.send,
+        { text: "File", clientKey, files: [new File([value], "notes.txt")] },
+        context(),
+      );
+    const first = await send("a");
+    expect(first.filesReplayed).toBeUndefined();
+    const second = await send("b");
+    expect(second).toEqual({ ...first, filesReplayed: true });
+  });
+
   it("stores a resent message with the same client key once", async () => {
     const clientKey = v4();
 

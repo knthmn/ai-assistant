@@ -14,6 +14,62 @@ const PNG = Buffer.from(
 const DESKTOP = { width: 1280, height: 720 };
 const PHONE = { width: 393, height: 727 };
 
+test("keeps the draft and a single notice while messages load, fail and recover", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<undefined>();
+  await page.route("**/api/rpc/chat/list", async (route) => {
+    await release.promise;
+    await route.abort();
+  });
+  await page.goto("/");
+  await waitForHydration(page);
+  const field = page.getByRole("textbox", { name: "Message", exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await field.fill("Draft");
+  await expect(
+    page.getByText("Loading messages…", { exact: true }),
+  ).toHaveCount(1);
+  await expect(send).toBeDisabled();
+  release.resolve(undefined);
+  await expect(
+    page.getByText("Could not load the messages.", { exact: true }),
+  ).toHaveCount(1);
+  await field.fill("Still writing");
+  await expect(send).toBeDisabled();
+  await page.unroute("**/api/rpc/chat/list");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(send).toBeEnabled();
+  await expect(field).toHaveValue("Still writing");
+});
+
+test("reveals only clipped file names and returns focus after dismissal", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await waitForHydration(page);
+  const name =
+    "floor-plan-with-details-on-the-heating-and-plumbing-on-the-top-floor.geojson";
+  await page.locator("input[type=file]:not([capture])").setInputFiles(
+    ["a.txt", name].map((file) => ({
+      name: file,
+      mimeType: "text/plain",
+      buffer: Buffer.from("text"),
+    })),
+  );
+  await expect(
+    page.getByRole("button", { name: "a.txt", exact: true }),
+  ).toHaveCount(0);
+  const show = page.getByRole("button", { name, exact: true });
+  await show.click();
+  const popup = page.getByRole("dialog", { name, exact: true });
+  await expect(popup).toHaveText(name);
+  await expect(popup).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(show).toBeFocused();
+  await expect(popup).toBeHidden();
+});
+
 test.describe("Pasting in the composer", () => {
   test("attaches pasted files and keeps pasted text as text", async ({
     page,
@@ -41,7 +97,7 @@ test.describe("Pasting in the composer", () => {
       { fileName: name, bytes: [...PNG] },
     );
     const attached = page.getByRole("list", { name: "Attached files" });
-    await expect(attached.getByText(name)).toBeVisible();
+    await expect(attached.getByTitle(name)).toBeVisible();
 
     await textbox.evaluate((element) => {
       const data = new DataTransfer();
@@ -98,7 +154,7 @@ test.describe("Attach button on touch screens", () => {
     const name = `camera-${randomUUID().slice(0, 8)}.png`;
     await photoChooser.setFiles([{ name, mimeType: "image/png", buffer: PNG }]);
     await expect(
-      page.getByRole("list", { name: "Attached files" }).getByText(name),
+      page.getByRole("list", { name: "Attached files" }).getByTitle(name),
     ).toBeVisible();
   });
 });

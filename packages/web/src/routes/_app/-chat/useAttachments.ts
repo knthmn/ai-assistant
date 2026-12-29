@@ -1,19 +1,18 @@
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react";
-import { v4 } from "uuid";
 
 import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE_MAX,
-  isInlineImage,
 } from "@/definitions/attachment.defn";
 
 import {
-  type Attachment,
   attachmentAnnouncements,
   attachmentProblems,
   attachments,
+  clearEmptyCorrection,
+  draftAttachment,
   revokePreview,
   useAttachmentAnnouncement,
   useAttachmentItems,
@@ -98,12 +97,7 @@ export function addAttachments(
     return;
   }
 
-  const added = accepted.map((file) => {
-    const previewUrl = isInlineImage(file.type)
-      ? URL.createObjectURL(file)
-      : undefined;
-    return { key: v4(), file, previewUrl } satisfies Attachment;
-  });
+  const added = accepted.map(draftAttachment);
   attachments.update(chatKey, (current) => [...current, ...added]);
   const names = accepted.map((file) => file.name).join(", ");
   const attached = i18n._(msg`Attached ${names}.`);
@@ -129,12 +123,7 @@ export function useAttachments(chatKey: string) {
     attachments.update(chatKey, (current) =>
       current.filter((entry) => entry.key !== key),
     );
-  }
-
-  function clear() {
-    attachmentProblems.set(chatKey, undefined);
-    for (const item of attachments.get(chatKey)) revokePreview(item);
-    attachments.set(chatKey, attachments.empty);
+    clearEmptyCorrection(chatKey);
   }
 
   return {
@@ -149,6 +138,5 @@ export function useAttachments(chatKey: string) {
       reportProblem(chatKey, text, options);
     },
     remove,
-    clear,
   };
 }

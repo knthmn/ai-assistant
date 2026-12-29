@@ -37,8 +37,9 @@ import { useChatSearch } from "./chatSearch";
 import { ChatSearchBar, ChatSearchButton } from "./ChatSearchBar";
 import {
   bottomInsets,
-  focusComposerAfterCreate,
+  focusComposerAfterNavigation,
   startReply,
+  useUnavailableThread,
 } from "./chatSession";
 import {
   type ChatView,
@@ -108,16 +109,18 @@ export function ChatPane({
       input: { id: view.kind === "thread" ? view.id : "" },
     }),
     enabled:
-      view.kind === "thread" && threads.isSuccess && listed === undefined,
+      view.kind === "thread" && !threads.isPending && listed === undefined,
     retry: false,
   });
   const summary = listed ?? single.data;
+  const unavailable = useUnavailableThread(chatKey);
   const missingThread =
-    view.kind === "thread" &&
-    listed === undefined &&
-    single.error instanceof ORPCError &&
-    isDefinedError(single.error) &&
-    single.error.code === "THREAD_NOT_FOUND";
+    unavailable ||
+    (view.kind === "thread" &&
+      listed === undefined &&
+      single.error instanceof ORPCError &&
+      isDefinedError(single.error) &&
+      single.error.code === "THREAD_NOT_FOUND");
   const threadFailed =
     view.kind === "thread" &&
     listed === undefined &&
@@ -136,18 +139,19 @@ export function ChatPane({
   const attachments = useAttachments(chatKey);
   const target: ThreadTarget =
     view.kind === "new" ? { new: {} } : (currentRef ?? MAIN_THREAD);
-  const { pending, send, retry, discard } = usePendingMessages(
+  const { pending, send, retry, discard, edit } = usePendingMessages(
     chatKey,
     target,
     (message) => {
       if (
         view.kind !== "new" ||
         message.threadId === null ||
+        composerRef.current === null ||
         !router.matchRoute({ to: "/threads/new" })
       ) {
         return;
       }
-      focusComposerAfterCreate();
+      focusComposerAfterNavigation(`/threads/${message.threadId}`);
       void navigate({
         ...threadLocation(message.threadId),
         replace: true,
@@ -165,7 +169,8 @@ export function ChatPane({
         ? { unread: summary.unread, readUpToId: summary.readUpToId }
         : undefined;
   const unreadDivider = useUnreadDivider(readState, !hidden && pageVisible);
-  const creating = view.kind === "new" && pending.length > 0;
+  const creating =
+    view.kind === "new" && pending.some((entry) => entry.state !== "discarded");
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = shown;
   const loadOlder = useCallback(() => {
@@ -339,6 +344,21 @@ export function ChatPane({
     composerRef.current?.focus();
   }
 
+  function goToMain() {
+    if (composerRef.current === null) return;
+    focusComposerAfterNavigation("/");
+    void navigate({ to: "/" });
+  }
+
+  function editFailed(entry: PendingMessage) {
+    focusComposer();
+    void edit(entry, missingThread).then((outcome) => {
+      if (composerRef.current === null) return;
+      if (outcome === "sent") toast.success(t`This message was already sent.`);
+      if (outcome === "edited" && missingThread) goToMain();
+    });
+  }
+
   function copySelection() {
     void navigator.clipboard.writeText(selectionText(i18n, selectedList)).then(
       () => {
@@ -484,14 +504,17 @@ export function ChatPane({
           {...(inPanel ? { "data-chat-panel": "" } : {})}
           className="relative flex min-w-0 flex-1 flex-col"
         >
-          {missingThread ? (
+          {missingThread && pending.length === 0 ? (
             <div className="flex flex-1 flex-col items-center gap-2 py-12 text-muted-foreground">
               <Trans>This thread does not exist.</Trans>
               <Link to="/" className={textLinkClass}>
                 <Trans>Back to chat</Trans>
               </Link>
             </div>
-          ) : !loaded || threadFailed ? (
+          ) : !missingThread &&
+            (!loaded ||
+              threadFailed ||
+              (view.kind === "thread" && summary === undefined)) ? (
             <LoadState
               className="flex-1 items-center py-12 text-base"
               failed={
@@ -524,10 +547,9 @@ export function ChatPane({
                 retry(entry);
                 focusComposer();
               }}
-              onDiscard={(entry: PendingMessage) => {
-                discard(entry);
-                focusComposer();
-              }}
+              missing={missingThread}
+              onEdit={editFailed}
+              onDiscard={discard}
               onJumpToLatest={focusComposer}
               focusMessageId={step === "show" ? focusTarget : undefined}
               focusMode={searchJump === undefined ? "focus" : "scroll"}
@@ -597,11 +619,20 @@ export function ChatPane({
                 unreadDivider.clear();
                 send(text, files, replyTo);
               }}
-              canSend={loaded && !missingThread && !threadFailed && !creating}
+              canSend={
+                loaded &&
+                !missingThread &&
+                !threadFailed &&
+                !creating &&
+                (view.kind !== "thread" || summary !== undefined)
+              }
+              onMoveToMain={missingThread ? goToMain : undefined}
               blockedHint={
                 creating
                   ? t`You can send more once the thread exists.`
-                  : undefined
+                  : missingThread
+                    ? t`This thread no longer exists.`
+                    : undefined
               }
               attachments={attachments}
             />

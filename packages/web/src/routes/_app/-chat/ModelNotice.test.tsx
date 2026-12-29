@@ -43,7 +43,7 @@ describe("ModelNotice", () => {
     renderNotice();
 
     expect(
-      await screen.findByRole("link", { name: "Choose a model in Settings" }),
+      await screen.findByRole("link", { name: "Choose model" }),
     ).toHaveAttribute("href", "/settings/models");
   });
 

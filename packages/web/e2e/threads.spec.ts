@@ -207,6 +207,206 @@ test.describe("Chat threads", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("edits a failed reply without losing another draft or its files", async ({
+    page,
+  }) => {
+    const threadId = seedThread("Edit a reply");
+    seedMessage("When?", threadId);
+    await page.route("**/api/rpc/chat/send", (route) => route.abort());
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    const field = threadComposer(page);
+    const form = page.locator("form", { has: field });
+    const files = form.locator("input[type=file]:not([capture])");
+    const list = page.getByRole("region", { name: "Thread messages" });
+    const reply = list.getByRole("button", { name: "Reply", exact: true });
+    await reply.focus();
+    await reply.click();
+    await files.setInputFiles({
+      name: "first.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("time"),
+    });
+    await sendInThread(page, "After lunch");
+    await list.getByRole("button", { name: "Discard" }).click();
+    await expect(list.getByRole("button", { name: "Undo" })).toBeFocused();
+    await list.getByRole("button", { name: "Undo" }).click();
+    await field.fill("Other draft");
+    await files.setInputFiles({
+      name: "second.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("date"),
+    });
+    await list.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(field).toHaveValue("After lunch");
+    await expect(field).toBeFocused();
+    await expect(form.getByTitle("first.txt")).toBeVisible();
+    await expect(
+      form.getByRole("button", { name: "Cancel reply" }),
+    ).toBeVisible();
+    await field.fill("After breakfast");
+    const swap = form.getByRole("button", { name: "Swap" });
+    await swap.click();
+    await expect(field).toHaveValue("Other draft");
+    await expect(form.getByTitle("second.txt")).toBeVisible();
+    await expect(
+      form.getByRole("button", { name: "Cancel reply" }),
+    ).toBeHidden();
+    await swap.click();
+    await expect(field).toHaveValue("After breakfast");
+    await page.reload();
+    await waitForHydration(page);
+    await expect(field).toHaveValue("Other draft");
+    await expect(swap).toBeHidden();
+    await expect(form.getByTitle("first.txt")).toBeHidden();
+  });
+
+  test("leaves Main chat untouched when a thread edit finishes in the background", async ({
+    page,
+  }) => {
+    const title = `Other chat ${randomUUID().slice(0, 8)}`;
+    const threadId = seedThread(title);
+    const release = Promise.withResolvers<undefined>();
+    await page.route("**/api/rpc/chat/send", (route) => route.abort());
+    await page.route("**/api/rpc/chat/delivery", async (route) => {
+      await release.promise;
+      await route.continue();
+    });
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    const field = threadComposer(page);
+    await page
+      .locator("form", { has: field })
+      .locator("input[type=file]:not([capture])")
+      .setInputFiles({
+        name: "local.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("local"),
+      });
+    await sendInThread(page, "Only here");
+    const list = page.getByRole("region", { name: "Thread messages" });
+    const response = page.waitForResponse("**/api/rpc/chat/delivery");
+    await list.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(list.getByText("Checking delivery…")).toBeVisible();
+    await returnToMainChat(page);
+    const main = page.getByRole("textbox", { name: "Message", exact: true });
+    await main.fill("Main draft");
+    release.resolve(undefined);
+    await (await response).finished();
+    await expect(page).toHaveURL("/");
+    await expect(main).toHaveValue("Main draft");
+    await expect(main).toBeFocused();
+    await expect(page.getByTitle("local.txt")).toBeHidden();
+    const threads = await openThreadList(page);
+    await threads.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(field).toHaveValue("Only here");
+    await expect(page.getByTitle("local.txt")).toBeVisible();
+  });
+
+  test("checks a lost send response before offering a second copy in a new thread", async ({
+    page,
+  }) => {
+    const text = `Lost response ${randomUUID()}`;
+    await page.route("**/api/rpc/chat/send", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await page.goto("/threads/new");
+    await waitForHydration(page);
+    await sendInThread(page, text);
+    await page
+      .getByRole("region", { name: "Thread messages" })
+      .getByRole("button", { name: "Edit", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+    await expect(threadComposer(page)).toHaveValue("");
+    await expect(
+      page
+        .getByRole("region", { name: "Thread messages" })
+        .getByText(text, { exact: true }),
+    ).toHaveCount(1);
+  });
+
+  test("keeps focus in Main during a new thread delivery check in split view", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 2200, height: 900 });
+    const release = Promise.withResolvers<undefined>();
+    await page.route("**/api/rpc/chat/send", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await page.route("**/api/rpc/chat/delivery", async (route) => {
+      await release.promise;
+      await route.continue();
+    });
+    await page.goto("/threads/new");
+    await waitForHydration(page);
+    const field = threadComposer(page);
+    await field.fill("First message");
+    await page
+      .locator("form", { has: field })
+      .getByRole("button", { name: "Send" })
+      .press("Enter");
+    const list = page.getByRole("region", { name: "Thread messages" });
+    await list.getByRole("button", { name: "Edit", exact: true }).click();
+    const main = page.getByRole("textbox", { name: "Message", exact: true });
+    await main.fill("In Main");
+    release.resolve(undefined);
+    await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+    await expect(threadComposer(page)).toBeVisible();
+    await expect(main).toBeFocused();
+    await page.keyboard.type(" chat");
+    await expect(main).toHaveValue("In Main chat");
+  });
+
+  test("moves a failed send to Main chat only on request when the thread is gone", async ({
+    page,
+  }) => {
+    const threadId = seedThread("Missing");
+    await page.route("**/api/rpc/chat/send", (route) =>
+      route.fulfill({
+        status: 404,
+        json: {
+          json: {
+            defined: true,
+            code: "THREAD_NOT_FOUND",
+            status: 404,
+            message: "The thread does not exist",
+          },
+        },
+      }),
+    );
+    await page.addInitScript(() => {
+      localStorage.setItem("chat-draft:main", "Keep in Main");
+    });
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    const field = threadComposer(page);
+    const form = page.locator("form", { has: field });
+    await form.locator("input[type=file]:not([capture])").setInputFiles({
+      name: "draft.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("draft"),
+    });
+    await sendInThread(page, "Move this");
+    const list = page.getByRole("region", { name: "Thread messages" });
+    await expect(list.getByRole("button", { name: "Copy text" })).toBeVisible();
+    await field.fill("Keep in thread");
+    await expect(form.getByRole("button", { name: "Send" })).toBeDisabled();
+    await list.getByRole("button", { name: "Move to Main chat" }).click();
+    await expect(page).toHaveURL("/");
+    const main = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(main).toHaveValue("Move this");
+    await expect(main).toBeFocused();
+    await expect(page.getByTitle("draft.txt")).toBeVisible();
+    await page.getByRole("button", { name: "Swap" }).click();
+    await expect(main).toHaveValue("Keep in Main");
+    await expect(page.getByTitle("draft.txt")).toBeHidden();
+    await page.goBack();
+    await expect(field).toHaveValue("Keep in thread");
+  });
+
   test("shows a missing thread", async ({ page }) => {
     await page.goto(`/threads/${v7()}`);
     await waitForHydration(page);

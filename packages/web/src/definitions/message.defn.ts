@@ -60,6 +60,11 @@ export const MessageDto = z.object({
 });
 export type MessageDto = z.infer<typeof MessageDto>;
 
+export const MessageSendDto = MessageDto.extend({
+  filesReplayed: z.literal(true).optional(),
+});
+export type MessageSendDto = z.infer<typeof MessageSendDto>;
+
 export const MessageCreateInput = z
   .object({
     text: z.string().trim().max(MESSAGE_TEXT_MAX_LENGTH),

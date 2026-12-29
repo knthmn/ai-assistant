@@ -34,6 +34,7 @@ import { LinkPreviewCard } from "./LinkPreviewCard";
 import { useOpenMedia } from "./mediaViewerControls";
 import { MessageFiles, PendingFiles } from "./MessageFiles";
 import { MessageQuote } from "./MessageQuote";
+import { PendingStatus } from "./PendingStatus";
 import type { PendingMessage } from "./usePendingMessages";
 import { type SwipeHandlers, useSwipeReply } from "./useSwipeReply";
 
@@ -316,54 +317,36 @@ function EditedTag({ editedAt }: { editedAt: Date }) {
 export function PendingBubble({
   message,
   onRetry,
+  onEdit,
+  missing = false,
   onDiscard,
 }: {
   message: PendingMessage;
   onRetry: () => void;
+  onEdit: () => void;
+  missing?: boolean;
   onDiscard: () => void;
 }) {
-  const failed = message.state === "failed";
+  const discarded = message.state === "discarded";
+  const failed = message.state !== "sending";
 
   return (
     <UserBubble
-      text={message.text}
+      text={discarded ? "" : message.text}
       className={failed ? "" : "opacity-60"}
       quote={
+        !discarded &&
         message.replyTo !== null && <MessageQuote quote={message.replyTo} />
       }
-      attachments={<PendingFiles files={message.files} />}
+      attachments={!discarded && <PendingFiles files={message.files} />}
     >
-      <span className="flex items-center gap-2 text-xs">
-        <span role="status" className="text-destructive">
-          {failed && <Trans>Your message was not sent.</Trans>}
-        </span>
-        {failed ? (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-primary"
-              onClick={onRetry}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-me-3"
-              onClick={onDiscard}
-            >
-              <Trans>Discard</Trans>
-            </Button>
-          </>
-        ) : (
-          <span className="text-muted-foreground">
-            <Trans>Sending…</Trans>
-          </span>
-        )}
-      </span>
+      <PendingStatus
+        message={message}
+        missing={missing}
+        onRetry={onRetry}
+        onEdit={onEdit}
+        onDiscard={onDiscard}
+      />
     </UserBubble>
   );
 }

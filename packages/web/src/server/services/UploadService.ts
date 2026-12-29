@@ -5,10 +5,10 @@ import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
 import { FILE_MAX_BYTES, isInlineImage } from "@/definitions/attachment.defn";
+import { safeFileName } from "@/lib/safeFileName";
 import type { Cradle } from "@/server/cradle";
 import { formatSize } from "@/server/uploads/formatSize";
 import { detectMediaType, SNIFF_BYTES } from "@/server/uploads/mediaType";
-import { safeFileName } from "@/server/uploads/safeFileName";
 
 export type UploadSource = {
   name: string;

@@ -55,6 +55,8 @@ export function MessageList({
   loadingOlder,
   onLoadOlder,
   onRetry,
+  onEdit,
+  missing = false,
   onDiscard,
   onJumpToLatest,
   focusMessageId,
@@ -95,6 +97,8 @@ export function MessageList({
   loadingOlder: boolean;
   onLoadOlder: () => void;
   onRetry: (message: PendingMessage) => void;
+  onEdit: (message: PendingMessage) => void;
+  missing?: boolean;
   onDiscard: (message: PendingMessage) => void;
   onJumpToLatest: () => void;
   focusMessageId?: string | undefined;
@@ -586,6 +590,10 @@ export function MessageList({
             <PendingBubble
               key={message.clientKey}
               message={message}
+              missing={missing}
+              onEdit={() => {
+                onEdit(message);
+              }}
               onRetry={() => {
                 onRetry(message);
               }}

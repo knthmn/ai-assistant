@@ -10,7 +10,18 @@ The chat is one continuous conversation with the assistant. There is no new conv
 
 ## How to use it
 
-Open the Chat page and write a message. You can attach files (see [Files in the chat](files.md)). You can send a new message while the assistant works. The assistant answers it, then continues its work. Each thread has its own draft. An unsent draft stays on the device, also after a reload, until it is sent or you sign out.
+Open the Chat page and write a message. You can attach [files](files.md) and send another message while the assistant works. The assistant answers it, then continues its work. You can keep writing while messages load or if they fail to load. Select Try again if loading fails. You can send once the messages load.
+
+Each chat keeps its own draft. Unsent text stays on the device across reloads until you send it or sign out. Reloading clears unsent files, reply targets and failed messages, even ones you are editing.
+
+If sending fails, the message stays in the chat with a reason until you reload:
+
+- Retry sends the same message without creating a second copy.
+- Edit returns the text, files and reply to the message box. The app first checks delivery. If the message arrived, it stays sent and no copy opens. If the check fails, the message stays in the chat. Reconnect and try Edit again. If the message you replied to is gone, the draft opens without the reply.
+- If the original arrives while you edit, the chat shows it as sent. Your changes stay in the draft until you send them as a new message or clear them.
+- Edit keeps any draft already in the box. Use Swap to switch between the two drafts. Restore brings back the other draft when the box is empty.
+- Discard removes the failed message. Select Undo in its place before you reload or send another message in that chat.
+- If a thread no longer exists, Copy text copies only the text. Move to Main chat moves the text and files into a draft without the reply. It does not send the message.
 
 A message with a web link shows a preview card below the text, with the image, the title, the site and the domain of the first link that has a preview. The card shows up when the server has loaded the page, usually after a few seconds. Links without a preview show only as links.
 
@@ -48,7 +59,7 @@ The assistant writes its messages in Markdown with GitHub extensions, such as ta
 
 Your own messages show as plain text.
 
-The assistant can correct the text of its own message with `edit_message` for {{chat.editWindow}} after it sent the message. The edit replaces the whole text with the same rules as a new message. The files, the level and the thread of the message stay the same. The message then shows "Edited" next to its time. To see when the assistant edited the message, hover over the tag with a mouse, or open Info (on a touch screen, press and hold the message). An edit sends no notification and does not change what is read. The links of the message and their previews follow the new text, and search finds the new text. The app does not keep the earlier text. After {{chat.editWindow}}, the assistant sends a new message instead. You cannot edit your own messages.
+The assistant can correct the text of its own message with `edit_message` for {{chat.editWindow}} after it sent the message. The edit replaces the whole text with the same rules as a new message. The files, the level and the thread of the message stay the same. The message then shows "Edited" next to its time. To see when the assistant edited the message, hover over the tag with a mouse, or open Info (on a touch screen, press and hold the message). An edit sends no notification and does not change what is read. The links of the message and their previews follow the new text, and search finds the new text. The app does not keep the earlier text. After {{chat.editWindow}}, the assistant sends a new message instead. You cannot edit your own messages once they are sent.
 
 Each message has a level:
 

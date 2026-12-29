@@ -241,12 +241,34 @@ export function messageGroups(
   return groups;
 }
 
+export function deliveryConflict(
+  entry: PendingMessage,
+  message: MessageDto,
+  filesReplayed: boolean,
+) {
+  return (
+    entry.edited === true &&
+    (message.text !== entry.text ||
+      message.replyTo?.id !== entry.replyTo?.id ||
+      message.files.length !== entry.files.length ||
+      (entry.filesChanged === true && filesReplayed))
+  );
+}
+
 export function visiblePending(
   messages: readonly MessageDto[],
   pending: readonly PendingMessage[],
 ): PendingMessage[] {
-  const storedKeys = new Set(messages.map((message) => message.clientKey));
-  return pending.filter((entry) => !storedKeys.has(entry.clientKey));
+  const stored = new Map(
+    messages.map((message) => [message.clientKey, message]),
+  );
+  return pending.filter((entry) => {
+    const message = stored.get(entry.clientKey);
+    return (
+      message === undefined ||
+      (entry.state !== "sending" && deliveryConflict(entry, message, true))
+    );
+  });
 }
 
 export const FOCUS_SEARCH_MAX_MESSAGES = 1000;
