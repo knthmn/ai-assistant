@@ -118,8 +118,19 @@ export class OAuthRuntime {
             );
       if (integration === undefined) continue;
       const config = integration.activeConfiguration;
+      if (integration.connection) {
+        if (token !== undefined)
+          secretRuntime.rememberForRedaction(token, integration.key);
+        if (
+          !integration.connection.access.commands ||
+          account.lastError === "client_rejected"
+        )
+          continue;
+      }
       active.push({
-        key: accountRef(integration, account),
+        key: integration.connection
+          ? integration.key
+          : accountRef(integration, account),
         mode: "inject",
         hosts: config?.apiHosts ?? [],
         placeholder: account.placeholder,
@@ -127,7 +138,8 @@ export class OAuthRuntime {
           account.status === "connected" && config !== null ? token : undefined,
         oauth: {
           accountId: account.id,
-          allowReveal: config?.allowReveal ?? false,
+          allowReveal:
+            !integration.connection && (config?.allowReveal ?? false),
         },
       });
     }
@@ -174,14 +186,21 @@ export class OAuthRuntime {
   }
 
   #find(ref: string) {
-    const parsed = parseAccountRef(ref);
+    const parsed = ref.startsWith("connection:")
+      ? { key: ref, number: 1 }
+      : parseAccountRef(ref);
     if (parsed === undefined) return undefined;
     const integration = this.#deps.database
       .select()
       .from(oauthIntegrationTable)
       .where(eq(oauthIntegrationTable.key, parsed.key))
       .get();
-    if (integration === undefined || integration.deletedAt !== null)
+    if (
+      integration === undefined ||
+      integration.deletedAt !== null ||
+      (integration.connection !== null &&
+        !integration.connection.access.commands)
+    )
       return undefined;
     const account = this.#deps.database
       .select()
@@ -204,9 +223,22 @@ export class OAuthRuntime {
       .get();
   }
 
+  public async prepareConnection(
+    id: string,
+    accountId: string,
+    rejectedGeneration?: number,
+  ) {
+    return this.run(id, () => this.#refresh(accountId, id, rejectedGeneration));
+  }
+
+  public expireConnection(account: OAuthAccountRow) {
+    this.#markReconnect(account, "grant_rejected");
+  }
+
   async #refresh(
     accountId: string,
     integrationId: string,
+    rejectedGeneration?: number,
   ): Promise<Result<void, OAuthError>> {
     const { database, secretCipher, oauthHttp } = this.#deps;
     const integration = findIntegration(database, integrationId);
@@ -214,7 +246,11 @@ export class OAuthRuntime {
     if (integration === undefined || account === undefined) return notFound();
     if (account.status !== "connected" || account.encryptedAccessToken === null)
       return err(oauthReconnectError());
-    if (!needsRefresh(account)) return ok(undefined);
+    if (
+      !needsRefresh(account) &&
+      account.tokenGeneration !== rejectedGeneration
+    )
+      return ok(undefined);
     if (account.encryptedRefreshToken === null) {
       this.#markReconnect(account, "token_expired");
       return err(oauthReconnectError());
@@ -308,6 +344,8 @@ export class OAuthRuntime {
           ),
         )
         .run();
+      if (lastError === "client_rejected" && integration.connection)
+        this.publish();
       if (lastError === "client_rejected")
         return oauthError(
           "OAUTH_NOT_READY",

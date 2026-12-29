@@ -6,6 +6,7 @@ import { ActivityService } from "@/server/services/ActivityService";
 import { AgentLiveStatusService } from "@/server/services/AgentLiveStatusService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
+import { ConnectionService } from "@/server/services/ConnectionService";
 import { InstructionsService } from "@/server/services/InstructionsService";
 import { LinkPreviewService } from "@/server/services/LinkPreviewService";
 import { LinkService } from "@/server/services/LinkService";
@@ -49,6 +50,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   webSettings: asClass(WebSettingsService).singleton(),
   web: asClass(WebService).singleton(),
   secret: asClass(SecretService).singleton(),
+  connections: asClass(ConnectionService).singleton(),
   oauth: asClass(OAuthService).singleton(),
   browser: asClass(SandboxBrowserService).singleton(),
   timer: asClass(TimerService).singleton(),

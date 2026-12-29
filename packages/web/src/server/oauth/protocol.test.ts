@@ -651,6 +651,19 @@ describe("credential HTTP", () => {
     return { http, resolve, request, lookups };
   }
 
+  test("propagates a final policy denial without sending a request", async () => {
+    const { http, request } = setup();
+    const denied = new Error("Access is off");
+    await expect(
+      http("https://api.example/data", {
+        method: "GET",
+        beforeSend: () => {
+          throw denied;
+        },
+      }),
+    ).rejects.toBe(denied);
+    expect(request).not.toHaveBeenCalled();
+  });
   test("pins the dispatcher lookup to the checked addresses", async () => {
     const addresses = [
       { address: PUBLIC, family: 4 },

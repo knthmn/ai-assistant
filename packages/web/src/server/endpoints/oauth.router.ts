@@ -1,6 +1,11 @@
 import * as z from "zod";
 
 import {
+  ConnectionListDto,
+  ConnectionActionInput,
+  ConnectionResultDto,
+} from "@/definitions/connection.defn";
+import {
   OAuthAccountDto,
   OAuthClientInput,
   OAuthCompleteInput,
@@ -77,6 +82,18 @@ const procedure = authedProcedure
   });
 
 export const oauthRouter = {
+  connections: procedure
+    .output(ConnectionListDto)
+    .handler(({ context }) => context.cradle.connections.list()),
+  changeConnection: procedure
+    .input(ConnectionActionInput)
+    .output(ConnectionResultDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.connections.change(input, context.session.token),
+        errors,
+      ),
+    ),
   list: procedure
     .output(OAuthListDto)
     .handler(({ context }) => context.cradle.oauth.list()),

@@ -379,6 +379,43 @@ describe("createSecretHttpHooks", () => {
     await blocked("https://evil.example/", oauth.placeholder);
   });
 
+  it("blocks command requests from a disabled connection even after the same account is re-enabled", async () => {
+    const { runtime, send } = setup();
+    const binding = {
+      key: "connection:google/1",
+      mode: "inject" as const,
+      hosts: ["gmail.googleapis.com", "www.googleapis.com"],
+      value: "test-access-token",
+      placeholder: `AIA_SECRET_${"7".repeat(32)}`,
+      oauth: { accountId: "example", allowReveal: false },
+    };
+    runtime.publish([binding], "oauth");
+    runtime.setOAuthResolver(() => Promise.resolve(ok(undefined)));
+    const headers = { authorization: `Bearer ${binding.placeholder}` };
+    const url = "https://gmail.googleapis.com/";
+    expect((await send(url, headers)).headers.get("authorization")).toBe(
+      "Bearer test-access-token",
+    );
+    for (const destination of [
+      "http://gmail.googleapis.com/",
+      "https://gmail.googleapis.com:8443/",
+      "https://example.com/",
+    ])
+      await expect(send(destination, headers)).rejects.toBeInstanceOf(
+        HttpRequestBlockedError,
+      );
+    runtime.publish([], "oauth");
+    await expect(send(url, headers)).rejects.toBeInstanceOf(
+      HttpRequestBlockedError,
+    );
+    runtime.publish(
+      [{ ...binding, placeholder: `AIA_SECRET_${"8".repeat(32)}` }],
+      "oauth",
+    );
+    await expect(send(url, headers)).rejects.toBeInstanceOf(
+      HttpRequestBlockedError,
+    );
+  });
   it("keeps deleted placeholders and values blocked across source rebuilds", async () => {
     const runtime = new SecretRuntime();
     const oauth = {
