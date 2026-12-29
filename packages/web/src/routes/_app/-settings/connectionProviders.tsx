@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import Google from "@lobehub/icons/es/Google/components/Mono.js";
 import Microsoft from "@lobehub/icons/es/Microsoft/components/Mono.js";
 import Notion from "@lobehub/icons/es/Notion/components/Mono.js";
+import { cn } from "cn";
 import { ExternalLinkIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -79,10 +80,12 @@ export function useProviderText(provider: ConnectionProvider): ProviderText {
   }
 }
 export function OutsideLink({
+  inline = false,
   href,
   children,
 }: {
   href: string;
+  inline?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -90,7 +93,10 @@ export function OutsideLink({
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11"
+      className={cn(
+        "inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11",
+        inline && "pointer-coarse:-my-2.5",
+      )}
     >
       {children}
       <ExternalLinkIcon aria-hidden className="size-3.5" />

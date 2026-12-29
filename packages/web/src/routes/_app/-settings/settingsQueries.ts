@@ -6,6 +6,7 @@ import type {
   OAuthIntegrationDto,
 } from "@/definitions/oauth.defn";
 import type { SecretDto } from "@/definitions/secret.defn";
+import type { WatchListDto } from "@/definitions/watch.defn";
 import type { WebhookDto } from "@/definitions/webhook.defn";
 import { oauthQueryKey } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
@@ -28,6 +29,12 @@ export const servicesQuery = queryOptions({
 export const webhooksQuery = queryOptions({
   queryKey: ["webhooks"],
   queryFn: () => client.webhook.list(),
+  ...freshness,
+});
+
+export const watchesQuery = queryOptions({
+  queryKey: ["watches"],
+  queryFn: () => client.watch.list(),
   ...freshness,
 });
 
@@ -80,4 +87,14 @@ export function connectionFix(c: ConnectionDto): ConnectionFix | null {
 }
 export function connectionProblem(c: ConnectionDto) {
   return connectionFix(c) !== null;
+}
+export function pushNeedsSetup(
+  connection: ConnectionDto,
+  list: WatchListDto | undefined,
+) {
+  return (
+    connection.access.read &&
+    list?.sources.find((source) => source.connectionId === connection.id)?.push
+      ?.problem != null
+  );
 }

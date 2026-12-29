@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { CopyIcon, CheckIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useState } from "react";
 
@@ -264,11 +264,13 @@ export function ClientFields({
 function Switch({
   label,
   help,
+  warning,
   checked,
   set,
 }: {
   label: string;
   help: string;
+  warning?: ReactNode;
   checked: boolean;
   set: (value: boolean) => void;
 }) {
@@ -279,7 +281,7 @@ function Switch({
         <Checkbox
           checked={checked}
           onCheckedChange={set}
-          aria-describedby={id}
+          aria-describedby={warning ? `${id} ${id}-warning` : id}
         />
         {label}
       </label>
@@ -289,6 +291,11 @@ function Switch({
       >
         {help}
       </span>
+      {warning !== undefined && (
+        <div className="ps-6.5 empty:hidden" role="status" id={`${id}-warning`}>
+          {warning}
+        </div>
+      )}
     </div>
   );
 }
@@ -296,6 +303,7 @@ export function AccessFields({
   value,
   set,
   retained,
+  watches = 0,
   saved,
   provider,
 }: {
@@ -304,6 +312,7 @@ export function AccessFields({
   retained: ConnectionDto | undefined;
   saved: boolean;
   provider: ConnectionProvider;
+  watches?: number | null;
 }) {
   const { t } = useLingui();
   const text = useProviderText(provider);
@@ -317,6 +326,24 @@ export function AccessFields({
           set={(read) => {
             set({ ...value, read });
           }}
+          warning={
+            value.read || watches === 0 ? null : watches === null ? (
+              <Attention>
+                <Trans>
+                  Watches pause while Read is off. Mail from that time is
+                  skipped.
+                </Trans>
+              </Attention>
+            ) : (
+              <Attention>
+                <Plural
+                  value={watches}
+                  one="# watch pauses while Read is off. Mail from that time is skipped."
+                  other="# watches pause while Read is off. Mail from that time is skipped."
+                />
+              </Attention>
+            )
+          }
         />
         <Switch
           label={t`Change`}
