@@ -1,10 +1,10 @@
 import { ConversationBusy } from "@earendil-works/pi-durable";
-import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, inArray } from "drizzle-orm";
 
 import { redactErrorForLog } from "@/server/agent/redaction";
 import type { Cradle } from "@/server/cradle";
 import { watchEventTable } from "@/server/database/watch.schema";
-import { watchConnections } from "@/server/watches/store";
+import { type WatchConnection, watchConnections } from "@/server/watches/store";
 import { gapText, wakeText } from "@/server/watches/wakeText";
 
 export const WATCH_WAKE_KIND = "watch.wake";
@@ -82,15 +82,28 @@ export class WatchDeliveryService {
 
   async #deliverAll(): Promise<boolean> {
     const { assistant, agent, redactor } = this.deps;
+    const eligible = [...watchConnections(this.deps.database).values()]
+      .filter((item) => item.problem === null)
+      .map((item) => item.id);
+    if (eligible.length === 0) return true;
     let after = "";
     for (;;) {
-      const event = this.#next(after);
+      const event = this.#next(after, eligible);
       if (event === undefined) return true;
       after = event.id;
       await assistant.start();
       if (!assistant.isStarted() || this.#stopped) return false;
       if (agent.state().working) return false;
-      const content = this.#content(event);
+      const connection = watchConnections(
+        this.deps.database,
+        event.integrationId,
+      ).get(event.integrationId);
+      if (!connection || connection.problem !== null) {
+        eligible.splice(eligible.indexOf(event.integrationId), 1);
+        if (!eligible.length) return true;
+        continue;
+      }
+      const content = this.#content(event, connection);
       if (content === undefined) continue;
       await agent.enqueue({
         type: "input",
@@ -115,19 +128,23 @@ export class WatchDeliveryService {
     }
   }
 
-  #next(after: string): EventRow | undefined {
+  #next(after: string, eligible: string[]): EventRow | undefined {
     return this.deps.database
       .select()
       .from(watchEventTable)
       .where(
-        and(isNull(watchEventTable.deliveredAt), gt(watchEventTable.id, after)),
+        and(
+          isNull(watchEventTable.deliveredAt),
+          inArray(watchEventTable.integrationId, eligible),
+          gt(watchEventTable.id, after),
+        ),
       )
       .orderBy(asc(watchEventTable.id))
       .limit(1)
       .get();
   }
 
-  #content(event: EventRow): string | undefined {
+  #content(event: EventRow, connection: WatchConnection): string | undefined {
     const { database } = this.deps;
     if (
       !database
@@ -137,8 +154,6 @@ export class WatchDeliveryService {
         .get()
     )
       return;
-    const connection = watchConnections(database).get(event.integrationId);
-    if (connection === undefined || connection.problem !== null) return;
     if (event.data?.type === "gap")
       return gapText(event.id, connection, event.data);
     if (event.data === null || event.watchId === null) return;

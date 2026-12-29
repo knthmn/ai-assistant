@@ -8,6 +8,7 @@ export type ActiveWatch = {
   filters: MailFilters;
   since: Date;
   startPosition: string;
+  account: string;
   pending: (key: string) => boolean;
 };
 export type WatchStep = {

@@ -155,6 +155,53 @@ describe("watches", () => {
     expect(wakes()).toEqual([]);
   });
 
+  it("ignores a message from the connected address even without the sent label", async () => {
+    await create();
+    gmail.receive({ from: `My account <${ACCOUNT.toUpperCase()}>` });
+    gmail.receive({ from: "Sam <sam (Billing)@example.com>" });
+    await check();
+    expect(wakes()).toEqual([]);
+  });
+
+  it("skips pending mail from paused accounts before starting the assistant", async () => {
+    await create();
+    const { cradle } = getContainer();
+    const busy = vi
+      .spyOn(cradle.agent, "state")
+      .mockReturnValue({ ...cradle.agent.state(), working: true });
+    gmail.receive();
+    gmail.receive();
+    await check();
+    await setRead(false);
+    await settle();
+    busy.mockRestore();
+    seedGoogleConnection(cradle, { id: "another", ref: "google/2" });
+    const start = vi.spyOn(cradle.assistant, "start");
+    cradle.watchDelivery.notify();
+    await settle();
+    expect(start).not.toHaveBeenCalled();
+    start.mockRestore();
+    await setRead(true);
+    await settle();
+    expect(wakes()).toHaveLength(2);
+  });
+
+  it("skips the rest of a paused account when Read changes during admission", async () => {
+    await create();
+    const { cradle } = getContainer();
+    const start = vi
+      .spyOn(cradle.assistant, "start")
+      .mockImplementationOnce(async () => {
+        await setRead(false);
+      });
+    gmail.receive();
+    gmail.receive();
+    await check();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(wakes()).toEqual([]);
+    start.mockRestore();
+  });
+
   it("matches a message once when it first appears in the watched label", async () => {
     await create({ folder: "travel" });
     const mail = gmail.receive();
