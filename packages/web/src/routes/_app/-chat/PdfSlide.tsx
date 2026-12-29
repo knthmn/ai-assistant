@@ -14,12 +14,14 @@ import {
   useController,
 } from "yet-another-react-lightbox";
 
-import { Button } from "@/components/ui/button";
 import { attachmentUrl } from "@/definitions/attachment.defn";
 import type { MediaItemDto } from "@/definitions/media.defn";
 
+import { WIDE_SCREEN_QUERY } from "../-frame/breakpoints";
 import type { PdfDocument, PdfPageSize } from "./pdfDocument";
 import { SLIDE_INSET_CLASS } from "./slideLayout";
+import { SlideState } from "./SlideState";
+import { useMediaQuery } from "./useMediaQuery";
 
 export const PDF_ZOOM_MIN = 0.5;
 export const PDF_ZOOM_MAX = 4;
@@ -289,7 +291,7 @@ function PdfPage({
   return (
     <div
       data-pdf-page={index}
-      className="shrink-0 bg-card shadow-md"
+      className="shrink-0 bg-card ring-1 ring-border"
       style={{ width, height }}
     >
       <canvas
@@ -309,6 +311,8 @@ export function PdfSlide({
   onScale,
   onPage,
 }: { item: MediaItemDto; active: boolean } & PdfView) {
+  const { t } = useLingui();
+  const wide = useMediaQuery(WIDE_SCREEN_QUERY);
   const [started, setStarted] = useState(active);
   if (active && !started) setStarted(true);
   const { document, failed, retry } = usePdfDocument(item.id, started);
@@ -320,7 +324,7 @@ export function PdfSlide({
   const pinchContent = usePinchZoom(scrollerRef, scale, onScale);
   const { subscribeSensors } = useController();
   const fitWidth = Math.min(
-    (width > 0 ? width : FIT_FALLBACK_WIDTH) - 2 * PAGE_GUTTER_PX,
+    (width > 0 ? width : FIT_FALLBACK_WIDTH) - 2 * (wide ? PAGE_GUTTER_PX : 8),
     FIT_MAX_WIDTH,
   );
   const widest = Math.max(1, document?.firstPage.width ?? 1);
@@ -407,14 +411,11 @@ export function PdfSlide({
       )}
     >
       {failed ? (
-        <div className="flex items-center justify-center gap-2 text-sm">
-          <p className="text-destructive">
-            <Trans>Could not open the PDF.</Trans>
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            <Trans>Retry</Trans>
-          </Button>
-        </div>
+        <SlideState
+          item={item}
+          text={t`Could not open the PDF.`}
+          retry={retry}
+        />
       ) : document === undefined ? (
         <p className="text-center text-sm text-muted-foreground">
           <Trans>Loading the PDF…</Trans>
@@ -422,7 +423,7 @@ export function PdfSlide({
       ) : (
         <div
           ref={pinchContent}
-          className="mx-auto flex w-max origin-top flex-col items-center gap-4 px-6"
+          className="mx-auto flex w-max origin-top flex-col items-center gap-2 px-2 md:gap-4 md:px-6"
         >
           {Array.from({ length: document.pageCount }, (_, index) => (
             <PdfPage

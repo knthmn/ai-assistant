@@ -36,16 +36,18 @@ export function PanelHeader({
   children,
   actions,
   phoneOnlyClose = false,
+  fromMedia = false,
 }: {
   closeLabel: string;
   phoneOnlyClose?: boolean;
+  fromMedia?: boolean;
   children: ReactNode;
   actions?: ReactNode;
 }) {
   const { t } = useLingui();
   const { mainUnread } = useStreamState();
   const split = useSplitChat();
-  const returnToMain = useReturnToMain();
+  const returnToMain = useReturnToMain(fromMedia);
   const backUnread = mainUnread && !split;
   return (
     <header className={CHAT_HEADER_CLASS}>

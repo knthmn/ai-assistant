@@ -1,15 +1,9 @@
-import { useLingui } from "@lingui/react";
-import { Trans } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import { cn } from "cn";
-import { DownloadIcon, Share2Icon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AudioPlayer, VideoPlayer } from "@/components/MediaPlayer";
-import { Button, buttonVariants } from "@/components/ui/button";
-import {
-  attachmentDownloadUrl,
-  attachmentUrl,
-} from "@/definitions/attachment.defn";
+import { attachmentUrl } from "@/definitions/attachment.defn";
 import type { MediaItemDto } from "@/definitions/media.defn";
 import { formatFileSize } from "@/lib/formatFileSize";
 
@@ -17,6 +11,7 @@ import { FileKindIcon } from "./FileKindIcon";
 import { PdfSlide, type PdfView } from "./PdfSlide";
 import type { PreviewKind } from "./previewKind";
 import { SLIDE_INSET_CLASS } from "./slideLayout";
+import { SlideState } from "./SlideState";
 import { TextSlide } from "./TextSlide";
 const CONTROLS_HEIGHT_PX = 56;
 
@@ -25,7 +20,7 @@ export interface FileSlideProps {
   kind: Exclude<PreviewKind, "image">;
   active: boolean;
   shareable: boolean;
-  shareBusy: boolean;
+
   onShare: (item: MediaItemDto) => void;
   pdf: PdfView;
 }
@@ -53,6 +48,7 @@ function usePauseWhenInactive<T extends HTMLMediaElement>(active: boolean) {
 }
 
 export function FileSlide(props: FileSlideProps) {
+  const { t } = useLingui();
   switch (props.kind) {
     case "video":
       return <VideoSlide item={props.item} active={props.active} />;
@@ -65,12 +61,30 @@ export function FileSlide(props: FileSlideProps) {
     case "text":
       return <TextSlide item={props.item} active={props.active} />;
     case "other":
-      return <OtherSlide {...props} />;
+      return (
+        <SlideState
+          item={props.item}
+          text={t`No preview for this type of file.`}
+          {...(props.shareable ? { share: props.onShare } : {})}
+        />
+      );
   }
 }
 
 function VideoSlide({ item, active }: { item: MediaItemDto; active: boolean }) {
   const ref = usePauseWhenInactive<HTMLVideoElement>(active);
+  const { t } = useLingui();
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <SlideState
+        item={item}
+        text={t`Could not play the video.`}
+        retry={() => {
+          setFailed(false);
+        }}
+      />
+    );
   return (
     <div
       className={cn(
@@ -79,6 +93,9 @@ function VideoSlide({ item, active }: { item: MediaItemDto; active: boolean }) {
       )}
     >
       <VideoPlayer
+        onError={() => {
+          setFailed(true);
+        }}
         ref={ref}
         src={attachmentUrl(item.id)}
         label={item.name}
@@ -101,18 +118,18 @@ function FileCard({
   return (
     <div
       className={cn(
-        "flex size-full items-center justify-center px-4",
+        "flex size-full items-center touch-pan-y overflow-y-auto px-4",
         SLIDE_INSET_CLASS,
       )}
     >
-      <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-2xl bg-card p-6 text-center shadow-md">
+      <div className="m-auto flex w-full max-w-md flex-col items-center gap-4 rounded-lg border bg-background p-6 text-center">
         <FileKindIcon
           mediaType={item.mediaType}
           name={item.name}
           className="size-12 text-muted-foreground"
         />
         <div className="flex max-w-full min-w-0 flex-col gap-1">
-          <p className="font-medium break-words">{item.name}</p>
+          <p className="font-medium wrap-anywhere">{item.name}</p>
           <p className="text-sm text-muted-foreground">
             {formatFileSize(item.size, i18n.locale)}
           </p>
@@ -125,49 +142,31 @@ function FileCard({
 
 function AudioSlide({ item, active }: { item: MediaItemDto; active: boolean }) {
   const ref = usePauseWhenInactive<HTMLAudioElement>(active);
+  const { t } = useLingui();
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <SlideState
+        item={item}
+        text={t`Could not play the audio file.`}
+        retry={() => {
+          setFailed(false);
+        }}
+      />
+    );
   return (
     <FileCard item={item}>
       <AudioPlayer
+        onError={() => {
+          setFailed(true);
+        }}
         ref={ref}
         src={attachmentUrl(item.id)}
         label={item.name}
         onPointerDown={stopNearControls}
         onKeyDown={stopMediaKeys}
-        className="w-full"
+        className="w-full dark:scheme-dark"
       />
-    </FileCard>
-  );
-}
-
-function OtherSlide({ item, shareable, shareBusy, onShare }: FileSlideProps) {
-  return (
-    <FileCard item={item}>
-      <p className="text-sm text-muted-foreground">
-        <Trans>This file has no preview.</Trans>
-      </p>
-      <div className="flex flex-wrap justify-center gap-2">
-        <a
-          href={attachmentDownloadUrl(item.id)}
-          download={item.name}
-          className={buttonVariants({ variant: "default" })}
-        >
-          <DownloadIcon aria-hidden />
-          <Trans>Download file</Trans>
-        </a>
-        {shareable && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={shareBusy}
-            onClick={() => {
-              onShare(item);
-            }}
-          >
-            <Share2Icon aria-hidden />
-            <Trans>Share file</Trans>
-          </Button>
-        )}
-      </div>
     </FileCard>
   );
 }

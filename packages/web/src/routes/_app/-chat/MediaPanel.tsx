@@ -1,10 +1,14 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { cn } from "cn";
 import {
   ExternalLinkIcon,
+  ImageIcon,
+  LinkIcon,
+  XIcon,
   MessageSquareTextIcon,
   PlayIcon,
   SearchIcon,
@@ -12,11 +16,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { EmptyState, LoadState } from "@/components/layout/status";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverTrigger, PopoverPopup } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -25,7 +27,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { textLinkClass } from "@/components/ui/text-link";
 import {
   attachmentKind,
   attachmentThumbnailUrl,
@@ -39,8 +40,9 @@ import { formatFileSize } from "@/lib/formatFileSize";
 import { orpc } from "@/lib/orpc";
 
 import { CHAT_SHEET_CLASS } from "./chatFrame";
-import { threadLocation } from "./chatView";
+import { threadLocation, threadsOptions } from "./chatView";
 import { FileKindIcon } from "./FileKindIcon";
+import { FileName } from "./FileName";
 import {
   activeFilterCount,
   browserQuery,
@@ -49,6 +51,7 @@ import {
   type DocKind,
   docKinds,
   groupByMonth,
+  localDayStart,
   type MediaBrowserQuery,
   type MediaBrowserParams,
   type MediaTab,
@@ -78,11 +81,13 @@ export function MediaPanel() {
   const [search, update] = useBrowserSearch();
   const tab = browserTab(search);
   const query = browserQuery(search);
-  const filtered = activeFilterCount(search) > 0 || query.query !== undefined;
+  const filtered =
+    activeFilterCount(search) > (query.scope === MEDIA_SCOPE_ALL ? 1 : 0) ||
+    query.query !== undefined;
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <PanelHeader closeLabel={t`Close media, links and docs`}>
+      <PanelHeader fromMedia closeLabel={t`Close media, links and docs`}>
         <PanelHeading>
           <Trans>Media, links and docs</Trans>
         </PanelHeading>
@@ -93,11 +98,11 @@ export function MediaPanel() {
           onValueChange={(value: MediaTab) => {
             update((previous) => ({ ...previous, tab: value }), false);
           }}
-          className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
+          className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-0"
         >
-          <div className="border-b pt-3 pb-3">
-            <div className="mx-auto flex max-w-4xl flex-col gap-3 px-3">
-              <TabsList className="w-full">
+          <div className="max-h-[60%] overflow-y-auto border-b py-3">
+            <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4">
+              <TabsList className="w-full max-md:h-13! @2xl:w-80 pointer-coarse:h-13!">
                 {mediaTabs.map((value) => (
                   <TabsTrigger key={value} value={value}>
                     {t(TAB_NAMES[value])}
@@ -136,6 +141,30 @@ const TAB_NAMES = {
   links: msg`Links`,
 } satisfies Record<MediaTab, MessageDescriptor>;
 
+function clearFilters(p: MediaBrowserParams): MediaBrowserParams {
+  return {
+    tab: p.tab,
+    scope: p.scope === MEDIA_SCOPE_ALL ? p.origin : p.scope,
+  };
+}
+function allThreads(p: MediaBrowserParams): MediaBrowserParams {
+  return {
+    ...p,
+    scope: MEDIA_SCOPE_ALL,
+    origin: p.scope === MAIN_THREAD ? undefined : p.scope,
+  };
+}
+function useDateLabel({ from, to }: MediaBrowserParams) {
+  const { t, i18n } = useLingui();
+  const format = new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium" });
+  const start =
+    from === undefined ? undefined : format.format(localDayStart(from));
+  const end = to === undefined ? undefined : format.format(localDayStart(to));
+  if (start !== undefined && end !== undefined) return t`${start} to ${end}`;
+  if (start !== undefined) return t`From ${start}`;
+  if (end !== undefined) return t`Until ${end}`;
+  return undefined;
+}
 function FilterBar({
   search,
   tab,
@@ -147,97 +176,190 @@ function FilterBar({
 }) {
   const { t } = useLingui();
   const filtersId = useId();
+  const [open, setOpen] = useState(false);
   const count = activeFilterCount(search);
-  const [open, setOpen] = useState(count > 0);
+  const scope = browserScope(search),
+    all = scope === MEDIA_SCOPE_ALL;
+  const home = all ? (search.origin ?? MAIN_THREAD) : scope;
+  const homeThread: SearchUpdate = (p) => ({
+    ...p,
+    scope: home,
+    origin: undefined,
+  });
+  const senders = { user: t`Sent by you`, assistant: t`Sent by assistant` };
+  const types = {
+    pdf: t`PDF`,
+    text: t`Text and code`,
+    audio: t`Audio`,
+    other: t`Other`,
+  };
+  const date = useDateLabel(search);
+  const chips: [string, SearchUpdate][] = [];
+  if (search.sender !== undefined)
+    chips.push([senders[search.sender], (p) => ({ ...p, sender: undefined })]);
+  if (all) chips.push([t`All threads`, homeThread]);
+  if (tab === "docs" && search.type !== undefined)
+    chips.push([types[search.type], (p) => ({ ...p, type: undefined })]);
+  if (date !== undefined)
+    chips.push([date, (p) => ({ ...p, from: undefined, to: undefined })]);
   return (
-    <>
-      <div className="flex items-center gap-2">
-        <SearchField value={search.q ?? ""} update={update} />
+    <div className="flex flex-col gap-2 @2xl:flex-row @2xl:flex-wrap @2xl:items-center">
+      <div className="flex items-center gap-2 @2xl:w-64">
+        <SearchField
+          value={search.q ?? ""}
+          update={update}
+          links={tab === "links"}
+        />
         <Button
           type="button"
           variant={open ? "secondary" : "ghost"}
-          size="icon-touch"
           aria-expanded={open}
           aria-controls={filtersId}
-          aria-label={count === 0 ? t`Filters` : t`Filters, ${count} active`}
-          className="relative"
+          className="h-11 @2xl:hidden"
           onClick={() => {
-            setOpen((value) => !value);
+            setOpen((v) => !v);
           }}
         >
-          <SlidersHorizontalIcon aria-hidden className="size-5" />
-          {count > 0 && (
-            <Badge aria-hidden className="absolute -end-0.5 -top-0.5">
-              {count}
-            </Badge>
-          )}
+          <SlidersHorizontalIcon aria-hidden />
+          <Trans>Filters</Trans>
         </Button>
       </div>
       <div
         id={filtersId}
-        hidden={!open}
-        className="grid grid-cols-2 gap-x-3 gap-y-2"
+        className={cn(
+          "grid-cols-2 gap-2 @2xl:flex @2xl:flex-wrap @2xl:items-center",
+          open ? "grid" : "hidden",
+        )}
       >
         <FilterSelect
           label={t`Sender`}
           value={search.sender ?? ANY}
           items={[
-            { value: ANY, label: t`Anyone` },
-            { value: "user", label: t`You` },
-            { value: "assistant", label: t`Assistant` },
+            { value: ANY, label: t`Any sender` },
+            { value: "user", label: senders.user },
+            { value: "assistant", label: senders.assistant },
           ]}
           onChange={(value) => {
-            update((previous) => ({
-              ...previous,
+            update((p) => ({
+              ...p,
               sender:
                 value === "user" || value === "assistant" ? value : undefined,
             }));
           }}
         />
-        <ScopeSelect search={search} update={update} />
+        <FilterSelect
+          label={t`Show from`}
+          value={scope}
+          items={[
+            {
+              value: home,
+              label: home === MAIN_THREAD ? t`Main chat` : t`This thread`,
+            },
+            { value: MEDIA_SCOPE_ALL, label: t`All threads` },
+          ]}
+          onChange={(value) => {
+            update(value === MEDIA_SCOPE_ALL ? allThreads : homeThread);
+          }}
+        />
         {tab === "docs" && (
           <FilterSelect
             label={t`Type`}
             value={search.type ?? ANY}
             items={[
-              { value: ANY, label: t`All types` },
-              { value: "pdf", label: t`PDF` },
-              { value: "text", label: t`Text and code` },
-              { value: "audio", label: t`Audio` },
-              { value: "other", label: t`Other` },
+              { value: ANY, label: t`Any type` },
+              ...docKinds.map((value) => ({ value, label: types[value] })),
             ]}
             onChange={(value) => {
-              update((previous) => ({
-                ...previous,
-                type: docKinds.find((kind) => kind === value),
+              update((p) => ({
+                ...p,
+                type: docKinds.find((k) => k === value),
               }));
             }}
           />
         )}
-        <DateFilter
-          label={t`From`}
-          value={search.from}
-          onChange={(from) => {
-            update((previous) => ({ ...previous, from }));
-          }}
-        />
-        <DateFilter
-          label={t`To`}
-          value={search.to}
-          onChange={(to) => {
-            update((previous) => ({ ...previous, to }));
-          }}
-        />
+        <Popover>
+          <PopoverTrigger
+            title={date}
+            className={cn(
+              "flex h-11 min-w-0 items-center rounded-lg border border-input bg-card px-3 text-start text-sm outline-none focus-ring @2xl:pointer-fine:h-10",
+              (tab !== "docs" ||
+                (search.from !== undefined && search.to !== undefined)) &&
+                "@max-2xl:col-span-2",
+              date !== undefined && "border-foreground font-medium",
+            )}
+          >
+            <span className="truncate">{date ?? t`Any date`}</span>
+          </PopoverTrigger>
+          <PopoverPopup
+            align="end"
+            aria-label={t`Date`}
+            className="flex w-72 flex-col gap-3 p-3"
+          >
+            {(["from", "to"] as const).map((key) => (
+              <label key={key} className="flex items-center gap-3">
+                <span className="w-10">{key === "from" ? t`From` : t`To`}</span>
+                <Input
+                  type="date"
+                  value={search[key] ?? ""}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    update((p) => ({
+                      ...p,
+                      [key]: value === "" ? undefined : value,
+                    }));
+                  }}
+                  className="min-w-0 flex-1 max-md:h-11 pointer-coarse:h-11"
+                />
+              </label>
+            ))}
+          </PopoverPopup>
+        </Popover>
+        {count > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="@max-2xl:col-span-2 @max-2xl:h-11 @max-2xl:w-fit pointer-coarse:h-11"
+            onClick={() => {
+              update((p) => ({ ...clearFilters(p), q: p.q }));
+            }}
+          >
+            <Trans>Clear filters</Trans>
+          </Button>
+        )}
       </div>
-    </>
+      {!open && chips.length > 0 && (
+        <ul
+          aria-label={t`Active filters`}
+          className="flex flex-wrap gap-2 @2xl:hidden"
+        >
+          {chips.map(([label, remove]) => (
+            <li key={label}>
+              <Button
+                type="button"
+                variant="secondary"
+                aria-label={t`Remove filter: ${label}`}
+                className="h-11 font-normal"
+                onClick={() => {
+                  update(remove);
+                }}
+              >
+                {label}
+                <XIcon aria-hidden className="text-muted-foreground" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
-
 function SearchField({
   value,
+  links,
   update,
 }: {
   value: string;
+  links: boolean;
   update: (change: SearchUpdate) => void;
 }) {
   const { t } = useLingui();
@@ -263,7 +385,7 @@ function SearchField({
       <Input
         type="search"
         aria-label={t`Search files and links`}
-        placeholder={t`Search`}
+        placeholder={links ? t`Search links` : t`Search file names`}
         value={text}
         onChange={(event) => {
           const next = event.currentTarget.value;
@@ -277,7 +399,7 @@ function SearchField({
             }));
           }, SEARCH_DELAY_MS);
         }}
-        className="w-full ps-9"
+        className="w-full ps-9 placeholder:text-muted-foreground @max-2xl:h-11 pointer-coarse:h-11"
       />
     </div>
   );
@@ -294,93 +416,35 @@ function FilterSelect({
   items: { value: string; label: string }[];
   onChange: (value: string) => void;
 }) {
-  const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select
-        items={items}
-        value={value}
-        onValueChange={(next) => {
-          if (next !== null) onChange(next);
-        }}
-      >
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function ScopeSelect({
-  search,
-  update,
-}: {
-  search: MediaBrowserParams;
-  update: (change: SearchUpdate) => void;
-}) {
-  const { t } = useLingui();
-  const scope = browserScope(search);
-  const home =
-    scope === MEDIA_SCOPE_ALL ? (search.origin ?? MAIN_THREAD) : scope;
-  return (
-    <FilterSelect
-      label={t`Show from`}
-      value={scope === MEDIA_SCOPE_ALL ? MEDIA_SCOPE_ALL : home}
-      items={[
-        {
-          value: home,
-          label: home === MAIN_THREAD ? t`Main chat` : t`This thread`,
-        },
-        { value: MEDIA_SCOPE_ALL, label: t`All threads` },
-      ]}
-      onChange={(value) => {
-        update((previous) =>
-          value === MEDIA_SCOPE_ALL
-            ? {
-                ...previous,
-                scope: MEDIA_SCOPE_ALL,
-                origin: home === MAIN_THREAD ? undefined : home,
-              }
-            : { ...previous, scope: home, origin: undefined },
-        );
+    <Select
+      items={items}
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
       }}
-    />
-  );
-}
-
-function DateFilter({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string | undefined;
-  onChange: (value: string | undefined) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type="date"
-        value={value ?? ""}
-        onChange={(event) => {
-          const next = event.currentTarget.value;
-          onChange(next === "" ? undefined : next);
-        }}
-        className="w-full min-w-0"
-      />
-    </div>
+    >
+      <SelectTrigger
+        aria-label={label}
+        className={cn(
+          "min-h-11 text-sm @2xl:w-auto @2xl:pointer-fine:min-h-10",
+          value !== items[0]?.value && "border-foreground font-medium",
+        )}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        {items.map((item) => (
+          <SelectItem
+            className="max-md:min-h-11 pointer-coarse:min-h-11"
+            key={item.value}
+            value={item.value}
+          >
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -409,10 +473,66 @@ function useLoadMore(
   return setElement;
 }
 
+const GRID_CLASS = "grid grid-cols-3 gap-1 @lg:grid-cols-4 @2xl:grid-cols-6";
+function Loading({ tab, short = false }: { tab: MediaTab; short?: boolean }) {
+  const { t } = useLingui();
+  const grid = tab === "media";
+  return (
+    <div
+      role="status"
+      aria-label={short ? t`Loading older items` : t`Loading`}
+      className={cn("pt-3 w-full", grid && GRID_CLASS)}
+    >
+      {Array.from({ length: short ? 6 : grid ? 24 : 9 }, (_, i) =>
+        grid ? (
+          <span key={i} className="aspect-square rounded-md bg-muted" />
+        ) : (
+          <div key={i} className="flex items-center gap-3 border-b py-4">
+            <span className="size-6 rounded bg-muted" />
+            <span className="h-3.5 w-1/2 rounded bg-muted" />
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+function RetryList({
+  more = false,
+  onRetry,
+}: {
+  more?: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center justify-center gap-3",
+        more ? "pt-3" : "flex-col pt-20",
+      )}
+    >
+      <p className="text-destructive-foreground">
+        {more ? (
+          <Trans>Could not load older items.</Trans>
+        ) : (
+          <Trans>Could not load the list.</Trans>
+        )}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        className="max-md:h-11 pointer-coarse:h-11"
+        onClick={onRetry}
+      >
+        <Trans>Try again</Trans>
+      </Button>
+    </div>
+  );
+}
 function ResultList({
   loaded,
   failed,
-  retrying,
+  tab,
   onRetry,
   total,
   empty,
@@ -424,7 +544,7 @@ function ResultList({
 }: {
   loaded: boolean;
   failed: boolean;
-  retrying: boolean;
+  tab: MediaTab;
   onRetry: () => void;
   total: number;
   empty: ReactNode;
@@ -440,34 +560,40 @@ function ResultList({
   );
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-      <div className="mx-auto max-w-4xl">
+      <div className="mx-auto max-w-4xl px-4">
         {!loaded ? (
-          <LoadState
-            className="items-center px-3 py-12"
-            failed={failed}
-            retrying={retrying}
-            onRetry={onRetry}
-            loading={<Trans>Loading…</Trans>}
-            error={<Trans>Could not load the list.</Trans>}
-          />
+          failed ? (
+            <RetryList onRetry={onRetry} />
+          ) : (
+            <Loading tab={tab} />
+          )
         ) : total === 0 ? (
-          <div className="p-3">{empty}</div>
+          empty
         ) : (
           <>
-            <p role="status" className="sr-only">
-              <Plural value={total} one="# item" other="# items" />
+            <p
+              role="status"
+              className="pt-3 text-sm text-muted-foreground tabular-nums"
+            >
+              {tab === "media" ? (
+                <Plural
+                  value={total}
+                  one="# photo or video"
+                  other="# photos and videos"
+                />
+              ) : tab === "docs" ? (
+                <Plural value={total} one="# document" other="# documents" />
+              ) : (
+                <Plural value={total} one="# link" other="# links" />
+              )}
             </p>
             {children}
             {hasMore && (
-              <div ref={sentinel} className="flex justify-center p-3">
+              <div ref={sentinel}>
                 {moreFailed ? (
-                  <Button type="button" variant="outline" onClick={onLoadMore}>
-                    <Trans>Load older items</Trans>
-                  </Button>
+                  <RetryList more onRetry={onLoadMore} />
                 ) : (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    <Trans>Loading older items…</Trans>
-                  </p>
+                  <Loading tab={tab} short />
                 )}
               </div>
             )}
@@ -477,52 +603,52 @@ function ResultList({
     </div>
   );
 }
-
 function EmptyResults({ tab, filtered }: { tab: MediaTab; filtered: boolean }) {
-  if (filtered) {
-    return (
-      <EmptyState
-        action={
-          <Link
-            to="/media"
-            search={(previous) => ({
-              tab: previous.tab,
-              scope:
-                previous.scope === MEDIA_SCOPE_ALL
-                  ? previous.origin
-                  : previous.scope,
-            })}
-            className={textLinkClass}
-          >
-            <Trans>Clear search and filters</Trans>
-          </Link>
-        }
-      >
-        <Trans>Nothing matches this search and these filters.</Trans>
-      </EmptyState>
-    );
-  }
+  const [search, update] = useBrowserSearch();
+  const scope = browserScope(search);
+  const all = scope === MEDIA_SCOPE_ALL;
+  const { t } = useLingui();
+  const place = all
+    ? t`any chat`
+    : scope === MAIN_THREAD
+      ? t`Main chat`
+      : t`this thread`;
+  const text = filtered
+    ? tab === "media"
+      ? t`No photos or videos match.`
+      : tab === "docs"
+        ? t`No documents match.`
+        : t`No links match.`
+    : tab === "media"
+      ? t`No photos or videos in ${place} yet.`
+      : tab === "docs"
+        ? t`No documents in ${place} yet.`
+        : t`No links in ${place} yet.`;
   return (
-    <EmptyState>
-      {tab === "media" ? (
-        <Trans>
-          No photos or videos yet. Images and videos that you or the assistant
-          send in the chat show here.
-        </Trans>
-      ) : tab === "docs" ? (
-        <Trans>
-          No documents yet. Other files that you or the assistant send in the
-          chat show here.
-        </Trans>
-      ) : (
-        <Trans>
-          No links yet. Links in the messages of the chat show here.
-        </Trans>
+    <div
+      role="status"
+      className="flex flex-col items-center gap-3 pt-20 text-center"
+    >
+      <p>{text}</p>
+      {(filtered || !all) && (
+        <Button
+          type="button"
+          variant="outline"
+          className="max-md:h-11 pointer-coarse:h-11"
+          onClick={() => {
+            update(filtered ? clearFilters : allThreads);
+          }}
+        >
+          {filtered ? (
+            <Trans>Clear search and filters</Trans>
+          ) : (
+            <Trans>Look in all threads</Trans>
+          )}
+        </Button>
       )}
-    </EmptyState>
+    </div>
   );
 }
-
 function MonthSections<T extends { id: string; createdAt: Date }>({
   items,
   render,
@@ -558,7 +684,7 @@ function MonthSection({
     <section aria-labelledby={headingId}>
       <h3
         id={headingId}
-        className="sticky top-0 z-10 bg-background px-3 py-2 text-sm font-medium text-muted-foreground"
+        className="sticky top-0 z-10 bg-background py-2 text-sm font-medium"
       >
         {title}
       </h3>
@@ -583,7 +709,7 @@ function ShowInChatLink({
       className={buttonVariants({
         variant: "ghost",
         size: "icon-adaptive",
-        className,
+        className: cn("max-md:size-11", className),
       })}
     >
       <MessageSquareTextIcon aria-hidden />
@@ -614,6 +740,7 @@ function FileResults({
       initialPageParam: undefined,
       getNextPageParam: (page) =>
         page.offset > 0 ? page.items[0]?.id : undefined,
+      retry: false,
       refetchOnWindowFocus: false,
     }),
   );
@@ -625,7 +752,7 @@ function FileResults({
     <ResultList
       loaded={pages.data !== undefined}
       failed={pages.isError && !pages.isFetching}
-      retrying={pages.isFetching}
+      tab={tab}
       onRetry={() => {
         void pages.refetch();
       }}
@@ -642,15 +769,19 @@ function FileResults({
         items={items}
         render={(group) =>
           tab === "media" ? (
-            <ul className="grid grid-cols-3 gap-1 px-3 sm:grid-cols-4">
+            <ul className={GRID_CLASS}>
               {group.map((item) => (
                 <MediaTile key={item.id} item={item} />
               ))}
             </ul>
           ) : (
-            <ul className="flex flex-col px-1">
+            <ul className="divide-y">
               {group.map((item) => (
-                <DocRow key={item.id} item={item} />
+                <DocRow
+                  all={query.scope === MEDIA_SCOPE_ALL}
+                  key={item.id}
+                  item={item}
+                />
               ))}
             </ul>
           )
@@ -663,6 +794,7 @@ function FileResults({
 function MediaTile({ item }: { item: MediaItemDto }) {
   const { t, i18n } = useLingui();
   const openMedia = useOpenMedia();
+  const [bad, setBad] = useState(false);
   const video = attachmentKind(item.mediaType) === "video";
   const name = item.name;
   const date = new Intl.DateTimeFormat(i18n.locale, {
@@ -670,7 +802,7 @@ function MediaTile({ item }: { item: MediaItemDto }) {
   }).format(item.createdAt);
   const label = video ? t`Video: ${name}, ${date}` : t`Image: ${name}, ${date}`;
   return (
-    <li className="relative aspect-square">
+    <li className="group/tile relative aspect-square scroll-mt-10">
       <button
         type="button"
         aria-label={label}
@@ -678,50 +810,77 @@ function MediaTile({ item }: { item: MediaItemDto }) {
         onClick={() => {
           openMedia?.(item.id, { fromList: true });
         }}
-        className="relative size-full overflow-hidden rounded-lg bg-muted focus-ring outline-1 -outline-offset-1 outline-media-edge"
+        className="relative size-full overflow-hidden rounded-md bg-muted focus-ring outline-1 -outline-offset-1 outline-media-edge"
       >
-        {video ? (
-          <>
-            <video
-              src={attachmentUrl(item.id)}
-              muted
-              playsInline
-              preload="metadata"
-              aria-hidden
-              tabIndex={-1}
-              className="pointer-events-none size-full object-cover"
-            />
-            <span
-              aria-hidden
-              className="absolute inset-0 flex items-center justify-center"
-            >
-              <span className="flex size-10 items-center justify-center rounded-full bg-background/80 text-foreground backdrop-blur-sm">
-                <PlayIcon className="size-5 translate-x-px fill-current" />
-              </span>
-            </span>
-          </>
+        {bad ? (
+          <span className="flex size-full flex-col items-center justify-center gap-1.5 p-2 text-xs text-muted-foreground">
+            <ImageIcon aria-hidden className="size-5" />
+            <span className="w-full truncate">{item.name}</span>
+          </span>
+        ) : video ? (
+          <video
+            src={attachmentUrl(item.id)}
+            muted
+            playsInline
+            preload="metadata"
+            aria-hidden
+            tabIndex={-1}
+            onError={() => {
+              setBad(true);
+            }}
+            className="pointer-events-none size-full object-cover"
+          />
         ) : (
           <img
             src={attachmentThumbnailUrl(item.id)}
             alt=""
             loading="lazy"
             draggable={false}
+            onError={() => {
+              setBad(true);
+            }}
             className="size-full object-cover"
           />
+        )}
+        {video && (
+          <span
+            aria-hidden
+            className="absolute start-1.5 bottom-1.5 flex size-6 items-center justify-center rounded bg-background/90 text-foreground"
+          >
+            <PlayIcon className="size-3.5 fill-current" />
+          </span>
         )}
       </button>
       <ShowInChatLink
         item={item}
-        className="absolute end-1 top-1 bg-background/80 backdrop-blur-sm"
+        className="absolute end-1 top-1 rounded-md bg-background opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 max-md:hidden pointer-coarse:hidden"
       />
     </li>
   );
 }
 
+function ThreadLabel({ id }: { id: string | null }) {
+  const { t } = useLingui();
+  const threads = useQuery(threadsOptions);
+  const thread = threads.data?.find((entry) => entry.id === id);
+  const label =
+    id === null
+      ? t`Main chat`
+      : thread === undefined
+        ? t`Other thread`
+        : thread.title === ""
+          ? t`Unnamed thread`
+          : thread.title;
+  return (
+    <span className="truncate" title={label}>
+      {label}
+    </span>
+  );
+}
 function ItemDate({ date }: { date: Date }) {
   const { i18n } = useLingui();
   return (
-    <time dateTime={date.toISOString()}>
+    <time className="shrink-0" dateTime={date.toISOString()}>
       {new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium" }).format(
         date,
       )}
@@ -730,13 +889,13 @@ function ItemDate({ date }: { date: Date }) {
 }
 
 const ROW_CLASS =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-start focus-ring outline-none hover:bg-muted";
+  "flex min-h-13 min-w-0 flex-1 items-center gap-3 rounded-md py-2 text-start text-sm outline-none hover:bg-muted focus-ring @2xl:min-h-11 @2xl:px-2 @2xl:-mx-2";
 
-function DocRow({ item }: { item: MediaItemDto }) {
+function DocRow({ item, all }: { item: MediaItemDto; all: boolean }) {
   const { i18n } = useLingui();
   const openMedia = useOpenMedia();
   return (
-    <li className="flex items-center gap-1">
+    <li className="flex scroll-mt-10 items-center gap-1 @2xl:gap-3">
       <button
         type="button"
         onClick={() => {
@@ -747,17 +906,24 @@ function DocRow({ item }: { item: MediaItemDto }) {
         <FileKindIcon
           mediaType={item.mediaType}
           name={item.name}
-          className="size-6 shrink-0 text-muted-foreground"
+          className="size-5 shrink-0 text-muted-foreground"
         />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm" title={item.name}>
-            {item.name}
+        <span className="flex min-w-0 flex-1 flex-col @2xl:flex-row @2xl:items-center @2xl:gap-4">
+          <FileName name={item.name} />
+          <span className="flex min-w-0 gap-3 text-xs text-muted-foreground tabular-nums @2xl:contents @2xl:text-sm">
+            {all && (
+              <span className="order-last flex min-w-0 @2xl:order-none @2xl:w-44 @2xl:text-sm">
+                <ThreadLabel id={item.threadId} />
+              </span>
+            )}
+            <span className="shrink-0 @2xl:w-18 @2xl:text-end @2xl:text-sm">
+              {formatFileSize(item.size, i18n.locale)}
+            </span>
+            <span className="shrink-0 @2xl:w-26 @2xl:text-end @2xl:text-sm">
+              <ItemDate date={item.createdAt} />
+            </span>
           </span>
-          <span className="text-xs text-muted-foreground">
-            {formatFileSize(item.size, i18n.locale)} ·{" "}
-            <ItemDate date={item.createdAt} />
-          </span>
-        </span>
+        </span>{" "}
       </button>
       <ShowInChatLink item={item} />
     </li>
@@ -781,6 +947,7 @@ function LinkResults({
       initialPageParam: undefined,
       getNextPageParam: (page) =>
         page.hasMore ? page.items.at(-1)?.id : undefined,
+      retry: false,
       refetchOnWindowFocus: false,
     }),
   );
@@ -791,7 +958,7 @@ function LinkResults({
     <ResultList
       loaded={pages.data !== undefined}
       failed={pages.isError && !pages.isFetching}
-      retrying={pages.isFetching}
+      tab="links"
       onRetry={() => {
         void pages.refetch();
       }}
@@ -807,9 +974,13 @@ function LinkResults({
       <MonthSections
         items={items}
         render={(group) => (
-          <ul className="flex flex-col px-1">
+          <ul className="divide-y">
             {group.map((link) => (
-              <LinkRow key={link.id} link={link} />
+              <LinkRow
+                all={query.scope === MEDIA_SCOPE_ALL}
+                key={link.id}
+                link={link}
+              />
             ))}
           </ul>
         )}
@@ -818,28 +989,36 @@ function LinkResults({
   );
 }
 
-function LinkRow({ link }: { link: LinkDto }) {
+function LinkRow({ link, all }: { link: LinkDto; all: boolean }) {
+  const [bad, setBad] = useState(false);
   const { preview } = link;
   const label =
     preview !== null && preview.title !== ""
       ? preview.title
       : (link.title ?? link.url);
   return (
-    <li className="flex items-center gap-1">
+    <li className="flex scroll-mt-10 items-center gap-1 @2xl:gap-3">
       <a
         href={link.url}
         target="_blank"
         rel="noopener noreferrer"
         className={ROW_CLASS}
       >
-        {preview !== null && preview.image !== null && (
+        {preview !== null && preview.image !== null && !bad ? (
           <img
             src={linkPreviewImageUrl(preview.id)}
+            onError={() => {
+              setBad(true);
+            }}
             alt=""
             loading="lazy"
             draggable={false}
-            className="size-12 shrink-0 rounded-md bg-muted object-cover outline-1 -outline-offset-1 outline-media-edge"
+            className="size-11 shrink-0 rounded-md bg-muted object-cover outline-1 -outline-offset-1 outline-media-edge"
           />
+        ) : (
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-muted">
+            <LinkIcon aria-hidden className="size-4 text-muted-foreground" />
+          </span>
         )}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex w-full min-w-0 items-center gap-1.5 text-sm">
@@ -856,14 +1035,18 @@ function LinkRow({ link }: { link: LinkDto }) {
           </span>
           {preview !== null && preview.description !== "" && (
             <span
-              className="truncate text-xs text-muted-foreground"
+              className="truncate text-xs text-muted-foreground @max-2xl:hidden"
               title={preview.description}
             >
               {preview.description}
             </span>
           )}
-          <span className="text-xs text-muted-foreground">
-            {link.domain} · <ItemDate date={link.createdAt} />
+          <span className="flex min-w-0 flex-wrap gap-x-3 text-xs text-muted-foreground">
+            <span className="min-w-0 wrap-anywhere" title={link.domain}>
+              {link.domain}
+            </span>
+            <ItemDate date={link.createdAt} />
+            {all && <ThreadLabel id={link.threadId} />}
           </span>
         </span>
       </a>

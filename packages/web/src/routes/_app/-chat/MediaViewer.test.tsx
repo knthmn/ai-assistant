@@ -146,7 +146,7 @@ describe("MediaViewer", () => {
     vi.stubGlobal(
       "matchMedia",
       vi.fn(() => ({
-        matches: false,
+        matches: true,
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
       })),
@@ -208,7 +208,9 @@ describe("MediaViewer", () => {
       limit: expect.any(Number) as number,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    const arrow = screen.getByRole("button", { name: "Next file" });
+    arrow.focus();
+    fireEvent.click(arrow);
     await vi.waitFor(() => {
       expect(router.state.location.search).toEqual({
         media: ids[2],
@@ -216,6 +218,8 @@ describe("MediaViewer", () => {
       });
     });
 
+    expect(arrow).toHaveFocus();
+    expect(arrow).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("button", { name: "Close viewer" }));
     await vi.waitFor(() => {
       expect(router.state.location.search).toEqual({});
@@ -285,6 +289,22 @@ describe("MediaViewer", () => {
     });
   });
 
+  it("offers Retry and Download even for an image with no dimensions", async () => {
+    renderViewer(`/?media=${ids[1]}`);
+    const image = await screen.findByRole("img", { name: "photo-2.png" });
+    fireEvent.error(image);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the image.",
+    );
+    expect(screen.getByRole("link", { name: "Download file" })).toHaveAttribute(
+      "href",
+      `/api/files/${ids[1]}?download=1`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("img", { name: "photo-2.png" })).not.toBe(
+      image,
+    );
+  });
   it("loads the original directly when the size is unknown", async () => {
     renderViewer(`/?media=${ids[1]}`);
 
@@ -349,6 +369,36 @@ describe("MediaViewer", () => {
     }
   });
 
+  it("disables file actions while sharing", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("photo"))),
+    );
+    Object.assign(navigator, {
+      share: () => pending.promise,
+      canShare: () => true,
+      clipboard: { write: vi.fn() },
+    });
+    vi.stubGlobal("ClipboardItem", vi.fn());
+    try {
+      renderViewer(`/?media=${ids[0]}`);
+      const share = await screen.findByRole("button", { name: "Share" });
+      fireEvent.click(share);
+      expect(share).toHaveAttribute("aria-disabled", "true");
+      expect(
+        screen.getByRole("button", { name: "Copy image" }),
+      ).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByLabelText("Download")).not.toHaveAttribute("href");
+      pending.resolve(undefined);
+      await vi.waitFor(() => {
+        expect(screen.getByRole("link", { name: "Download" })).toBeVisible();
+      });
+    } finally {
+      for (const key of ["share", "canShare", "clipboard"])
+        Reflect.deleteProperty(navigator, key);
+    }
+  });
   it("steps to the next file with the arrow key", async () => {
     const router = renderViewer(`/?media=${ids[1]}`);
     const status = await screen.findByRole("status");
@@ -460,6 +510,34 @@ describe("MediaViewer", () => {
       return fetch;
     }
 
+    it.each([
+      ["video/webm", "video", "clip.webm"],
+      ["audio/mpeg", "audio", "song.mp3"],
+    ])("retries failed %s playback", async (type, tag, name) => {
+      const dialog = await showFile(name, type);
+      const player = await within(dialog).findByLabelText(name, {
+        selector: tag,
+      });
+      fireEvent.error(player);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not play",
+      );
+      expect(
+        screen.getByRole("link", { name: "Download file" }),
+      ).toHaveAttribute("href", `/api/files/${fileId}?download=1`);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(dialog.querySelector(tag)).toBeInTheDocument();
+    });
+    it("retries a failed text request", async () => {
+      const fetch = stubFetch("hello");
+      fetch.mockRejectedValueOnce(new Error("Offline"));
+      const dialog = await showFile("notes.txt", "text/plain");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not load the file.",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await findPre(dialog)).toHaveTextContent("hello");
+    });
     it("plays a video with the native player", async () => {
       const dialog = await showFile("clip.mp4", "video/mp4");
 
@@ -491,7 +569,7 @@ describe("MediaViewer", () => {
       const dialog = await showFile("archive.zip", "application/zip");
 
       expect(
-        await within(dialog).findByText("This file has no preview."),
+        await within(dialog).findByText("No preview for this type of file."),
       ).toBeInTheDocument();
       expect(
         within(dialog).getByRole("link", { name: "Download file" }),
@@ -508,7 +586,7 @@ describe("MediaViewer", () => {
       const dialog = await showFile("clip.mov", "video/quicktime");
 
       expect(
-        await within(dialog).findByText("This file has no preview."),
+        await within(dialog).findByText("No preview for this type of file."),
       ).toBeInTheDocument();
       expect(dialog.querySelector("video")).toBeNull();
     });
@@ -589,9 +667,7 @@ describe("MediaViewer", () => {
       const dialog = await showFile("data.txt", "text/plain");
 
       expect(
-        await within(dialog).findByText(
-          "This file is not text. Download it to open it.",
-        ),
+        await within(dialog).findByText("No preview. This file is not text."),
       ).toBeInTheDocument();
     });
 
@@ -633,6 +709,7 @@ describe("MediaViewer", () => {
 
       const zoomIn = screen.getByRole("button", { name: "Zoom in" });
       fireEvent.click(zoomIn);
+      expect(await screen.findByText("125%")).toBeVisible();
 
       await vi.waitFor(() => {
         expect(render).toHaveBeenCalledTimes(4);

@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -166,6 +167,7 @@ export function MessageList({
     if (selecting) focusSelected();
   }, [selecting]);
 
+  const scrollRestorationId = useId();
   const pinnedAnchor = useRef<ScrollPosition | undefined>(undefined);
   const pinnedTop = useRef(0);
   const previous = useRef<ScrollState | undefined>(undefined);
@@ -539,6 +541,7 @@ export function MessageList({
     <div className="relative min-h-0 flex-1">
       <section
         ref={setScroller}
+        data-scroll-restoration-id={scrollRestorationId}
         onScroll={handleScroll}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}

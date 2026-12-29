@@ -809,6 +809,39 @@ test.describe("Phone navigation", () => {
       .not.toHaveLength(0);
   });
 
+  test("returns from filtered files to the same position in a thread", async ({
+    page,
+  }) => {
+    const title = `Travel notes ${randomUUID().slice(0, 8)}`;
+    const id = seedThread(title);
+    for (let i = 0; i < 24; i++)
+      seedMessage(
+        `Route ${String(i)}: ${"walk to the station. ".repeat(8)}`,
+        id,
+      );
+    await page.goto(`/threads/${id}`);
+    await waitForHydration(page);
+    const messages = page.getByRole("region", { name: "Thread messages" });
+    const anchor = messages.getByText(/^Route 12:/u);
+    await page.evaluate(() => document.fonts.ready);
+    await anchor.scrollIntoViewIfNeeded();
+    await expect(anchor).toBeInViewport();
+    const top = () =>
+      anchor.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    await page.getByRole("button", { name: "Thread actions" }).click();
+    await page.getByRole("menuitem", { name: "Media, links and docs" }).click();
+    await page.getByRole("tab", { name: "Docs" }).click();
+    await page.getByRole("button", { name: "Look in all threads" }).click();
+    await expect(page).toHaveURL(/scope=all/u);
+    await page
+      .getByRole("link", { name: /^(Close media|Back to chat)/u })
+      .click();
+    await expect(page).toHaveURL(`/threads/${id}`);
+    await expect(page.getByRole("heading", { name: title })).toBeFocused();
+    await expect.poll(top).toBeCloseTo(before, 0);
+  });
+
   test("returns the focus after search and rename", async ({ page }) => {
     const threadId = seedThread(`Actions ${randomUUID().slice(0, 8)}`);
     await page.goto(`/threads/${threadId}`);

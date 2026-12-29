@@ -72,7 +72,7 @@ export function useTrackedHistory() {
   }, [router, navigate]);
 }
 
-export function useReturnToMain() {
+export function useReturnToMain(fromMedia = false) {
   const router = useRouter();
   const navigate = useNavigate();
   return useCallback(
@@ -80,8 +80,20 @@ export function useReturnToMain() {
       if (!isPlainClick(event)) return;
       event.preventDefault();
       const { history } = router;
-      returnToMain(history, navigate, entryOf(history.location).browser);
+      const { browser } = entryOf(history.location);
+      if (fromMedia) {
+        const index = history.location.state.__TSR_index;
+        let below = index - 1;
+        while (entries.get(below)?.pathname === "/media") below--;
+        const previous = entries.get(below);
+        if (previous?.pathname.startsWith("/threads/") === true) {
+          if (previous.browser === browser) history.go(below - index);
+          else void navigate({ to: previous.pathname, replace: true });
+          return;
+        }
+      }
+      returnToMain(history, navigate, browser);
     },
-    [router, navigate],
+    [router, navigate, fromMedia],
   );
 }

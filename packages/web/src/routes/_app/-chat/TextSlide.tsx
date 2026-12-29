@@ -1,10 +1,8 @@
-import { useLingui } from "@lingui/react";
-import { Trans } from "@lingui/react/macro";
+import { useLingui, Trans } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Fragment, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import {
   attachmentUrl,
   TEXT_PREVIEW_MAX_BYTES,
@@ -15,6 +13,7 @@ import { formatFileSize } from "@/lib/formatFileSize";
 import type { CodeToken } from "./highlight";
 import { type CodeLanguage, codeLanguage } from "./previewKind";
 import { SLIDE_INSET_CLASS, stopMouseSwipe } from "./slideLayout";
+import { SlideState } from "./SlideState";
 
 export const HIGHLIGHT_MAX_CHARS = 50_000;
 const BINARY_CHECK_CHARS = 8000;
@@ -62,7 +61,7 @@ export function TextSlide({
   item: MediaItemDto;
   active: boolean;
 }) {
-  const { i18n } = useLingui();
+  const { t, i18n } = useLingui();
   const [started, setStarted] = useState(active);
   if (active && !started) setStarted(true);
   const language = codeLanguage(item.name);
@@ -90,6 +89,20 @@ export function TextSlide({
   const truncated = item.size > TEXT_PREVIEW_MAX_BYTES;
   const limit = formatFileSize(TEXT_PREVIEW_MAX_BYTES, i18n.locale);
 
+  if (file.isError && !file.isFetching)
+    return (
+      <SlideState
+        item={item}
+        text={t`Could not load the file.`}
+        retry={() => {
+          void file.refetch();
+        }}
+      />
+    );
+  if (file.data !== undefined && !("text" in file.data))
+    return (
+      <SlideState item={item} text={t`No preview. This file is not text.`} />
+    );
   return (
     <div
       role="region"
@@ -104,39 +117,19 @@ export function TextSlide({
     >
       <div className="mx-auto flex max-w-4xl flex-col gap-2">
         {truncated && text !== undefined && (
-          <p className="rounded-lg bg-warning-muted px-3 py-2 text-sm text-warning-foreground">
+          <p className="py-2 text-sm text-warning-foreground">
             <Trans>
               Only the first {limit} of this file is shown. Download the file to
               see all of it.
             </Trans>
           </p>
         )}
-        {file.isError ? (
-          <div className="flex items-center gap-2 text-sm">
-            <p className="text-destructive">
-              <Trans>Could not load the file.</Trans>
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void file.refetch();
-              }}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-          </div>
-        ) : file.data === undefined ? (
+        {file.data === undefined ? (
           <p className="text-sm text-muted-foreground">
             <Trans>Loading the file…</Trans>
           </p>
-        ) : !("text" in file.data) ? (
-          <p className="text-sm text-muted-foreground">
-            <Trans>This file is not text. Download it to open it.</Trans>
-          </p>
         ) : (
-          <pre className="rounded-xl bg-card p-4 font-mono text-sm break-words whitespace-pre-wrap text-card-foreground shadow-sm select-text">
+          <pre className="rounded-lg border bg-background p-4 font-mono text-sm break-words whitespace-pre-wrap text-foreground select-text">
             <code>
               {tokens.data === undefined || tokens.data === null ? (
                 file.data.text
