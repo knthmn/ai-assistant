@@ -1,15 +1,15 @@
 import type {
   ApiService,
   ConnectionAccess,
-  ConnectionDto,
   Permission,
 } from "@/definitions/connection.defn";
 import { toolPermissions } from "@/definitions/connection.defn";
 import { OAuthConfiguration } from "@/definitions/oauth.defn";
-import type {
-  OAuthIntegrationRow,
-  OAuthAccountRow,
-} from "@/server/oauth/store";
+
+import { ClientError } from "./clients/contracts";
+import { createGoogleCalendar } from "./clients/googleCalendar";
+import { createGoogleMail } from "./clients/googleMail";
+import type { Provider } from "./provider";
 
 export const googleHosts = {
   mail: "gmail.googleapis.com",
@@ -38,6 +38,10 @@ const scopes = {
   calendar: { read: "calendar.readonly", write: "calendar.events", send: null },
 };
 const services = ["mail", "calendar"] as const;
+type GoogleService = (typeof services)[number];
+function isGoogle(service: ApiService): service is GoogleService {
+  return service in scopes;
+}
 export function requestPermissions(access: ConnectionAccess) {
   return services.flatMap((service) =>
     toolPermissions.flatMap((key) => {
@@ -51,6 +55,7 @@ export function granted(
   service: ApiService,
   key: Permission,
 ) {
+  if (!isGoogle(service)) return false;
   const scope = scopes[service][key];
   return scope === null || values.includes(prefix + scope);
 }
@@ -62,28 +67,40 @@ export function grantedKeys(values: string[]) {
     ),
   );
 }
-export function connectionDto(
-  row: OAuthIntegrationRow,
-  account: OAuthAccountRow,
-): ConnectionDto {
-  const info = row.connection;
-  if (!info) throw new Error("Expected a connection");
-  const access = info.access;
-  return {
-    id: row.id,
-    revision: row.revision,
-    ref: row.key.slice("connection:".length),
-    provider: info.provider,
-    name: row.description || account.name,
-    account: account.name,
-    clientId: row.clientId ?? "",
-    access,
-    status: account.lastError === "client_rejected" ? "client" : account.status,
-    missing: services.filter((service) =>
-      toolPermissions.some(
-        (key) => access[key] && !granted(account.grantedScopes, service, key),
-      ),
-    ),
-    granted: grantedKeys(account.grantedScopes),
-  };
-}
+export const googleProvider: Provider = {
+  label: "Google",
+  permissions: toolPermissions,
+  hosts: googleHosts,
+  timeoutMs: { mail: 120_000 },
+  clients: { mail: createGoogleMail, calendar: createGoogleCalendar },
+  credential: {
+    type: "oauth",
+    configuration: googleConfiguration,
+    scopes: requestPermissions,
+    grantedKeys,
+  },
+  granted,
+  messages: {
+    reconnect: "Sign in again in Settings.",
+    rejected: "Credential rejected. Sign in again in Settings.",
+  },
+  failure({ status }, { service }) {
+    if (status === 403)
+      return new ClientError(
+        `Access denied. Check ${service} permissions and enabled APIs in Settings.`,
+      );
+    if (status === 404)
+      return new ClientError("Not found. Check the IDs and connection.");
+    if (status === 412)
+      return new ClientError(
+        "The event changed. Check the event before retrying.",
+      );
+    if (status === 429 || status >= 500)
+      return new ClientError(
+        "Provider busy. Check the result before retrying later.",
+      );
+    return new ClientError(
+      "Request rejected. Check the inputs and account permissions.",
+    );
+  },
+};

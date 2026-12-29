@@ -6,6 +6,10 @@ import {
   OAuthRevisionInput,
 } from "./oauth.defn.ts";
 
+export const connectionProviders = ["google", "notion"] as const;
+export type ConnectionProvider = (typeof connectionProviders)[number];
+export const oauthProviders = ["google"] as const;
+export const tokenProviders = ["notion"] as const;
 export const ConnectionAccess = z.object({
   read: z.boolean(),
   write: z.boolean(),
@@ -21,17 +25,18 @@ export const defaultAccess: ConnectionAccess = {
 };
 export const toolPermissions = ["read", "write", "send"] as const;
 export type Permission = (typeof toolPermissions)[number];
-export type ApiService = "mail" | "calendar";
+export const apiServices = ["mail", "calendar", "notion"] as const;
+export type ApiService = (typeof apiServices)[number];
 export const ConnectionDto = OAuthRevisionInput.extend({
   ref: z.string(),
-  provider: z.literal("google"),
+  provider: z.enum(connectionProviders),
   name: z.string(),
   account: z.string(),
-  clientId: z.string(),
+  clientId: z.string().optional(),
   access: ConnectionAccess,
   status: z.enum(["connected", "reconnect", "client"]),
-  missing: z.array(z.enum(["mail", "calendar"])),
-  granted: z.array(z.enum(toolPermissions)),
+  missing: z.array(z.enum(apiServices)),
+  granted: z.array(z.enum(toolPermissions)).optional(),
 });
 export type ConnectionDto = z.infer<typeof ConnectionDto>;
 export const ConnectionListDto = z.object({
@@ -47,8 +52,27 @@ const client = OAuthClientInput.pick({ clientId: true }).extend({
     .max(16384)
     .regex(/^[^\0]+$/u),
 });
+export const ConnectionToken = z
+  .string()
+  .trim()
+  .max(1024)
+  .regex(/^[\x21-\x7e]+$/u);
 export const ConnectionActionInput = z.discriminatedUnion("action", [
-  client.extend({ action: z.literal("create"), access: ConnectionAccess }),
+  client.extend({
+    action: z.literal("create"),
+    provider: z.enum(oauthProviders),
+    access: ConnectionAccess,
+  }),
+  z.object({
+    action: z.literal("connect"),
+    provider: z.enum(tokenProviders),
+    token: ConnectionToken,
+    access: ConnectionAccess,
+  }),
+  OAuthRevisionInput.extend({
+    action: z.literal("token"),
+    token: ConnectionToken,
+  }),
   OAuthRevisionInput.extend({
     action: z.literal("access"),
     access: ConnectionAccess,
@@ -65,22 +89,27 @@ export type ConnectionActionInput = z.infer<typeof ConnectionActionInput>;
 export const ConnectionResultDto = z.object({
   url: z.string().optional(),
   revocationFailed: z.boolean().optional(),
+  existingId: z.string().optional(),
 });
 export type ConnectionResultDto = z.infer<typeof ConnectionResultDto>;
 export function needsSignIn(
   connection: ConnectionDto,
   access: ConnectionAccess,
 ) {
-  return toolPermissions.some(
-    (key) =>
-      access[key] &&
-      !connection.access[key] &&
-      !connection.granted.includes(key),
+  const { granted } = connection;
+  return (
+    granted !== undefined &&
+    toolPermissions.some(
+      (key) => access[key] && !connection.access[key] && !granted.includes(key),
+    )
   );
 }
 export function retainsAccess(
   connection: ConnectionDto,
   access: ConnectionAccess,
 ) {
-  return access.commands && connection.granted.some((key) => !access[key]);
+  return (
+    access.commands &&
+    (connection.granted?.some((key) => !access[key]) ?? false)
+  );
 }

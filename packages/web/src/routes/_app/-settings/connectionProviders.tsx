@@ -1,0 +1,79 @@
+import { useLingui } from "@lingui/react/macro";
+import Google from "@lobehub/icons/es/Google/components/Mono.js";
+import Notion from "@lobehub/icons/es/Notion/components/Mono.js";
+import { ExternalLinkIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import {
+  oauthProviders,
+  type ConnectionProvider,
+} from "@/definitions/connection.defn";
+
+const icons = { google: Google, notion: Notion };
+export const providerNames = { google: "Google", notion: "Notion" };
+export function ProviderIcon({
+  provider,
+  className,
+}: {
+  provider: ConnectionProvider;
+  className?: string;
+}) {
+  const Icon = icons[provider];
+  return <Icon aria-hidden className={className} />;
+}
+export function signsInWithBrowser(provider: ConnectionProvider) {
+  return oauthProviders.some((name) => name === provider);
+}
+
+type ProviderText = {
+  read: string;
+  write: string;
+  send?: string;
+  commands: string;
+  warning: string;
+  disconnect: string;
+  kept: string;
+};
+export function useProviderText(provider: ConnectionProvider): ProviderText {
+  const { t } = useLingui();
+  switch (provider) {
+    case "google":
+      return {
+        read: t`Read mail, calendars and events.`,
+        write: t`Edit drafts, labels and events without guests.`,
+        send: t`Send mail without asking you. With Change, also edit events with guests and answer invitations.`,
+        commands: t`Let scripts call Google without seeing the token.`,
+        warning: t`With Change on, scripts can also send mail and invite people, even when Send is off.`,
+        disconnect: t`The assistant loses access to this mail and calendar. The saved client ID and secret are deleted.`,
+        kept: t`Nothing in the Google account is deleted.`,
+      };
+    case "notion":
+      return {
+        read: t`Read pages, databases and comments.`,
+        write: t`Create and edit pages, and add comments. Notion can notify people about them.`,
+        commands: t`Let scripts call Notion without seeing the token.`,
+        warning: t`Scripts can do anything the token can, even when Read and Change are off.`,
+        disconnect: t`The assistant can no longer use this connection. The saved token is deleted.`,
+        kept: t`Nothing in Notion is deleted.`,
+      };
+  }
+}
+export function OutsideLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11"
+    >
+      {children}
+      <ExternalLinkIcon aria-hidden className="size-3.5" />
+    </a>
+  );
+}

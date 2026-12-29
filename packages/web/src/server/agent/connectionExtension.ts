@@ -12,8 +12,8 @@ import {
 } from "@/server/connections/clients/contracts";
 import { readAttachments, saveAttachment } from "@/server/connections/files";
 import {
-  providerRequest,
   authorize,
+  providerClient,
 } from "@/server/connections/providerRequest";
 import type { Cradle } from "@/server/cradle";
 
@@ -94,20 +94,14 @@ export function createConnectionExtension(deps: Cradle) {
     permissions: Permission[],
     signal: AbortSignal | undefined,
   ) {
-    const { provider } = authorize(deps, ref, "mail", permissions);
-    return provider.mail(
-      providerRequest(deps, ref, "mail", permissions, signal),
-    );
+    return providerClient(deps, ref, "mail", permissions, signal);
   }
   function calendar(
     ref: string,
     permissions: Permission[],
     signal: AbortSignal | undefined,
   ) {
-    const { provider } = authorize(deps, ref, "calendar", permissions);
-    return provider.calendar(
-      providerRequest(deps, ref, "calendar", permissions, signal),
-    );
+    return providerClient(deps, ref, "calendar", permissions, signal);
   }
   function before(
     input: CalendarTarget & { connection: string },

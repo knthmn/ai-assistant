@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { defaultAccess } from "@/definitions/connection.defn";
+import { oauthAccountTable } from "@/server/database/oauth.schema";
 import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { oauthJsonResponse } from "@/server/oauth/fakeOAuthServer";
 import { OAuthTestHttp } from "@/server/oauth/oauthLifecycleTestUtils";
@@ -21,6 +22,7 @@ describe("Built-in accounts", () => {
     const started = await getContainer().cradle.connections.change(
       {
         action: "create",
+        provider: "google",
         clientId: "example-client",
         clientSecret: "example-secret",
         access: { ...defaultAccess, commands },
@@ -169,7 +171,12 @@ describe("Built-in accounts", () => {
     (await finish(await start()))._unsafeUnwrap();
     const before = current();
     const change = await connections.change(
-      { ...before, action: "client", clientSecret: "replacement-secret" },
+      {
+        ...before,
+        action: "client",
+        clientId: "example-client",
+        clientSecret: "replacement-secret",
+      },
       "session",
     );
     expect(change._unsafeUnwrap()).toEqual({});
@@ -195,6 +202,7 @@ describe("Built-in accounts", () => {
     };
     const input = {
       action: "create",
+      provider: "google",
       clientId: "example-web",
       clientSecret: "example-client-secret",
       access: defaultAccess,
@@ -242,5 +250,115 @@ describe("Built-in accounts", () => {
       (await call(oauthRouter.list, undefined, { context })).integrations,
     ).toEqual([]);
     expect(agentSubmissions).toHaveLength(0);
+  });
+  const bot = (id = "bot-1", owner = "workspace") => ({
+    object: "user",
+    id,
+    type: "bot",
+    name: "Recipes",
+    bot: { owner: { type: owner }, workspace_name: "Example workspace" },
+  });
+  function connect(token = "example-token", access = defaultAccess) {
+    return getContainer().cradle.connections.change(
+      { action: "connect", provider: "notion", token, access },
+      "session",
+    );
+  }
+  it("stores a checked Notion token once per bot and numbers each provider separately", async () => {
+    const { secretRuntime, oauth, database } = getContainer().cradle;
+    await finish(await start());
+    http.handler = () => oauthJsonResponse(bot());
+    const added = await connect("example-token", {
+      ...defaultAccess,
+      send: true,
+      commands: true,
+    });
+    expect(added._unsafeUnwrap()).toEqual({});
+    expect(http.requests.at(-1)?.url).toBe(
+      "https://api.notion.com/v1/users/me",
+    );
+    const list = getContainer().cradle.connections.list().connections;
+    const item = list.find((c) => c.provider === "notion");
+    expect(item).toMatchObject({
+      ref: "notion/1",
+      name: "Recipes",
+      account: "Example workspace",
+      access: { ...defaultAccess, commands: true },
+      missing: [],
+      status: "connected",
+    });
+    expect(item).not.toHaveProperty("clientId");
+    expect(JSON.stringify(list)).not.toContain("example-token");
+    expect(
+      JSON.stringify(database.select().from(oauthAccountTable).all()),
+    ).not.toContain("example-token");
+    expect(oauth.list().integrations).toEqual([]);
+    expect((await connect("second-token"))._unsafeUnwrap()).toEqual({
+      existingId: item?.id,
+    });
+    http.handler = () => oauthJsonResponse(bot("bot-2"));
+    await connect("third-token");
+    expect(
+      getContainer()
+        .cradle.connections.list()
+        .connections.map((c) => c.ref),
+    ).toEqual(["google/1", "notion/1", "notion/2"]);
+    const env = (
+      await secretRuntime.prepare({ TOKEN: "connection:notion/1" })
+    )._unsafeUnwrap();
+    expect(env["TOKEN"]).not.toContain("example-token");
+    expect(
+      secretRuntime.list().find((s) => s.placeholder === env["TOKEN"]),
+    ).toMatchObject({ hosts: ["api.notion.com"], value: "example-token" });
+    expect(
+      (
+        await secretRuntime.prepare({
+          TOKEN: { mode: "reveal", oauth: "connection:notion/1" },
+        })
+      ).isErr(),
+    ).toBe(true);
+  });
+  it.each([
+    ["OAUTH_RECONNECT", () => oauthJsonResponse({}, 401)],
+    ["OAUTH_UPSTREAM", () => oauthJsonResponse({}, 503)],
+    ["OAUTH_INVALID", () => oauthJsonResponse(bot("bot-1", "user"))],
+  ] as const)(
+    "saves nothing when the check fails with %s",
+    async (type, reply) => {
+      http.handler = reply;
+      expect((await connect())._unsafeUnwrapErr().type).toBe(type);
+      expect(getContainer().cradle.connections.list().connections).toEqual([]);
+    },
+  );
+  it("replaces a token only with one of the same bot and disconnects without a request", async () => {
+    const { connections, secretRuntime } = getContainer().cradle;
+    http.handler = () => oauthJsonResponse(bot());
+    await connect("first-token", { ...defaultAccess, commands: true });
+    const before = current();
+    const replace = (token: string) =>
+      connections.change({ ...current(), action: "token", token }, "session");
+    http.handler = () => oauthJsonResponse(bot("bot-2"));
+    expect((await replace("other-token"))._unsafeUnwrapErr().type).toBe(
+      "OAUTH_IDENTITY_MISMATCH",
+    );
+    expect(secretRuntime.list()).toMatchObject([{ value: "first-token" }]);
+    http.handler = () => oauthJsonResponse(bot());
+    expect((await replace("second-token")).isOk()).toBe(true);
+    expect(secretRuntime.list()).toMatchObject([{ value: "second-token" }]);
+    expect(current()).toMatchObject({
+      ref: before.ref,
+      name: before.name,
+      access: before.access,
+    });
+    const requests = http.requests.length;
+    const removed = await connections.change(
+      { ...current(), action: "disconnect" },
+      "session",
+    );
+    expect(removed._unsafeUnwrap()).toEqual({ revocationFailed: false });
+    expect(http.requests).toHaveLength(requests);
+    expect(secretRuntime.list()).toEqual([]);
+    await connect("third-token");
+    expect(current().ref).toBe("notion/2");
   });
 });

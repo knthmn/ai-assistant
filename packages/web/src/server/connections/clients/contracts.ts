@@ -6,7 +6,14 @@ export type ProviderRequest = (request: {
   signal?: AbortSignal;
 }) => Promise<Response>;
 export type CreateClient<Client> = (request: ProviderRequest) => Client;
-export class ClientError extends Error {}
+export class ClientError extends Error {
+  constructor(
+    message: string,
+    readonly untrusted?: string,
+  ) {
+    super(message);
+  }
+}
 export type FileData = { name: string; data: Uint8Array };
 export type Attachment = { id: string; name: string; size: number };
 export type Message = {
