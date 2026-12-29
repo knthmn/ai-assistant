@@ -87,6 +87,9 @@ export function createAppContainer(env: ServerEnv) {
   });
   const modelRuntime = getSharedModelRuntime(paths, {
     claudeCommand: env.CLAUDE_PATH ?? "claude",
+    onCatalogFailure: ({ provider, type }) => {
+      logger.warn({ provider, type }, "The model catalog refresh failed");
+    },
     onFallback: (event) => {
       // bearer:disable javascript_lang_logger_leak
       logger.warn(

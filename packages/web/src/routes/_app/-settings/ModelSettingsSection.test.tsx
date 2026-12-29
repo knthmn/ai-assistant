@@ -64,6 +64,16 @@ function provider(
         thinkingLevels: ["low", "high"],
       },
     ],
+    catalog: {
+      source: id === "claude-code" ? "claude" : "pi",
+      checking: false,
+      checkedAt: null,
+      empty: false,
+      added: { count: 0, names: [] },
+      skipped: { count: 0, names: [] },
+      incomplete: { count: 0, names: [] },
+      failure: null,
+    },
   };
 }
 
@@ -88,6 +98,8 @@ function settingsOf(
       ),
       provider("openrouter", "OpenRouter", statuses.openrouter),
     ],
+    selections: [],
+    catalogRefresh: { running: false, checked: 0, total: 0 },
     options: {
       openrouter: { region: "global", zdr: true, denyDataCollection: true },
       anthropic: { inferenceGeo: "global" },
@@ -125,6 +137,7 @@ const endpointProvider: ModelProviderDto = {
       thinkingLevels: ["off", "low", "medium", "high"],
     },
   ],
+  catalog: null,
 };
 
 function withEndpoint(settings: ModelSettingsDto): ModelSettingsDto {

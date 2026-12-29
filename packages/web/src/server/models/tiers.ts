@@ -27,6 +27,8 @@ type ModelSlot = {
   thinkingLevel: ModelThinkingLevel;
 };
 
+export type ResolvedSlot = { model: Model<Api>; error: string | null };
+
 type TierModels = { primary: ModelSlot; fallback?: ModelSlot | undefined };
 
 export type TierSelection = {
@@ -187,18 +189,25 @@ export function withTiers(
   models: Models,
   deps: {
     tiers: () => TierSelection;
+    resolve?: (slot: ModelSlot) => ResolvedSlot | undefined;
     state: FallbackState;
     now?: () => number;
     onSwitch: (event: FallbackSwitch) => void;
   },
 ): Models {
   const now = deps.now ?? Date.now;
+  const resolve =
+    deps.resolve ??
+    ((slot: ModelSlot): ResolvedSlot | undefined => {
+      const model = models.getModel(slot.provider, slot.modelId);
+      return model === undefined ? undefined : { model, error: null };
+    });
 
   function primaryModel(tier: ModelTier) {
     const slot = resolveTier(deps.tiers(), tier);
     if (slot === undefined) return undefined;
-    const model = models.getModel(slot.primary.provider, slot.primary.modelId);
-    return model === undefined ? undefined : { slot, model };
+    const primary = resolve(slot.primary);
+    return primary === undefined ? undefined : { slot, ...primary };
   }
 
   function getModel(provider: string, id: string): Model<Api> | undefined {
@@ -209,9 +218,7 @@ export function withTiers(
     if (resolved === undefined) return undefined;
     const fallback = resolved.slot.fallback;
     const fallbackModel =
-      fallback === undefined
-        ? undefined
-        : models.getModel(fallback.provider, fallback.modelId);
+      fallback === undefined ? undefined : resolve(fallback)?.model;
     return {
       ...resolved.model,
       provider: TIER_PROVIDER,
@@ -242,22 +249,26 @@ export function withTiers(
       return failedStream(model, `The ${tier} model tier has no model.`);
     }
     const { slot, model: primary } = resolved;
-    const startPrimary = () =>
-      models.streamSimple(primary, context, slotOptions(options, slot.primary));
+    const start = (target: ResolvedSlot, selection: ModelSlot) =>
+      target.error === null
+        ? models.streamSimple(
+            target.model,
+            context,
+            slotOptions(options, selection),
+          )
+        : failedStream(target.model, target.error);
+    const startPrimary = () => start(resolved, slot.primary);
     const fallback = slot.fallback;
-    const fallbackModel =
-      fallback === undefined
-        ? undefined
-        : models.getModel(fallback.provider, fallback.modelId);
-    if (fallback === undefined || fallbackModel === undefined) {
+    const resolvedFallback =
+      fallback === undefined ? undefined : resolve(fallback);
+    if (
+      fallback === undefined ||
+      resolvedFallback === undefined ||
+      resolvedFallback.error !== null
+    ) {
       return startPrimary();
     }
-    const startFallback = () =>
-      models.streamSimple(
-        fallbackModel,
-        context,
-        slotOptions(options, fallback),
-      );
+    const startFallback = () => start(resolvedFallback, fallback);
 
     const active = deps.state.current(tier, now());
     if (

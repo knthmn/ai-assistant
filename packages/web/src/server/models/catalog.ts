@@ -17,9 +17,11 @@ import { zaiProvider } from "@earendil-works/pi-ai/providers/zai";
 
 import type { ModelProviderId } from "@/definitions/models.defn";
 import {
+  CLAUDE_CODE_PROVIDER,
   type ClaudeCodeRuntime,
   claudeCodeProvider,
 } from "@/server/models/claudeCode";
+import type { ModelCatalogs } from "@/server/models/ModelCatalogs";
 
 export type ProviderEntry = {
   create: (claude: ClaudeCodeRuntime) => Provider;
@@ -34,7 +36,11 @@ const apiKeyOnly = (create: () => Provider): ProviderEntry => ({
 });
 
 export const PROVIDERS: Record<ModelProviderId, ProviderEntry> = {
-  "claude-code": { create: claudeCodeProvider, apiKey: false, oauth: true },
+  "claude-code": {
+    create: (claude) => claudeCodeProvider(claude),
+    apiKey: false,
+    oauth: true,
+  },
   anthropic: apiKeyOnly(anthropicProvider),
   openai: { create: openaiProvider, apiKey: true, oauth: true },
   "openai-codex": { create: openaiCodexProvider, apiKey: false, oauth: true },
@@ -55,9 +61,13 @@ export const PROVIDERS: Record<ModelProviderId, ProviderEntry> = {
 export function createCatalogProvider(
   id: ModelProviderId,
   claude: ClaudeCodeRuntime,
+  catalogs: Pick<ModelCatalogs, "offered" | "claudeRoute">,
 ): Provider {
   const entry = PROVIDERS[id];
-  const provider = entry.create(claude);
+  const provider =
+    id === CLAUDE_CODE_PROVIDER
+      ? claudeCodeProvider(claude, (model) => catalogs.claudeRoute(model.id))
+      : entry.create(claude);
   const auth = {
     ...(entry.apiKey && provider.auth.apiKey !== undefined
       ? { apiKey: provider.auth.apiKey }
@@ -66,5 +76,5 @@ export function createCatalogProvider(
       ? { oauth: provider.auth.oauth }
       : {}),
   };
-  return { ...provider, auth };
+  return { ...provider, auth, getModels: () => catalogs.offered(id) };
 }

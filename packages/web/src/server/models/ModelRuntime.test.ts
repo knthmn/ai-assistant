@@ -12,6 +12,7 @@ import {
 } from "vite-plus/test";
 
 import { ModelProviderId } from "@/definitions/models.defn";
+import { ModelCatalogs } from "@/server/models/ModelCatalogs";
 import { createAgentModels } from "@/server/models/ModelRuntime";
 import type { ModelSettings } from "@/server/models/ModelSettingsStore";
 
@@ -43,13 +44,20 @@ const NO_CLAUDE = {
   configDir: "/nonexistent/claude-config",
 };
 
+const NO_CATALOGS = new ModelCatalogs("/nonexistent/catalog.json", NO_CLAUDE);
+
 async function send(
   credentials: CredentialStore,
   settings: ReturnType<typeof settingsOf>,
   provider: string,
   modelId: string,
 ) {
-  const models = createAgentModels(credentials, settings, NO_CLAUDE);
+  const models = createAgentModels(
+    credentials,
+    settings,
+    NO_CLAUDE,
+    NO_CATALOGS,
+  );
   const model = models.getModel(provider, modelId);
   if (model === undefined) throw new Error(`${provider}/${modelId} missing`);
 
@@ -102,6 +110,7 @@ describe("createAgentModels", () => {
       new InMemoryCredentialStore(),
       settingsOf(),
       NO_CLAUDE,
+      NO_CATALOGS,
     );
 
     expect(models.getProviders().map((provider) => provider.id)).toEqual(
