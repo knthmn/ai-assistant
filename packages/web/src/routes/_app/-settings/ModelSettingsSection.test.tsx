@@ -16,6 +16,7 @@ import type {
   ModelProviderDto,
   ModelSettingsDto,
   ProviderDraft,
+  SelectionStatusDto,
   TierSlotSetInput,
 } from "@/definitions/models.defn";
 
@@ -23,6 +24,7 @@ import { ModelSettingsSection } from "./ModelSettingsSection";
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
+  refreshCatalog: vi.fn(),
   setTierSlot: vi.fn(),
   saveProvider: vi.fn(),
   testProvider: vi.fn(),
@@ -83,7 +85,7 @@ function settingsOf(
   > = {},
   change: Partial<ModelSettingsDto> = {},
 ): ModelSettingsDto {
-  return {
+  const settings: ModelSettingsDto = {
     tiers: { small: null, medium: null, large: null },
     ready: false,
     fallbackActive: [],
@@ -108,6 +110,29 @@ function settingsOf(
     claudeCode: { found: true, version: "2.1.309" },
     ...change,
   };
+  return change.selections === undefined
+    ? { ...settings, selections: selectionsOf(settings) }
+    : settings;
+}
+
+function selectionsOf({
+  tiers,
+  providers,
+}: ModelSettingsDto): SelectionStatusDto[] {
+  return Object.values(tiers)
+    .flatMap((slot) => [slot?.primary ?? null, slot?.fallback ?? null])
+    .filter((selection) => selection !== null)
+    .map((selection) => {
+      const model = providers
+        .find((item) => item.id === selection.provider)
+        ?.models.find((item) => item.id === selection.modelId);
+      return {
+        selection,
+        modelName: model?.name ?? selection.modelId,
+        available: model !== undefined,
+        issue: null,
+      };
+    });
 }
 
 const endpointProvider: ModelProviderDto = {
@@ -141,7 +166,11 @@ const endpointProvider: ModelProviderDto = {
 };
 
 function withEndpoint(settings: ModelSettingsDto): ModelSettingsDto {
-  return { ...settings, providers: [...settings.providers, endpointProvider] };
+  const next = {
+    ...settings,
+    providers: [...settings.providers, endpointProvider],
+  };
+  return { ...next, selections: selectionsOf(next) };
 }
 
 function channel() {
