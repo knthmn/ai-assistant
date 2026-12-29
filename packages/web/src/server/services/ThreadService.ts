@@ -279,13 +279,6 @@ export class ThreadService {
     );
   }
 
-  public anyUnread(): boolean {
-    return (
-      this.mainUnread() ||
-      this.list({ archived: false }).some((thread) => thread.unread)
-    );
-  }
-
   public locate(messageId: string): { threadId: string | null } | undefined {
     return this.deps.database
       .select({ threadId: messageTable.threadId })

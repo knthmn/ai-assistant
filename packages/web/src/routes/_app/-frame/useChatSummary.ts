@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import type { ChatSummaryDto } from "@/definitions/message.defn";
 import { client } from "@/lib/orpc";
 
+import { setNavigationState } from "../-chat/chatSession";
 import { RECONNECT_DELAY_MS, STALL_TIMEOUT_MS } from "../-chat/useChatStream";
 
 function wait(ms: number, signal: AbortSignal) {
@@ -17,9 +17,7 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
-export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
-  const [summary, setSummary] = useState<ChatSummaryDto>();
-
+export function useChatSummary(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const stop = new AbortController();
@@ -39,10 +37,10 @@ export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
           for await (const event of events) {
             clearTimeout(watchdog);
             watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
-            setSummary(event);
+            setNavigationState(event);
           }
         } catch {
-          setSummary(undefined);
+          if (stop.signal.aborted) return;
         } finally {
           clearTimeout(watchdog);
           stop.signal.removeEventListener("abort", abortAttempt);
@@ -54,9 +52,6 @@ export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
     void listen();
     return () => {
       stop.abort();
-      setSummary(undefined);
     };
   }, [enabled]);
-
-  return enabled ? summary : undefined;
 }

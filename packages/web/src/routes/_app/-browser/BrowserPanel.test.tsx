@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 
-import { BrowserPage } from "./BrowserPage";
+import { BrowserPanel } from "./BrowserPanel";
 
-const mocks = vi.hoisted(() => ({ status: vi.fn() }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), close: vi.fn() }));
+
+vi.mock("./browserPanelState", () => ({ useCloseBrowser: () => mocks.close }));
 
 vi.mock("@/lib/orpc", () => ({
   client: { browser: { status: mocks.status } },
@@ -17,7 +19,7 @@ function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const view = render(<BrowserPage />, {
+  const view = render(<BrowserPanel backLabel="Main chat" />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <ComponentTestingProvider>
         <QueryClientProvider client={queryClient}>
@@ -29,7 +31,7 @@ function renderPage() {
   return { ...view, queryClient };
 }
 
-describe("BrowserPage", () => {
+describe("BrowserPanel", () => {
   beforeEach(() => {
     mocks.status.mockReset();
   });
@@ -45,6 +47,15 @@ describe("BrowserPage", () => {
       screen.queryByRole("button", { name: "Show the browser" }),
     ).not.toBeInTheDocument();
     expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  it("closes from the back button", () => {
+    mocks.status.mockResolvedValue({ running: false });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Main chat" }));
+
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("shows the viewer only after the user asks for it", async () => {

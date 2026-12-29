@@ -3,49 +3,34 @@ import { msg } from "@lingui/core/macro";
 import {
   ActivityIcon,
   BrainIcon,
-  GlobeIcon,
   type LucideIcon,
-  MessageSquareIcon,
   SettingsIcon,
 } from "lucide-react";
+import type { MouseEvent } from "react";
 
 export type NavItem = {
-  to: "/" | "/behavior" | "/browser" | "/monitoring" | "/settings";
-  exact: boolean;
-  alsoActiveUnder?: readonly string[];
+  to: "/behavior" | "/monitoring" | "/settings";
   icon: LucideIcon;
   label: MessageDescriptor;
 };
 
 export const navItems: NavItem[] = [
-  {
-    to: "/",
-    exact: true,
-    alsoActiveUnder: ["/threads", "/media"],
-    icon: MessageSquareIcon,
-    label: msg`Chat`,
-  },
-  { to: "/behavior", exact: false, icon: BrainIcon, label: msg`Behavior` },
-  { to: "/browser", exact: false, icon: GlobeIcon, label: msg`Browser` },
-  {
-    to: "/monitoring",
-    exact: false,
-    icon: ActivityIcon,
-    label: msg`Monitoring`,
-  },
-  { to: "/settings", exact: false, icon: SettingsIcon, label: msg`Settings` },
+  { to: "/behavior", icon: BrainIcon, label: msg`Behavior` },
+  { to: "/monitoring", icon: ActivityIcon, label: msg`Monitoring` },
+  { to: "/settings", icon: SettingsIcon, label: msg`Settings` },
 ];
 
-const ACTIVE_PROPS = {
-  "data-status": "active",
-  "aria-current": "page",
-} as const;
+export type NavLinkClick = (event: MouseEvent<HTMLAnchorElement>) => void;
 
-export function extraActiveProps(item: NavItem, pathname: string) {
-  const under = item.alsoActiveUnder ?? [];
-  return under.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`),
-  )
-    ? ACTIVE_PROPS
-    : {};
+export const NAV_ROW_CLASS =
+  "flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm focus-ring outline-none hover:bg-muted data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-foreground md:pointer-fine:min-h-9";
+
+export function isPlainClick(event: MouseEvent) {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
 }

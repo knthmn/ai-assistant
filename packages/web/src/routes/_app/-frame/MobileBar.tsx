@@ -1,40 +1,29 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useMatch } from "@tanstack/react-router";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { ChatSummaryDto } from "@/definitions/message.defn";
 
+import { useChatCovered } from "../-browser/browserPanelState";
+import { anyUnread, useNavigationState } from "../-chat/chatSession";
 import { AppLogo } from "./AppLogo";
 import { WIDE_SCREEN_QUERY } from "./breakpoints";
-import { ChatNavIndicator, ChatNavUnreadText } from "./ChatNavIndicator";
-import { extraActiveProps, navItems } from "./navItems";
+import { isPlainClick } from "./navItems";
 import { visiblePageHeading } from "./pageHeading";
+import { SidebarNav } from "./SidebarNav";
 
 type CloseReason = "navigate" | "wide" | null;
 
-function isPlainClick(event: MouseEvent) {
-  return (
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey
-  );
-}
-
-export function MobileBar({
-  chatSummary,
-}: {
-  chatSummary: ChatSummaryDto | undefined;
-}) {
+export function MobileBar() {
   const [open, setOpen] = useState(false);
   const statusId = useId();
   const closeReason = useRef<CloseReason>(null);
-  const { t, i18n } = useLingui();
-  const pathname = useLocation({ select: (location) => location.pathname });
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const unread = anyUnread(useNavigationState());
+  const covered = useChatCovered();
   const chat = useMatch({ from: "/_app/_chat", shouldThrow: false });
   const chatMain = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const inChatPanel = chat !== undefined && chatMain === undefined;
@@ -58,7 +47,21 @@ export function MobileBar({
     setOpen(next);
   }
 
-  if (inChatPanel) return null;
+  function handleLinkClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (!isPlainClick(event)) return;
+    const link = event.currentTarget;
+    if (link.getAttribute("aria-current") !== "page") {
+      closeReason.current = "navigate";
+      if (chatMain === undefined && link.pathname.startsWith("/threads")) {
+        event.preventDefault();
+        const href = link.pathname;
+        void navigate({ to: "/" }).then(() => navigate({ href }));
+      }
+    }
+    setOpen(false);
+  }
+
+  if (inChatPanel || covered) return null;
 
   return (
     <div className="pointer-events-none absolute start-0 top-0 z-20 p-2.5 md:hidden">
@@ -75,18 +78,21 @@ export function MobileBar({
               size="icon-touch"
               className="pointer-events-auto"
               aria-label={t`Open menu`}
-              aria-describedby={
-                chatSummary === undefined ? undefined : statusId
-              }
+              aria-describedby={unread ? statusId : undefined}
             />
           }
         >
           <span className="relative">
             <MenuIcon aria-hidden className="size-5" />
-            <ChatNavIndicator summary={chatSummary} />
+            {unread && (
+              <span
+                aria-hidden
+                className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+              />
+            )}
           </span>
           <span id={statusId} hidden>
-            <ChatNavUnreadText summary={chatSummary} />
+            <Trans>Unread messages</Trans>
           </span>
         </Drawer.Trigger>
         <Drawer.Portal>
@@ -100,7 +106,7 @@ export function MobileBar({
                 }
                 return true;
               }}
-              className="flex h-full w-72 max-w-[calc(100vw-3rem)] [transform:translateX(var(--drawer-swipe-movement-x))] flex-col rounded-e-2xl bg-sidebar text-sidebar-foreground shadow-lg transition-transform duration-150 ease-out outline-none data-ending-style:[transform:translateX(-100%)] data-starting-style:[transform:translateX(-100%)] data-swiping:select-none motion-reduce:transition-none"
+              className="flex h-full w-72 max-w-[calc(100vw-3rem)] [transform:translateX(var(--drawer-swipe-movement-x))] flex-col rounded-e-2xl border-e sidebar-surface shadow-lg transition-transform duration-150 ease-out outline-none data-ending-style:[transform:translateX(-100%)] data-starting-style:[transform:translateX(-100%)] data-swiping:select-none motion-reduce:transition-none"
             >
               <Drawer.Content className="flex min-h-0 flex-1 flex-col gap-4 p-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -116,7 +122,6 @@ export function MobileBar({
                         type="button"
                         variant="ghost"
                         size="icon-touch"
-                        className="hover:bg-sidebar-accent"
                         aria-label={t`Close menu`}
                       />
                     }
@@ -124,49 +129,7 @@ export function MobileBar({
                     <XIcon aria-hidden className="size-5" />
                   </Drawer.Close>
                 </div>
-                <nav
-                  aria-label={t`Main`}
-                  className="min-h-0 flex-1 overflow-y-auto"
-                >
-                  <ul className="flex flex-col gap-1">
-                    {navItems.map((item) => (
-                      <li key={item.to}>
-                        <Link
-                          to={item.to}
-                          activeOptions={{ exact: item.exact }}
-                          inactiveProps={extraActiveProps(item, pathname)}
-                          className="flex h-11 items-center gap-3 rounded-lg px-3 text-base font-medium focus-ring transition-[background-color,box-shadow] duration-100 outline-none hover:bg-sidebar-accent data-[status=active]:bg-card data-[status=active]:font-semibold data-[status=active]:shadow-sm"
-                          onClick={(event) => {
-                            if (!isPlainClick(event)) return;
-                            if (
-                              event.currentTarget.getAttribute(
-                                "aria-current",
-                              ) !== "page"
-                            ) {
-                              closeReason.current = "navigate";
-                            }
-                            setOpen(false);
-                          }}
-                        >
-                          <span className="relative">
-                            <item.icon
-                              aria-hidden
-                              className="size-5"
-                              strokeWidth={1.75}
-                            />
-                            {item.to === "/" && (
-                              <ChatNavIndicator summary={chatSummary} />
-                            )}
-                          </span>
-                          {i18n._(item.label)}
-                          {item.to === "/" && (
-                            <ChatNavUnreadText summary={chatSummary} />
-                          )}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </nav>
+                <SidebarNav onLinkClick={handleLinkClick} />
               </Drawer.Content>
             </Drawer.Popup>
           </Drawer.Viewport>

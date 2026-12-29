@@ -10,15 +10,17 @@ The chat has a main thread and threads for separate topics. It is still one assi
 
 ## How to use it
 
-Main is the chat page. A thread opens next to main when the screen is wide enough to show both at full width. On narrower screens it replaces main. The threads button at the top of the chat opens the thread list in the same place. It shows the open threads with the newest activity first, and the archived threads in a collapsed section.
+Main is the chat page. A thread opens next to main when the screen is wide enough for two chats and the browser is closed. Otherwise it replaces main.
 
-- **New thread** (the plus in the thread list) opens an empty thread. The thread exists after you send its first message. A thread without a title shows as "Unnamed thread", and the assistant gives it a title.
+The sidebar lists the open threads, unread threads first. On a phone, the sidebar is in the menu. You can collapse the sidebar to icons. Then the title of the chat opens the thread list. On a phone, the title of a thread does the same. **All threads** opens the full list, with the archived threads in a collapsed section.
+
+- **New thread** (the plus next to "Threads") opens an empty thread. The thread exists after you send its first message. A thread without a title shows as "Unnamed thread", and the assistant gives it a title.
 - **Move to thread** in the actions of a message (hover it, or press and hold it on a touch screen) moves that message to Main, to another thread or to a new thread. To move several messages, select them first (see [Chat](chat.md)) or ask the assistant.
-- To rename a thread, select the pencil next to its title. **Archive** is in the menu of a thread. Archiving takes the thread off the list. A new message in an archived thread, from you or from the assistant, unarchives it.
+- To rename a thread, select the pencil next to its title, or **Rename** in the menu of the thread. **Archive** is in the same menu. Archiving takes the thread off the list. A new message in an archived thread, from you or from the assistant, unarchives it.
 
 Main shows a card for each thread at the place of the thread's first message, with its title, message count, last activity and an unread dot. A thread without messages has no card. Archived threads keep their card.
 
-Main and each thread have an unread state: they are unread when they have an assistant message that you have not seen. A thread or main counts as seen when its newest message was on screen. The unread state is stored on the server, so it is the same after a reload and on other devices. Unread threads have a dot in the thread list and on the Threads button. On small screens, the back button of a thread has a dot when main is unread. On other pages, the Chat item of the menu has a dot when main or an open thread is unread.
+Main and each thread have an unread state: they are unread when they have an assistant message that you have not seen. A thread or main counts as seen when its newest message was on screen. The unread state is stored on the server, so it is the same after a reload and on other devices. Main chat and unread threads have a dot in the sidebar. The icon of the collapsed sidebar and the menu button on a phone have a dot when main or an open thread is unread. On a phone, the back button of a thread has a dot when main is unread.
 
 ## How it works
 

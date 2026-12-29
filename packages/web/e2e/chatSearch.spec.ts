@@ -7,6 +7,7 @@ import { v7 } from "uuid";
 
 import { getPaths } from "../src/server/paths.ts";
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
+import { isPhone, openThreadSearch } from "./helpers/navigation";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { DATA_DIR_FILE } from "./serverEnv.ts";
 
@@ -71,7 +72,7 @@ test.describe("Chat search", () => {
       messageList(page).getByText(`Oldest ${tag}`, { exact: false }),
     ).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Search in this thread" }).click();
+    await openThreadSearch(page);
     const input = searchBox(page);
     await expect(input).toBeFocused();
     await input.fill(tag);
@@ -112,7 +113,9 @@ test.describe("Chat search", () => {
     await input.press("Escape");
     await expect(input).toBeHidden();
     await expect(
-      page.getByRole("button", { name: "Search in this thread" }),
+      page.getByRole("button", {
+        name: isPhone(page) ? "Thread actions" : "Search in this thread",
+      }),
     ).toBeFocused();
     await expect(messageList(page).locator("mark")).toHaveCount(0);
     await expect(page).toHaveURL(`/threads/${threadId}`);
@@ -144,7 +147,7 @@ test.describe("Chat search on a phone", () => {
     await page.goto(`/threads/${threadId}`);
     await waitForHydration(page);
 
-    await page.getByRole("button", { name: "Search in this thread" }).tap();
+    await openThreadSearch(page);
     const input = searchBox(page);
     await input.fill(tag);
     await input.press("Enter");

@@ -601,7 +601,10 @@ describe("chatRouter.summary", () => {
     const { chatEvents, chatPresence, message, thread } = getContainer().cradle;
     const next = await open();
 
-    await expect(next()).resolves.toEqual({ unread: false });
+    await expect(next()).resolves.toEqual({
+      mainUnread: false,
+      threads: [],
+    });
     expect(chatPresence.isOpen()).toBe(false);
 
     chatEvents.publish("chat", { type: "status", working: true, agents: 1 });
@@ -610,11 +613,17 @@ describe("chatRouter.summary", () => {
       level: "normal",
       text: "Hi",
     });
-    await expect(next()).resolves.toEqual({ unread: true });
+    await expect(next()).resolves.toEqual({
+      mainUnread: true,
+      threads: [],
+    });
 
     chatEvents.publish("chat", { type: "messageAdded" });
     thread.markRead("main", reply.id);
-    await expect(next()).resolves.toEqual({ unread: false });
+    await expect(next()).resolves.toEqual({
+      mainUnread: false,
+      threads: [],
+    });
   });
 
   it("sends the summary again on each heartbeat", async () => {
@@ -625,7 +634,10 @@ describe("chatRouter.summary", () => {
 
       await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
 
-      await expect(next()).resolves.toEqual({ unread: false });
+      await expect(next()).resolves.toEqual({
+        mainUnread: false,
+        threads: [],
+      });
     } finally {
       vi.useRealTimers();
     }

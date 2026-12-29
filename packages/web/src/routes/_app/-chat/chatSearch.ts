@@ -190,8 +190,8 @@ export function useChatSearch(scope: ThreadRef | undefined): ChatSearch {
 
   const buttonRef = useCallback((node: HTMLButtonElement | null) => {
     if (node === null || !restoreFocus.current) return;
-    restoreFocus.current = false;
     node.focus();
+    restoreFocus.current = document.activeElement !== node;
   }, []);
 
   return {

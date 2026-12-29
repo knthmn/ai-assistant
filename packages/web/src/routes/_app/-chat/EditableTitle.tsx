@@ -20,6 +20,10 @@ import {
 } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
+import {
+  ThreadSwitcher,
+  useTitleSwitchesThreads,
+} from "../-frame/ThreadSwitcher";
 import { PanelHeading } from "./PanelHeader";
 import { ThreadTitle } from "./ThreadTitle";
 import { useCompositionGuard } from "./useCompositionGuard";
@@ -27,14 +31,21 @@ import { useCompositionGuard } from "./useCompositionGuard";
 export function EditableTitle({
   thread,
   fallback,
+  editing,
+  onEditingChange,
+  focusActions,
 }: {
   thread: ThreadSummaryDto | undefined;
   fallback: ReactNode;
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
+  focusActions: () => void;
 }) {
   const { t } = useLingui();
   const errorId = useId();
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState("");
+  const switches = useTitleSwitchesThreads(true);
+  const [draft, setDraft] = useState<string>();
+  const value = draft ?? thread?.title ?? "";
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
@@ -45,9 +56,10 @@ export function EditableTitle({
       inputRef.current?.select();
     } else if (returnFocus.current) {
       returnFocus.current = false;
-      buttonRef.current?.focus();
+      if (buttonRef.current === null) focusActions();
+      else buttonRef.current.focus();
     }
-  }, [editing]);
+  }, [editing, focusActions]);
   const rename = useMutation({
     mutationFn: (input: { id: string; title: string }) =>
       client.chat.updateThread(input),
@@ -61,7 +73,8 @@ export function EditableTitle({
 
   function close(focusButton: boolean) {
     returnFocus.current = focusButton;
-    setEditing(false);
+    setDraft(undefined);
+    onEditingChange(false);
   }
 
   function save(focusButton: boolean) {
@@ -93,7 +106,7 @@ export function EditableTitle({
           placeholder={t`Unnamed thread`}
           className="font-semibold"
           onChange={(event) => {
-            setValue(event.target.value);
+            setDraft(event.target.value);
           }}
           onBlur={() => {
             if (tooLong) close(false);
@@ -121,12 +134,14 @@ export function EditableTitle({
       : rename.isPending
         ? rename.variables.title
         : thread.title;
+  const heading =
+    shown === undefined ? fallback : <ThreadTitle title={shown} />;
   return (
     <>
       <PanelHeading title={shown || undefined}>
-        {shown === undefined ? fallback : <ThreadTitle title={shown} />}
+        {switches ? <ThreadSwitcher>{heading}</ThreadSwitcher> : heading}
       </PanelHeading>
-      {thread !== undefined && (
+      {thread !== undefined && !switches && (
         <Button
           type="button"
           ref={buttonRef}
@@ -135,8 +150,7 @@ export function EditableTitle({
           aria-label={t`Rename thread`}
           className="shrink-0"
           onClick={() => {
-            setValue(thread.title);
-            setEditing(true);
+            onEditingChange(true);
           }}
         >
           <PencilIcon aria-hidden />

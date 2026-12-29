@@ -14,10 +14,9 @@ test.describe("App frame", () => {
     await waitForHydration(page);
 
     await openNavigation(page);
-    await expect(page.getByRole("link", { name: "Chat" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(
+      page.getByRole("link", { name: /^Main chat/ }),
+    ).toHaveAttribute("aria-current", "page");
     await expect(
       page.getByRole("link", { name: "Settings", exact: true }),
     ).not.toHaveAttribute("aria-current");
@@ -34,15 +33,15 @@ test.describe("App frame", () => {
     await expect(
       page.getByRole("link", { name: "Settings", exact: true }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("link", { name: "Chat" })).not.toHaveAttribute(
-      "aria-current",
-    );
-    await page.getByRole("link", { name: "Chat" }).click();
+    await expect(
+      page.getByRole("link", { name: /^Main chat/ }),
+    ).not.toHaveAttribute("aria-current");
+    await page.getByRole("link", { name: /^Main chat/ }).click();
 
     await expect(page).toHaveURL("/");
     await expect(page).toHaveTitle("Chat · AI Assistant");
     await expect(
-      page.getByRole("heading", { name: "Chat", level: 1 }),
+      page.getByRole("heading", { name: "Main chat", level: 1 }),
     ).toBeFocused();
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
   });
@@ -64,7 +63,7 @@ test.describe("App frame", () => {
     await page.goForward();
     await expect(page).toHaveURL("/settings/general");
     await openNavigation(page);
-    await page.getByRole("link", { name: "Chat" }).click();
+    await page.getByRole("link", { name: /^Main chat/ }).click();
 
     await expect(composer).toHaveValue("A draft");
   });
@@ -79,7 +78,7 @@ test.describe("App frame", () => {
     ).toBeVisible();
 
     await openNavigation(page);
-    await page.getByRole("link", { name: "Chat" }).click();
+    await page.getByRole("link", { name: /^Main chat/ }).click();
 
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
     await expect(page.getByText("Loading messages…")).toBeHidden();
@@ -93,13 +92,11 @@ test.describe("Page tabs", () => {
 
     await openNavigation(page);
     const navigation = page.getByRole("navigation", { name: "Main" });
-    await expect(navigation.getByRole("link")).toHaveText([
-      "Chat",
-      "Behavior",
-      "Browser",
-      "Monitoring",
-      "Settings",
-    ]);
+    for (const name of ["Browser", "Behavior", "Monitoring", "Settings"]) {
+      await expect(
+        navigation.getByRole("link", { name, exact: true }),
+      ).toBeVisible();
+    }
     await navigation.getByRole("link", { name: "Monitoring" }).click();
 
     await expect(page).toHaveURL("/monitoring/activity");
@@ -213,7 +210,7 @@ test.describe("App frame on a narrow screen", () => {
     await waitForHydration(page);
 
     await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("link", { name: "Chat" }).click();
+    await page.getByRole("link", { name: /^Main chat/ }).click();
 
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
@@ -249,7 +246,7 @@ test.describe("App frame on a narrow screen", () => {
     await expect(
       page.getByRole("heading", { name: "Settings", level: 1 }),
     ).toBeFocused();
-    await page.getByRole("link", { name: "Chat" }).click();
+    await page.getByRole("link", { name: /^Main chat/ }).click();
     await expect(page).toHaveURL("/");
   });
 });

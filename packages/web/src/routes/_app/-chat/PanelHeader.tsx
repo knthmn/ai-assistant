@@ -1,16 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { buttonVariants } from "@/components/ui/button";
 
-import { SPLIT_CHAT_QUERY } from "../-frame/breakpoints";
+import { useReturnToMain } from "../-frame/mainChatReturn";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { CHAT_HEADER_CLASS } from "./chatFrame";
 import { useStreamState } from "./streamContext";
 import { UnreadDot } from "./ThreadTitle";
-import { useMediaQuery } from "./useMediaQuery";
+import { useSplitChat } from "./useSplitChat";
 
 export function PanelHeading({
   title,
@@ -35,30 +36,40 @@ export function PanelHeader({
   closeLabel,
   children,
   actions,
+  phoneOnlyClose = false,
 }: {
   closeLabel: string;
+  phoneOnlyClose?: boolean;
   children: ReactNode;
   actions?: ReactNode;
 }) {
   const { t } = useLingui();
   const { mainUnread } = useStreamState();
-  const split = useMediaQuery(SPLIT_CHAT_QUERY);
+  const split = useSplitChat();
+  const returnToMain = useReturnToMain();
   const backUnread = mainUnread && !split;
   return (
     <header className={CHAT_HEADER_CLASS}>
       <Link
         to="/"
+        onClick={returnToMain}
         aria-label={backUnread ? t`Back to chat, unread messages` : closeLabel}
         className={buttonVariants({
           variant: "ghost",
           size: "icon-touch",
-          className: "relative shrink-0",
+          className: cn(
+            "relative shrink-0",
+            phoneOnlyClose && !split && "md:hidden",
+          ),
         })}
       >
-        <ArrowLeftIcon aria-hidden className="size-5 split:hidden" />
-        <XIcon aria-hidden className="hidden size-5 split:block" />
+        {split ? (
+          <XIcon aria-hidden className="size-5" />
+        ) : (
+          <ArrowLeftIcon aria-hidden className="size-5" />
+        )}
         {backUnread && (
-          <span aria-hidden className="absolute end-2 top-2 split:hidden">
+          <span aria-hidden className="absolute end-2 top-2">
             <UnreadDot />
           </span>
         )}

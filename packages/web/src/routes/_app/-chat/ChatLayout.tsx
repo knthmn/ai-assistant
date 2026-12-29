@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Outlet,
@@ -11,7 +12,9 @@ import { useEffect, useRef } from "react";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { clearShownNotifications, pushSupport } from "@/lib/push";
 
-import { SPLIT_CHAT_QUERY } from "../-frame/breakpoints";
+import { BrowserPanel } from "../-browser/BrowserPanel";
+import { useBrowserOpen, useChatCovered } from "../-browser/browserPanelState";
+import { visiblePageHeading } from "../-frame/pageHeading";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
@@ -25,7 +28,7 @@ import {
 import { StreamContext } from "./streamContext";
 import { threadMessages } from "./threadData";
 import { useChatStream } from "./useChatStream";
-import { useMediaQuery } from "./useMediaQuery";
+import { useSplitChat } from "./useSplitChat";
 
 const MAIN_VIEW = { kind: "main" } as const;
 
@@ -36,9 +39,12 @@ function isChatPath(pathname: string) {
 }
 
 export function ChatLayout() {
+  const { t } = useLingui();
   const mainMatch = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const panelOpen = mainMatch === undefined;
-  const split = useMediaQuery(SPLIT_CHAT_QUERY);
+  const browserOpen = useBrowserOpen();
+  const covered = useChatCovered();
+  const split = useSplitChat();
   const threads = useQuery(threadsOptions);
   const main = useInfiniteQuery(messagesOptions(MAIN_THREAD));
   const mainMessages = threadMessages(main.data);
@@ -105,6 +111,16 @@ export function ChatLayout() {
     target?.focus();
   }, [pathname, panelOpen, openingMessage]);
 
+  const previousBrowser = useRef(browserOpen);
+  useEffect(() => {
+    if (previousBrowser.current === browserOpen) return;
+    previousBrowser.current = browserOpen;
+    const focused = document.activeElement;
+    if (browserOpen || focused === null || focused === document.body) {
+      visiblePageHeading()?.focus();
+    }
+  }, [browserOpen]);
+
   useEffect(() => {
     if (pushSupport() === "unsupported") return;
     function clear() {
@@ -122,15 +138,13 @@ export function ChatLayout() {
   return (
     <StreamContext value={stream}>
       <MediaViewerContext value={mediaControls.open}>
-        <div
-          ref={rootRef}
-          data-chat-sheets=""
-          className="flex h-full split:gap-2"
-        >
+        <div ref={rootRef} data-chat-sheets="" className="relative flex h-full">
           <div
+            inert={covered}
             className={cn(
               "min-w-0 flex-1",
-              panelOpen ? "hidden split:flex" : "flex",
+              panelOpen ? "hidden" : "flex",
+              panelOpen && !browserOpen && "split:flex",
             )}
           >
             <ChatPane
@@ -140,9 +154,18 @@ export function ChatLayout() {
             />
           </div>
           {panelOpen && (
-            <div className="flex min-w-0 flex-1">
+            <div
+              inert={covered}
+              className={cn(
+                "flex min-w-0 flex-1",
+                !browserOpen && "split:border-s",
+              )}
+            >
               <Outlet />
             </div>
+          )}
+          {browserOpen && (
+            <BrowserPanel backLabel={panelOpen ? t`Back` : t`Main chat`} />
           )}
         </div>
         <MediaViewer

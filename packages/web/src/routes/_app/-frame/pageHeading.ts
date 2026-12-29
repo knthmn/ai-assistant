@@ -5,5 +5,9 @@ function firstVisible(selector: string) {
 }
 
 export function visiblePageHeading() {
-  return firstVisible("main [data-panel-heading]") ?? firstVisible("main h1");
+  return (
+    firstVisible("main [data-browser-heading]") ??
+    firstVisible("main [data-panel-heading]") ??
+    firstVisible("main h1")
+  );
 }

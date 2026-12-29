@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 
 import test, { type APIRequestContext } from "@playwright/test";
 
-import { openNavigation } from "./helpers/navigation";
+import { isPhone, openNavigation } from "./helpers/navigation";
 import { signedOut } from "./helpers/passkey";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { SERVER_URL } from "./serverEnv";
@@ -39,8 +39,8 @@ function viewerUpgradeStatus(headers: Record<string, string>): Promise<number> {
   });
 }
 
-test.describe("Browser page", () => {
-  test("says the browser is not running while the agent does not use it", async ({
+test.describe("Browser panel", () => {
+  test("opens from the menu and says the browser is not running", async ({
     page,
   }) => {
     await page.goto("/");
@@ -48,10 +48,9 @@ test.describe("Browser page", () => {
     await openNavigation(page);
     await page.getByRole("link", { name: "Browser" }).click();
 
-    await expect(page).toHaveURL("/browser");
-    await expect(page).toHaveTitle("Browser · AI Assistant");
+    await expect(page).toHaveURL("/?browser=true");
     await expect(
-      page.getByRole("heading", { name: "Browser", level: 1 }),
+      page.getByRole("heading", { name: "Browser", level: 2 }),
     ).toBeFocused();
     await expect(
       page.getByText("The browser is not running.", { exact: false }),
@@ -59,6 +58,48 @@ test.describe("Browser page", () => {
     await expect(page.locator("iframe")).toHaveCount(0);
   });
 
+  test("goes from Settings to the chat, and closing leads to main", async ({
+    page,
+  }) => {
+    await page.goto("/settings/general");
+    await waitForHydration(page);
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Browser" }).click();
+    await expect(page).toHaveURL("/?browser=true");
+
+    await page
+      .getByRole("button", {
+        name: isPhone(page) ? "Main chat" : "Close browser",
+      })
+      .click();
+    await expect(page).toHaveURL("/");
+    await expect(
+      page.getByRole("heading", { name: "Main chat" }),
+    ).toBeFocused();
+    if (isPhone(page)) {
+      await expect(
+        page.getByRole("button", { name: "Open menu" }),
+      ).toBeVisible();
+    }
+  });
+
+  test("keeps the draft and closes with Back", async ({ page }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    const composer = page.getByRole("textbox", { name: "Message" });
+    await composer.fill("Before the browser");
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Browser" }).click();
+    await expect(page).toHaveURL("/?browser=true");
+
+    await page.goBack();
+    await expect(page).toHaveURL("/");
+    await expect(composer).toHaveValue("Before the browser");
+    await composer.fill("");
+  });
+});
+
+test.describe("Browser viewer files", () => {
   test("gives viewer responses their own strict CSP", async ({ request }) => {
     const missing = await request.get("/api/browser/viewer/index.html");
     expect(missing.status()).toBe(404);
