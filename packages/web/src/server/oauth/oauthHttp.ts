@@ -14,7 +14,10 @@ const MAX_RESPONSE_BYTES = 256 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 export type OAuthHttpInit = {
-  method: "GET" | "POST";
+  responseLimit?: number;
+  timeoutMs?: number;
+  beforeSend?: () => void;
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   headers?: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
@@ -61,7 +64,7 @@ type Request = (
     dispatcher: Dispatcher;
     signal: AbortSignal;
     redirect: "manual";
-    method: "GET" | "POST";
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     headers: Record<string, string>;
     body?: string;
   },
@@ -77,6 +80,7 @@ function blocked(): never {
 async function readBody(
   response: RawResponse,
   signal: AbortSignal,
+  limit = MAX_RESPONSE_BYTES,
 ): Promise<unknown> {
   if (response.body === null) return null;
   const reader = response.body.getReader();
@@ -87,10 +91,7 @@ async function readBody(
       const next = await untilAborted(reader.read(), signal);
       if (next.done) break;
       const chunk: unknown = next.value;
-      if (
-        !types.isUint8Array(chunk) ||
-        size + chunk.byteLength > MAX_RESPONSE_BYTES
-      ) {
+      if (!types.isUint8Array(chunk) || size + chunk.byteLength > limit) {
         throw new OAuthProtocolError(
           "invalid_response",
           "The OAuth server response is invalid or too large.",
@@ -134,11 +135,14 @@ export function createOAuthHttp(options: {
 
   return async (rawUrl, init) => {
     init.signal?.throwIfAborted();
-    const deadline = AbortSignal.timeout(options.timeoutMs ?? 15_000);
+    const deadline = AbortSignal.timeout(
+      options.timeoutMs ?? init.timeoutMs ?? 15_000,
+    );
     const signal =
       init.signal === undefined
         ? deadline
         : AbortSignal.any([init.signal, deadline]);
+    let checking = false;
     try {
       let url: URL;
       try {
@@ -161,6 +165,9 @@ export function createOAuthHttp(options: {
         options.createDispatcher?.(pinned) ??
         new Agent({ connect: { lookup: pinned } });
       try {
+        checking = true;
+        init.beforeSend?.();
+        checking = false;
         const response = await untilAborted(
           request(url, {
             dispatcher,
@@ -190,12 +197,13 @@ export function createOAuthHttp(options: {
         return {
           status: response.status,
           headers,
-          body: await readBody(response, signal),
+          body: await readBody(response, signal, init.responseLimit),
         };
       } finally {
         await dispatcher.destroy();
       }
     } catch (error) {
+      if (checking) throw error;
       init.signal?.throwIfAborted();
       if (error instanceof OAuthProtocolError) throw error;
       if (deadline.aborted) {

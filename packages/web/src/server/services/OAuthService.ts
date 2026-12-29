@@ -4,6 +4,7 @@ import { and, count, eq, isNull, lt } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
+import { toolPermissions } from "@/definitions/connection.defn";
 import {
   changesOAuthCredentials,
   changesOAuthIdentity,
@@ -23,6 +24,7 @@ import {
   type OAuthIntegrationDto,
   type OAuthListDto,
 } from "@/definitions/oauth.defn";
+import { grantedKeys } from "@/server/connections/google";
 import type { Cradle } from "@/server/cradle";
 import {
   oauthAccountTable,
@@ -62,7 +64,9 @@ export class OAuthService {
   constructor(private deps: Cradle) {}
 
   public list(): OAuthListDto {
-    const integrations = integrationRows(this.deps.database);
+    const integrations = integrationRows(this.deps.database).filter(
+      (x) => x.connection === null,
+    );
     const allAccounts = this.deps.database
       .select()
       .from(oauthAccountTable)
@@ -120,7 +124,12 @@ export class OAuthService {
             database
               .select({ total: count() })
               .from(oauthIntegrationTable)
-              .where(isNull(oauthIntegrationTable.deletedAt))
+              .where(
+                and(
+                  isNull(oauthIntegrationTable.deletedAt),
+                  isNull(oauthIntegrationTable.connection),
+                ),
+              )
               .get()?.total ?? 0;
           if (total >= OAUTH_MAX_INTEGRATIONS)
             return oauthError(
@@ -311,7 +320,7 @@ export class OAuthService {
         this.deps.database,
         parsed.data.integrationId,
       );
-      if (row === undefined)
+      if (row === undefined || row.connection !== null)
         return oauthError(
           "OAUTH_NOT_FOUND",
           "The integration no longer exists.",
@@ -323,71 +332,76 @@ export class OAuthService {
         if (account?.integrationId !== row.id)
           return oauthError("OAUTH_NOT_FOUND", "The account no longer exists.");
       }
-      const { database } = this.deps;
+      return this.beginFlow(row, parsed.data.accountId, sessionToken);
+    });
+  }
+
+  public beginFlow(
+    row: OAuthIntegrationRow,
+    accountId: string | undefined,
+    sessionToken: string,
+  ): Result<OAuthConnectOutput, OAuthError> {
+    const ready = readyConfiguration(row);
+    if (ready.isErr()) return err(ready.error);
+    const { database } = this.deps;
+    database
+      .delete(oauthFlowTable)
+      .where(lt(oauthFlowTable.expiresAt, new Date()))
+      .run();
+    const sessionHash = hash(sessionToken);
+    const outstanding =
       database
-        .delete(oauthFlowTable)
-        .where(lt(oauthFlowTable.expiresAt, new Date()))
-        .run();
-      const sessionHash = hash(sessionToken);
-      const outstanding =
-        database
-          .select({ total: count() })
-          .from(oauthFlowTable)
-          .where(eq(oauthFlowTable.sessionHash, sessionHash))
-          .get()?.total ?? 0;
-      if (outstanding >= MAX_FLOWS_PER_SESSION)
-        return oauthError(
-          "OAUTH_INVALID",
-          "Finish an existing account connection or wait ten minutes.",
-        );
-      const config = ready.value;
-      const state = randomBytes(32).toString("base64url");
-      const stateHash = hash(state);
-      const verifier = config.pkce
+        .select({ total: count() })
+        .from(oauthFlowTable)
+        .where(eq(oauthFlowTable.sessionHash, sessionHash))
+        .get()?.total ?? 0;
+    if (outstanding >= MAX_FLOWS_PER_SESSION)
+      return oauthError(
+        "OAUTH_INVALID",
+        "Finish an existing account connection or wait ten minutes.",
+      );
+    const config = ready.value;
+    const state = randomBytes(32).toString("base64url");
+    const stateHash = hash(state);
+    const verifier = config.pkce ? randomBytes(32).toString("base64url") : null;
+    const nonce =
+      config.identity.type === "oidc"
         ? randomBytes(32).toString("base64url")
         : null;
-      const nonce =
-        config.identity.type === "oidc"
-          ? randomBytes(32).toString("base64url")
-          : null;
-      const scopes = row.scopes;
-      const scope = requestScopes(config, scopes);
-      const url = new URL(config.authorizationEndpoint);
-      for (const [key, value] of Object.entries(config.authorizationParams))
-        url.searchParams.set(key, value);
-      url.searchParams.set("response_type", "code");
-      url.searchParams.set("client_id", row.clientId ?? "");
-      url.searchParams.set("redirect_uri", this.#redirectUri());
-      url.searchParams.set("state", state);
-      if (scope !== undefined) url.searchParams.set("scope", scope);
-      if (verifier !== null) {
-        url.searchParams.set("code_challenge", hash(verifier));
-        url.searchParams.set("code_challenge_method", "S256");
-      }
-      if (nonce !== null) url.searchParams.set("nonce", nonce);
-      database
-        .insert(oauthFlowTable)
-        .values({
-          stateHash,
-          sessionHash,
-          integrationId: row.id,
-          accountId: parsed.data.accountId ?? null,
-          configurationVersion: row.configurationVersion,
-          scopes,
-          redirectUri: this.#redirectUri(),
-          encryptedVerifier:
-            verifier === null
-              ? null
-              : this.deps.secretCipher.encrypt(
-                  verifier,
-                  flowIdentity(stateHash),
-                ),
-          nonce,
-          expiresAt: new Date(Date.now() + FLOW_LIFETIME_MS),
-        })
-        .run();
-      return ok({ url: url.href });
-    });
+    const scopes = row.scopes;
+    const scope = requestScopes(config, scopes);
+    const url = new URL(config.authorizationEndpoint);
+    for (const [key, value] of Object.entries(config.authorizationParams))
+      url.searchParams.set(key, value);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("client_id", row.clientId ?? "");
+    url.searchParams.set("redirect_uri", this.#redirectUri());
+    url.searchParams.set("state", state);
+    if (scope !== undefined) url.searchParams.set("scope", scope);
+    if (verifier !== null) {
+      url.searchParams.set("code_challenge", hash(verifier));
+      url.searchParams.set("code_challenge_method", "S256");
+    }
+    if (nonce !== null) url.searchParams.set("nonce", nonce);
+    database
+      .insert(oauthFlowTable)
+      .values({
+        stateHash,
+        sessionHash,
+        integrationId: row.id,
+        accountId: accountId ?? null,
+        configurationVersion: row.configurationVersion,
+        scopes,
+        redirectUri: this.#redirectUri(),
+        encryptedVerifier:
+          verifier === null
+            ? null
+            : this.deps.secretCipher.encrypt(verifier, flowIdentity(stateHash)),
+        nonce,
+        expiresAt: new Date(Date.now() + FLOW_LIFETIME_MS),
+      })
+      .run();
+    return ok({ url: url.href });
   }
 
   public async completeConnect(
@@ -484,6 +498,39 @@ export class OAuthService {
         ),
       );
       if (identity.isErr()) return err(identity.error);
+      if (integration.connection !== null) {
+        if (
+          identity.value.key === null ||
+          !identity.value.name ||
+          tokens.value.scopes === null ||
+          tokens.value.refreshToken === null
+        )
+          return oauthError(
+            "OAUTH_UPSTREAM",
+            "Google did not return the account and offline permissions. Sign in again.",
+          );
+        identity.value.key = JSON.stringify(identity.value.key);
+        const duplicate = this.deps.database
+          .select()
+          .from(oauthAccountTable)
+          .innerJoin(
+            oauthIntegrationTable,
+            eq(oauthIntegrationTable.id, oauthAccountTable.integrationId),
+          )
+          .where(eq(oauthAccountTable.identityKey, identity.value.key))
+          .all()
+          .some(
+            (x) =>
+              x.oauth_integration.connection?.provider ===
+                integration.connection?.provider &&
+              x.oauth_account.id !== claimed.accountId,
+          );
+        if (duplicate)
+          return oauthError(
+            "OAUTH_IDENTITY_MISMATCH",
+            "This account is already connected.",
+          );
+      }
       const previous =
         claimed.accountId === null
           ? undefined
@@ -544,10 +591,24 @@ export class OAuthService {
           "The configuration changed. Start Connect account again.",
         );
       const account = this.deps.database.transaction(() => {
+        if (integration.connection) {
+          const access = { ...integration.connection.requested };
+          const allowed = grantedKeys(tokens.value.scopes ?? []);
+          for (const key of toolPermissions)
+            if (!allowed.includes(key)) access[key] = false;
+          this.#updateIntegration(current, {
+            connection: {
+              ...integration.connection,
+              access,
+              requested: access,
+            },
+            configurationVersion: current.configurationVersion + 1,
+          });
+        }
         const values = {
           identityKey: identity.value.key,
           name:
-            target?.needsName === false
+            target?.needsName === false && !integration.connection
               ? target.name
               : (identity.value.name ?? ""),
           needsName: target?.needsName === false ? false : !identity.value.name,
@@ -580,15 +641,16 @@ export class OAuthService {
             .where(eq(oauthAccountTable.id, target.id))
             .returning()
             .get();
-        this.deps.database
-          .update(oauthIntegrationTable)
-          .set({
-            nextAccountNumber: integration.nextAccountNumber + 1,
-            revision: current.revision + 1,
-            updatedAt: now,
-          })
-          .where(eq(oauthIntegrationTable.id, integration.id))
-          .run();
+        if (!integration.connection)
+          this.deps.database
+            .update(oauthIntegrationTable)
+            .set({
+              nextAccountNumber: integration.nextAccountNumber + 1,
+              revision: current.revision + 1,
+              updatedAt: now,
+            })
+            .where(eq(oauthIntegrationTable.id, integration.id))
+            .run();
         return this.deps.database
           .insert(oauthAccountTable)
           .values({
@@ -628,7 +690,11 @@ export class OAuthService {
         this.deps.database,
         account.integrationId,
       );
-      if (row === undefined || integration === undefined)
+      if (
+        row === undefined ||
+        integration === undefined ||
+        integration.connection !== null
+      )
         return oauthError("OAUTH_NOT_FOUND", "The account no longer exists.");
       if (row.revision !== parsed.data.revision)
         return oauthError(
@@ -665,7 +731,11 @@ export class OAuthService {
         this.deps.database,
         account.integrationId,
       );
-      if (row === undefined || integration === undefined)
+      if (
+        row === undefined ||
+        integration === undefined ||
+        integration.connection !== null
+      )
         return oauthError("OAUTH_NOT_FOUND", "The account no longer exists.");
       if (row.revision !== input.revision)
         return oauthError(
@@ -683,7 +753,7 @@ export class OAuthService {
           .run();
       });
       this.deps.oauthRuntime.publish();
-      return ok({ revocationFailed: !(await this.#revoke(integration, row)) });
+      return ok({ revocationFailed: !(await this.revoke(integration, row)) });
     });
   }
 
@@ -692,7 +762,7 @@ export class OAuthService {
   ): Promise<Result<OAuthDisconnectOutput, OAuthError>> {
     return this.deps.oauthRuntime.run(input.id, async () => {
       const integration = findIntegration(this.deps.database, input.id);
-      if (integration === undefined)
+      if (integration === undefined || integration.connection !== null)
         return oauthError(
           "OAUTH_NOT_FOUND",
           "The integration no longer exists.",
@@ -722,13 +792,13 @@ export class OAuthService {
       });
       this.deps.oauthRuntime.publish();
       const revoked = await Promise.all(
-        accounts.map((account) => this.#revoke(integration, account)),
+        accounts.map((account) => this.revoke(integration, account)),
       );
       return ok({ revocationFailed: revoked.includes(false) });
     });
   }
 
-  async #revoke(
+  public async revoke(
     integration: OAuthIntegrationRow,
     account: OAuthAccountRow,
   ): Promise<boolean> {
@@ -764,7 +834,7 @@ export class OAuthService {
           "Choose the integration again in Settings.",
         );
       const row = findIntegration(this.deps.database, input.id);
-      if (row === undefined)
+      if (row === undefined || row.connection !== null)
         return oauthError(
           "OAUTH_NOT_FOUND",
           "The integration no longer exists.",

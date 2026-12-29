@@ -1,0 +1,242 @@
+import { and, count, eq, isNotNull, isNull, lt, notInArray } from "drizzle-orm";
+import { ok, type Result } from "neverthrow";
+import { v7 } from "uuid";
+
+import {
+  ConnectionActionInput,
+  needsSignIn,
+  toolPermissions,
+  type ConnectionListDto,
+  type ConnectionResultDto,
+} from "@/definitions/connection.defn";
+import { OAUTH_CALLBACK_PATH, type OAuthError } from "@/definitions/oauth.defn";
+import {
+  googleConfiguration,
+  connectionDto,
+  requestPermissions,
+} from "@/server/connections/google";
+import type { Cradle } from "@/server/cradle";
+import {
+  oauthAccountTable as accounts,
+  oauthFlowTable as flows,
+  oauthIntegrationTable as integrations,
+} from "@/server/database/oauth.schema";
+import {
+  clientIdentity,
+  oauthError,
+  type OAuthIntegrationRow,
+} from "@/server/oauth/store";
+import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
+
+type Outcome = Result<ConnectionResultDto, OAuthError>;
+export class ConnectionService {
+  constructor(private deps: Cradle) {}
+  public list(): ConnectionListDto {
+    const { database, appOrigin } = this.deps;
+    return {
+      redirectUri: new URL(OAUTH_CALLBACK_PATH, appOrigin).href,
+      connections: database
+        .select({ row: integrations, account: accounts })
+        .from(integrations)
+        .innerJoin(accounts, eq(accounts.integrationId, integrations.id))
+        .where(
+          and(
+            isNotNull(integrations.connection),
+            isNull(integrations.deletedAt),
+          ),
+        )
+        .all()
+        .map(({ row, account }) => connectionDto(row, account)),
+    };
+  }
+  public async change(
+    input: ConnectionActionInput,
+    session: string,
+  ): Promise<Outcome> {
+    const parsed = ConnectionActionInput.safeParse(input);
+    if (!parsed.success)
+      return oauthError("OAUTH_INVALID", "Check the connection details.");
+    const action = parsed.data;
+    const { database, oauthRuntime, oauth, secretCipher } = this.deps;
+    if (action.action === "create") return this.#create(action, session);
+    return oauthRuntime.run(action.id, async (): Promise<Outcome> => {
+      const row = database
+        .select()
+        .from(integrations)
+        .where(eq(integrations.id, action.id))
+        .get();
+      const account = database
+        .select()
+        .from(accounts)
+        .where(eq(accounts.integrationId, action.id))
+        .get();
+      if (!row?.connection || row.deletedAt || !account)
+        return oauthError("OAUTH_NOT_FOUND", "Choose an existing connection.");
+      if (row.revision !== action.revision)
+        return oauthError(
+          "OAUTH_CHANGED",
+          "The connection changed. Reload Settings.",
+        );
+      const info = row.connection;
+      const update = (values: Partial<OAuthIntegrationRow>) =>
+        database
+          .update(integrations)
+          .set({
+            ...values,
+            updatedAt: new Date(),
+            revision: row.revision + 1,
+            configurationVersion: row.configurationVersion + 1,
+          })
+          .where(eq(integrations.id, row.id))
+          .returning()
+          .get();
+      const saveAccount = (values: Partial<typeof account>) =>
+        database
+          .update(accounts)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(accounts.id, account.id))
+          .run();
+      database.delete(flows).where(eq(flows.integrationId, row.id)).run();
+      if (action.action === "disconnect") {
+        database.transaction(() => {
+          database.delete(accounts).where(eq(accounts.id, account.id)).run();
+          update({
+            deletedAt: new Date(),
+            encryptedClientSecret: null,
+            clientId: null,
+            description: "",
+            activeConfiguration: null,
+            scopes: [],
+          });
+        });
+        oauthRuntime.publish();
+        return ok({ revocationFailed: !(await oauth.revoke(row, account)) });
+      }
+      if (action.action === "rename") {
+        update({ description: action.name });
+        return ok({});
+      }
+      const current = connectionDto(row, account);
+      const requested =
+        action.action === "access" ? action.access : info.access;
+      const newClient =
+        action.action === "client" && action.clientId !== row.clientId;
+      if (newClient && !action.clientSecret)
+        return oauthError("OAUTH_INVALID", "Enter the new client secret.");
+      const signIn =
+        newClient ||
+        (action.action === "access" &&
+          (action.signIn || needsSignIn(current, requested)));
+      const access = { ...requested };
+      if (signIn)
+        for (const key of toolPermissions) access[key] &&= info.access[key];
+      const revoke =
+        newClient ||
+        (signIn &&
+          toolPermissions.some(
+            (key) => !requested[key] && current.granted.includes(key),
+          ));
+      const changed = database.transaction(() => {
+        if (revoke)
+          saveAccount({
+            status: "reconnect",
+            lastError: "configuration_changed",
+            encryptedAccessToken: null,
+            encryptedRefreshToken: null,
+            tokenGeneration: account.tokenGeneration + 1,
+          });
+        else if (
+          action.action === "client" &&
+          account.lastError === "client_rejected"
+        )
+          saveAccount({ lastError: null, retryAt: null, lastErrorAt: null });
+        if (info.access.commands && !access.commands)
+          saveAccount({ placeholder: newSecretPlaceholder() });
+        return update({
+          connection: { ...info, access, requested },
+          scopes: requestPermissions(requested),
+          ...(action.action === "client"
+            ? {
+                clientId: action.clientId,
+                encryptedClientSecret: action.clientSecret
+                  ? secretCipher.encrypt(
+                      action.clientSecret,
+                      clientIdentity(row.id),
+                    )
+                  : row.encryptedClientSecret,
+              }
+            : {}),
+        });
+      });
+      oauthRuntime.publish();
+      if (revoke && !(await oauth.revoke(row, account)))
+        return ok({ revocationFailed: true });
+      if (!signIn) return ok({});
+      return oauth.beginFlow(changed, account.id, session);
+    });
+  }
+  #create(
+    input: Extract<ConnectionActionInput, { action: "create" }>,
+    session: string,
+  ): Outcome {
+    const { database, oauth, secretCipher } = this.deps;
+    return database.transaction(() => {
+      const now = new Date();
+      database.delete(flows).where(lt(flows.expiresAt, now)).run();
+      database
+        .update(integrations)
+        .set({ clientId: null, encryptedClientSecret: null, deletedAt: now })
+        .where(
+          and(
+            isNotNull(integrations.connection),
+            isNull(integrations.deletedAt),
+            notInArray(
+              integrations.id,
+              database.select({ id: accounts.integrationId }).from(accounts),
+            ),
+            notInArray(
+              integrations.id,
+              database.select({ id: flows.integrationId }).from(flows),
+            ),
+          ),
+        )
+        .run();
+      const total =
+        database
+          .select({ n: count() })
+          .from(integrations)
+          .where(isNotNull(integrations.connection))
+          .get()?.n ?? 0;
+      const id = v7();
+      const row = database
+        .insert(integrations)
+        .values({
+          id,
+          key: `connection:google/${String(total + 1)}`,
+          connection: {
+            provider: "google",
+            requested: input.access,
+            access: input.access,
+          },
+          description: "",
+          activeConfiguration: googleConfiguration,
+          clientId: input.clientId,
+          encryptedClientSecret: secretCipher.encrypt(
+            input.clientSecret,
+            clientIdentity(id),
+          ),
+          configurationVersion: 1,
+          revision: 1,
+          nextAccountNumber: 1,
+          updatedAt: now,
+          scopes: requestPermissions(input.access),
+        })
+        .returning()
+        .get();
+      const result = oauth.beginFlow(row, undefined, session);
+      if (result.isErr())
+        database.delete(integrations).where(eq(integrations.id, id)).run();
+      return result;
+    });
+  }
+}
