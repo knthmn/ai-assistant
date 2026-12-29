@@ -62,6 +62,7 @@ export const getRouter = () => {
       });
       void router.navigate({
         to: "/login",
+        ignoreBlocker: true,
         search: { reason: "expired", redirect: location.href },
       });
     });

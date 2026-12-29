@@ -12,31 +12,19 @@ export function useCharacterCountText(length: number, limit: number): string {
   const over = length - limit;
   if (over > 0) {
     const count = formatNumber(over);
-    return t`Over the limit by ${count}. Use at most ${max} characters.`;
+    return over === 1
+      ? t`1 character too many`
+      : t`${count} characters too many`;
   }
-  const left = formatNumber(limit - length);
-  return t`${left} characters left.`;
+  const count = formatNumber(length);
+  return t`${count} of ${max} characters`;
 }
 
-export function CountAnnouncement({
-  text,
-  active,
-}: {
-  text: string;
-  active: boolean;
-}) {
+export function CountAnnouncement({ text }: { text: string }) {
   const [spoken, setSpoken] = useState({ key: 0, text: "" });
-  const announcedRef = useRef<string | null>(null);
+  const announcedRef = useRef(text);
 
   useEffect(() => {
-    if (!active) {
-      announcedRef.current = null;
-      return;
-    }
-    if (announcedRef.current === null) {
-      announcedRef.current = text;
-      return;
-    }
     if (announcedRef.current === text) return;
     const timer = setTimeout(() => {
       announcedRef.current = text;
@@ -45,7 +33,7 @@ export function CountAnnouncement({
     return () => {
       clearTimeout(timer);
     };
-  }, [active, text]);
+  }, [text]);
 
   return (
     <div aria-live="polite" className="sr-only">

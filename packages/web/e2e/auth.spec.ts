@@ -49,6 +49,50 @@ test.describe("Authentication", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("signing out elsewhere closes a dirty editor and other protected pages", async ({
+    page,
+    context,
+  }) => {
+    await registerPasskeyOnSettledChat(page);
+    await page.goto("/behavior/instructions");
+    await waitForHydration(page);
+    const field = page.getByLabel("Instructions for the assistant");
+    await field.fill("Private unsaved instructions");
+    const monitoring = await context.newPage();
+    await monitoring.goto("/monitoring/activity");
+    await waitForHydration(monitoring);
+    const settings = await context.newPage();
+    await settings.goto("/settings/general");
+    await waitForHydration(settings);
+    await settings.getByRole("button", { name: "Sign out" }).click();
+    await expect(settings).toHaveURL("/login");
+    await expect(page).toHaveURL("/login");
+    await expect(field).toHaveCount(0);
+    await expect(monitoring).toHaveURL("/login");
+    await expect(
+      monitoring.getByRole("heading", { name: "Monitoring" }),
+    ).toHaveCount(0);
+  });
+
+  test("protects the editor on Back to sign-in but lets an expired session end", async ({
+    page,
+  }) => {
+    await registerPasskeyOnSettledChat(page);
+    await page.goto("about:blank");
+    await page.context().clearCookies();
+    await page.goto("/behavior/instructions");
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    const field = page.getByLabel("Instructions for the assistant");
+    await field.fill("Unsaved instructions");
+    await page.goBack();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await expect(field).toHaveValue("Unsaved instructions");
+    await endSession(page);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(/\/login\?reason=expired/);
+    await expect(field).toHaveCount(0);
+  });
+
   test("sends the page to sign-in when the session ends", async ({ page }) => {
     await registerPasskeyOnSettledChat(page);
     await endSession(page);

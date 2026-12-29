@@ -110,11 +110,11 @@ function PageBody({
       aria-labelledby={labelledBy}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      className="min-h-0 flex-1 overflow-y-auto focus-ring outline-none focus-visible:ring-inset"
+      className="min-h-0 flex-1 overflow-y-auto focus-ring outline-none focus-visible:ring-inset has-data-sticky-footer:scroll-pb-32"
     >
       <div
         className={cn(
-          "mx-auto flex flex-col gap-6 px-4 pt-3 pb-6 md:px-6",
+          "mx-auto flex min-h-full flex-col gap-6 px-4 pt-3 pb-6 md:px-6",
           !wide && "max-w-4xl",
         )}
       >

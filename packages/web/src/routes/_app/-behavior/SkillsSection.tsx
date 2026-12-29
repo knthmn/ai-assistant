@@ -1,368 +1,363 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CopyIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { toast } from "sonner";
 
-import {
-  Disclosure,
-  ItemCard,
-  ItemMenu,
-  useItemMenu,
-  ItemTitle,
-} from "@/components/layout/item";
-import {
-  ItemList,
-  ItemSubheading,
-  PageSection,
-} from "@/components/layout/section";
-import {
-  EmptyState,
-  LoadState,
-  StatusMessage,
-} from "@/components/layout/status";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
-import { MenuItem } from "@/components/ui/menu";
 import {
   SKILL_DESCRIPTION_MAX_LENGTH,
   SKILL_FILE_MAX_BYTES,
   SKILL_NAME_MAX_LENGTH,
-  type SkillDetailDto,
   type SkillDto,
   type SkillProblem,
 } from "@/definitions/skill.defn";
 import { client } from "@/lib/orpc";
 
-import { ConfirmDialog } from "../-settings/ConfirmDialog";
-import {
-  type Removal,
-  RemovalStatus,
-  useFormatNumber,
-  useRemovalStatus,
-} from "../-settings/settingsShared";
+import { useFormatNumber } from "../-settings/settingsShared";
+import { BehaviorDialog, useCopyText } from "./BehaviorDialog";
+import { BehaviorList } from "./BehaviorList";
+import { About, LoadState, Problem } from "./BehaviorState";
+import { skillsQuery } from "./skillsQuery";
 
-const skillsQueryKey = ["skills"] as const;
+function hasProblem(skill: SkillDto) {
+  return skill.problem !== null;
+}
 
 export function SkillsSection() {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const skills = useQuery({
-    queryKey: skillsQueryKey,
-    queryFn: () => client.skill.list(),
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const removal = useRemovalStatus();
-
+  const { t } = useLingui();
+  const skills = useQuery(skillsQuery);
+  const [skill, setSkill] = useState<SkillDto>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLDivElement>(null);
+  const items =
+    skills.data?.skills.toSorted(
+      (a, b) => Number(hasProblem(b)) - Number(hasProblem(a)),
+    ) ?? [];
+  const omitted = skills.data?.omitted ?? 0;
   return (
-    <PageSection
-      title={<Trans>Skills</Trans>}
-      headingRef={headingRef}
-      description={
+    <div ref={section} tabIndex={-1} className="pt-1 outline-none">
+      <About>
         <Trans>
-          Instructions for tasks, kept as folders on the assistant’s machine. It
-          reads a skill before a task that the skill covers.
+          Procedures the assistant saves on its machine and follows for matching
+          tasks. To change one, ask the assistant.
         </Trans>
-      }
-    >
-      <RemovalStatus
-        removal={removal.removal}
-        statusRef={removal.ref}
-        deleted={<Trans>Skill deleted.</Trans>}
-        missing={<Trans>This skill was deleted in the meantime.</Trans>}
-      />
+      </About>
       {skills.data === undefined ? (
         <LoadState
-          failed={skills.isError}
-          retrying={skills.isFetching}
-          onRetry={() =>
-            void skills.refetch().then((result) => {
-              if (!result.isError) headingRef.current?.focus();
-            })
-          }
-          loading={<Trans>Loading skills…</Trans>}
-          error={<Trans>Could not load the skills. Try again.</Trans>}
+          query={skills}
+          loading={t`Loading skills…`}
+          error={t`Could not load the skills.`}
         />
-      ) : skills.data.skills.length === 0 && skills.data.omitted === 0 ? (
-        <EmptyState>
+      ) : items.length === 0 ? (
+        <p className="border-y py-5 text-sm">
           <Trans>
-            The assistant has no skills yet. When it sets up an integration or
-            finds a way to do a task, it writes a skill for next time.
+            No skills yet. The assistant saves one when it finds a way to do a
+            task. You can also ask it to save how it did something.
           </Trans>
-        </EmptyState>
-      ) : (
-        <>
-          <ItemList>
-            {skills.data.skills.map((skill) => (
-              <li key={skill.name}>
-                <SkillItem skill={skill} onRemoved={removal.announce} />
-              </li>
-            ))}
-          </ItemList>
-          {skills.data.omitted === 0 ? null : (
-            <OmittedNotice count={skills.data.omitted} />
-          )}
-        </>
-      )}
-    </PageSection>
-  );
-}
-
-function SkillItem({
-  skill,
-  onRemoved,
-}: {
-  skill: SkillDto;
-  onRemoved: (removal: Removal) => void;
-}) {
-  const queryClient = useQueryClient();
-  const { t } = useLingui();
-  const [removed, setRemoved] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const menu = useItemMenu();
-  const feedbackRef = useRef<HTMLParagraphElement>(null);
-  const disclosureRef = useRef<HTMLDivElement>(null);
-  const submittingRef = useRef(false);
-  const id = useId();
-  const name = skill.name;
-  const headingId = `${id}-heading`;
-  const detailKey = [...skillsQueryKey, skill.name];
-  const remove = useMutation({
-    mutationFn: () => client.skill.delete({ name: skill.name }),
-    gcTime: 0,
-  });
-
-  async function finishRemoval(kind: Removal) {
-    flushSync(() => {
-      setRemoved(true);
-    });
-    queryClient.removeQueries({ queryKey: detailKey, exact: true });
-    await queryClient.invalidateQueries({
-      queryKey: skillsQueryKey,
-      exact: true,
-    });
-    onRemoved(kind);
-  }
-
-  async function deleteSkill() {
-    if (submittingRef.current) return;
-    submittingRef.current = true;
-    setFailed(false);
-    try {
-      await remove.mutateAsync();
-      await finishRemoval("deleted");
-    } catch (error) {
-      if (error instanceof ORPCError && error.code === "SKILL_NOT_FOUND") {
-        await finishRemoval("missing");
-        return;
-      }
-      flushSync(() => {
-        setFailed(true);
-      });
-      feedbackRef.current?.focus();
-    } finally {
-      remove.reset();
-      submittingRef.current = false;
-    }
-  }
-
-  return (
-    <ItemCard labelledBy={headingId}>
-      <div className="flex flex-col gap-2">
-        <ItemTitle
-          id={headingId}
-          mono
-          menu={
-            <ItemMenu label={t`Actions for ${name}`} control={menu}>
-              <MenuItem
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => {
-                  setConfirmingDelete(true);
-                }}
-              >
-                <Trans>Delete skill</Trans>
-              </MenuItem>
-            </ItemMenu>
-          }
-        >
-          {skill.name}
-        </ItemTitle>
-        {skill.description === null ? null : (
-          <p className="text-sm break-words">{skill.description}</p>
-        )}
-        {skill.problem === null ? null : (
-          <p className="text-sm text-destructive">
-            <ProblemText problem={skill.problem} />{" "}
-            <Trans>Ask the assistant to fix it.</Trans>
-          </p>
-        )}
-        <p className="font-mono text-xs break-all text-muted-foreground">
-          {skill.path}
         </p>
-      </div>
-      {removed ? null : (
-        <div ref={disclosureRef}>
-          <Disclosure summary={<Trans>Instructions</Trans>}>
-            <SkillInstructions
-              skill={skill}
-              markdownId={`skill-${id}`}
-              onRemoved={onRemoved}
-              onRetried={() => {
-                disclosureRef.current
-                  ?.querySelector<HTMLButtonElement>("button[aria-expanded]")
-                  ?.focus();
-              }}
-            />
-          </Disclosure>
-        </div>
+      ) : (
+        <BehaviorList
+          label={t`Skills`}
+          searchLabel={t`Find a skill`}
+          items={items}
+          problem={hasProblem}
+          searchText={(entry) => `${entry.name} ${entry.description ?? ""}`}
+          noMatches={(query) => t`No skills match “${query}”.`}
+          row={(entry) => (
+            <li
+              key={entry.name}
+              className="relative flex flex-col gap-0.5 py-3 hover:bg-muted/50"
+            >
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={(event) => {
+                  trigger.current = event.currentTarget;
+                  setSkill(entry);
+                }}
+                className="w-fit rounded-sm text-start text-sm/6 font-medium wrap-anywhere focus-ring outline-none after:absolute after:inset-0"
+              >
+                {entry.name}
+              </button>
+              {entry.description !== null ? (
+                <p className="line-clamp-2 wrap-anywhere text-muted-foreground">
+                  {entry.description}
+                </p>
+              ) : null}
+              {entry.problem !== null ? (
+                <Problem>
+                  <Trans>Cannot be used.</Trans>{" "}
+                  <ProblemText problem={entry.problem} />
+                </Problem>
+              ) : null}
+            </li>
+          )}
+        />
       )}
-      <ConfirmDialog
-        open={confirmingDelete}
-        onOpenChange={setConfirmingDelete}
-        finalFocus={menu.triggerRef}
-        title={t`Delete the skill ${name}?`}
-        confirmLabel={t`Delete skill`}
-        onConfirm={() => void deleteSkill()}
-      >
-        <Trans>
-          The skill folder and every file in it are removed from the assistant’s
-          machine. You cannot restore them.
-        </Trans>
-      </ConfirmDialog>
-      <StatusMessage ref={feedbackRef} tone="error">
-        {failed ? <Trans>Could not delete the skill. Try again.</Trans> : null}
-      </StatusMessage>
-    </ItemCard>
-  );
-}
-
-function SkillInstructions({
-  skill,
-  markdownId,
-  onRemoved,
-  onRetried,
-}: {
-  skill: SkillDto;
-  markdownId: string;
-  onRemoved: (removal: Removal) => void;
-  onRetried: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const detail = useQuery({
-    queryKey: [...skillsQueryKey, skill.name],
-    queryFn: async () => {
-      try {
-        return await client.skill.read({ name: skill.name });
-      } catch (error) {
-        if (error instanceof ORPCError && error.code === "SKILL_NOT_FOUND") {
-          await queryClient.invalidateQueries({
-            queryKey: skillsQueryKey,
-            exact: true,
-          });
-          onRemoved("missing");
-        }
-        throw error;
-      }
-    },
-    staleTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-
-  async function retryDetail() {
-    const result = await detail.refetch();
-    if (!result.isError) onRetried();
-  }
-
-  return (
-    <div className="flex flex-col gap-3 text-sm">
-      <div role="status" className="text-muted-foreground empty:hidden">
-        {detail.isFetching && detail.data === undefined ? (
-          <Trans>Loading instructions…</Trans>
-        ) : detail.isError ? (
-          <span className="text-destructive">
-            <Trans>Could not load the instructions.</Trans>
-          </span>
-        ) : null}
-      </div>
-      {detail.isError ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="self-start"
-          isPending={detail.isFetching}
-          onClick={() => void retryDetail()}
-        >
-          <Trans>Try again</Trans>
-        </Button>
+      {omitted > 0 ? (
+        <p className="pt-3 text-sm text-muted-foreground">
+          <Plural
+            value={omitted}
+            one="# more skill folder is not listed, and the assistant does not see it in its skill list."
+            other="# more skill folders are not listed, and the assistant does not see them in its skill list."
+          />{" "}
+          <Trans>Delete skills you no longer need.</Trans>
+        </p>
       ) : null}
-      {detail.data === undefined ? null : (
-        <SkillDetail detail={detail.data} markdownId={markdownId} />
-      )}
+      {skill ? (
+        <SkillDialog
+          skill={skill}
+          onClose={() => {
+            setSkill(undefined);
+          }}
+          finalFocus={() =>
+            trigger.current?.isConnected ? trigger.current : section.current
+          }
+        />
+      ) : null}
     </div>
   );
 }
 
-function SkillDetail({
-  detail,
-  markdownId,
+function SkillDialog({
+  skill,
+  onClose,
+  finalFocus,
 }: {
-  detail: SkillDetailDto;
-  markdownId: string;
+  skill: SkillDto;
+  onClose: () => void;
+  finalFocus: () => HTMLElement | null;
 }) {
-  return (
-    <>
-      {detail.body === null ? (
-        <p className="text-muted-foreground">
+  const { t } = useLingui();
+  const cache = useQueryClient();
+  const copy = useCopyText();
+  const id = useId();
+  const [deleting, setDeleting] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const name = skill.name;
+  async function forgetSkill() {
+    const query = { queryKey: skillsQuery.queryKey, exact: true };
+    await cache.cancelQueries(query);
+    cache.setQueryData(
+      skillsQuery.queryKey,
+      (data) =>
+        data && {
+          ...data,
+          skills: data.skills.filter((item) => item.name !== name),
+        },
+    );
+    void cache.invalidateQueries(query);
+  }
+  const detail = useQuery({
+    queryKey: ["skills", name],
+    queryFn: async () => {
+      try {
+        return await client.skill.read({ name });
+      } catch (error) {
+        if (error instanceof ORPCError && error.code === "SKILL_NOT_FOUND") {
+          void forgetSkill();
+          return null;
+        }
+        throw error;
+      }
+    },
+    retry: false,
+    networkMode: "always",
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const remove = useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async () => {
+      try {
+        await client.skill.delete({ name });
+        return t`Skill deleted.`;
+      } catch (error) {
+        if (error instanceof ORPCError && error.code === "SKILL_NOT_FOUND")
+          return t`This skill was already deleted.`;
+        throw error;
+      }
+    },
+    onSuccess: (message) => {
+      void forgetSkill();
+      toast.success(message);
+      onClose();
+    },
+  });
+  function resume() {
+    setDeleting(false);
+    remove.reset();
+  }
+  if (deleting)
+    return (
+      <BehaviorDialog
+        confirm
+        busy={remove.isPending}
+        title={t`Delete ${name}?`}
+        onClose={resume}
+        initialFocus={cancel}
+        finalFocus={finalFocus}
+        footer={
+          <>
+            <Button
+              ref={cancel}
+              type="button"
+              variant="outline"
+              disabled={remove.isPending}
+              onClick={resume}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              isPending={remove.isPending}
+              onClick={() => {
+                remove.mutate();
+              }}
+            >
+              {remove.isError ? (
+                <Trans>Try again</Trans>
+              ) : (
+                <Trans>Delete skill</Trans>
+              )}
+            </Button>
+          </>
+        }
+      >
+        <p>
           <Trans>
-            The instructions cannot be shown. See the problem above.
+            The skill folder and every file in it are removed from the
+            assistant’s machine. They cannot be restored.
           </Trans>
         </p>
-      ) : detail.body.trim() === "" ? (
-        <p className="text-muted-foreground">
-          <Trans>SKILL.md has no instructions.</Trans>
-        </p>
-      ) : (
-        <Markdown
-          id={markdownId}
-          text={detail.body}
-          headingOffset={3}
-          relativeLinks="text"
-        />
-      )}
-      {detail.files.length === 0 ? null : (
-        <div className="flex flex-col gap-1">
-          <ItemSubheading>
+        <div role="alert">
+          {remove.isError ? (
+            <Problem>
+              <Trans>Could not delete the skill.</Trans>
+            </Problem>
+          ) : null}
+        </div>
+      </BehaviorDialog>
+    );
+  const data = detail.data;
+  return (
+    <BehaviorDialog
+      title={name}
+      finalFocus={finalFocus}
+      onClose={onClose}
+      footer={
+        <>
+          {data !== null ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="-ms-2.5 me-auto text-destructive hover:text-destructive"
+              onClick={() => {
+                setDeleting(true);
+              }}
+            >
+              <Trans>Delete skill</Trans>
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={onClose}>
+            <Trans>Close</Trans>
+          </Button>
+        </>
+      }
+    >
+      {skill.problem !== null ? (
+        <Problem>
+          <Trans>The assistant cannot use this skill.</Trans>{" "}
+          <ProblemText problem={skill.problem} />{" "}
+          <Trans>Ask the assistant to fix it.</Trans>
+        </Problem>
+      ) : null}
+      {skill.description !== null ? <p>{skill.description}</p> : null}
+      <div className="flex items-center gap-1">
+        <code className="min-w-0 flex-1 font-mono text-xs/5 break-all text-muted-foreground">
+          {skill.path}
+        </code>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-adaptive"
+          aria-label={t`Copy path`}
+          onClick={() => void copy(skill.path)}
+        >
+          <CopyIcon aria-hidden />
+        </Button>
+      </div>
+      <section className="flex flex-col gap-2 border-t pt-4">
+        <h3 className="font-semibold">
+          <Trans>Instructions</Trans>
+        </h3>
+        {data === null ? (
+          <div role="alert">
+            <Problem>
+              <Trans>This skill was deleted in the meantime.</Trans>
+            </Problem>
+          </div>
+        ) : detail.isError ? (
+          <div role="alert" className="flex items-center justify-between gap-3">
+            <Problem>
+              <Trans>Could not load the instructions.</Trans>
+            </Problem>
+            <Button
+              type="button"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              isPending={detail.isFetching}
+              onClick={() => void detail.refetch()}
+            >
+              <Trans>Try again</Trans>
+            </Button>
+          </div>
+        ) : data === undefined ? (
+          <p role="status" className="text-muted-foreground">
+            <Trans>Loading instructions…</Trans>
+          </p>
+        ) : data.body === null ? (
+          <p className="text-muted-foreground">
+            <Trans>
+              The instructions cannot be shown because of the problem above.
+            </Trans>
+          </p>
+        ) : data.body.trim() === "" ? (
+          <p className="text-muted-foreground">
+            <Trans>SKILL.md has no instructions.</Trans>
+          </p>
+        ) : (
+          <Markdown
+            id={id}
+            text={data.body}
+            headingOffset={3}
+            relativeLinks="text"
+          />
+        )}
+      </section>
+      {data && data.files.length > 0 ? (
+        <section className="flex flex-col gap-2 border-t pt-4">
+          <h3 className="font-semibold">
             <Trans>Other files</Trans>
-          </ItemSubheading>
-          <ul className="flex flex-col font-mono text-xs text-muted-foreground">
-            {detail.files.map((file) => (
+          </h3>
+          <ul className="flex flex-col gap-1 font-mono text-xs/5 text-muted-foreground">
+            {data.files.map((file) => (
               <li key={file} className="break-all">
                 {file}
               </li>
             ))}
           </ul>
-        </div>
-      )}
-    </>
+        </section>
+      ) : null}
+    </BehaviorDialog>
   );
 }
-
-function OmittedNotice({ count }: { count: number }) {
-  return (
-    <p className="text-sm text-muted-foreground">
-      <Plural
-        value={count}
-        one="# more skill folder is not listed."
-        other="# more skill folders are not listed."
-      />{" "}
-      <Trans>Ask the assistant to delete skills it no longer needs.</Trans>
-    </p>
-  );
-}
-
 function ProblemText({ problem }: { problem: SkillProblem }) {
   const formatNumber = useFormatNumber();
   const max = formatNumber(SKILL_DESCRIPTION_MAX_LENGTH);
@@ -370,73 +365,34 @@ function ProblemText({ problem }: { problem: SkillProblem }) {
   const nameMax = formatNumber(SKILL_NAME_MAX_LENGTH);
   switch (problem) {
     case "missing-file":
-      return (
-        <Trans>
-          The assistant cannot use this skill: the folder has no SKILL.md.
-        </Trans>
-      );
+      return <Trans>The folder has no SKILL.md.</Trans>;
     case "not-a-file":
-      return (
-        <Trans>
-          The assistant cannot use this skill: SKILL.md is not a regular file.
-        </Trans>
-      );
+      return <Trans>SKILL.md is not a regular file.</Trans>;
     case "too-large":
-      return (
-        <Trans>
-          The assistant cannot use this skill: SKILL.md is larger than{" "}
-          {fileLimit}.
-        </Trans>
-      );
+      return <Trans>SKILL.md is larger than {fileLimit}.</Trans>;
     case "no-frontmatter":
       return (
-        <Trans>
-          The assistant cannot use this skill: SKILL.md does not start with a
-          name and a description.
-        </Trans>
+        <Trans>SKILL.md does not start with a name and a description.</Trans>
       );
     case "invalid-yaml":
-      return (
-        <Trans>
-          The assistant cannot use this skill: the name and description block is
-          not valid YAML.
-        </Trans>
-      );
+      return <Trans>The name and description block is not valid YAML.</Trans>;
     case "unreadable":
-      return (
-        <Trans>
-          The assistant cannot use this skill: the app cannot read SKILL.md.
-        </Trans>
-      );
+      return <Trans>The app cannot read SKILL.md.</Trans>;
     case "missing-name":
-      return (
-        <Trans>The assistant cannot use this skill: it has no name.</Trans>
-      );
+      return <Trans>It has no name.</Trans>;
     case "invalid-name":
       return (
         <Trans>
-          The assistant cannot use this skill: its name may only have lowercase
-          letters, digits and single hyphens, and at most {nameMax} characters.
+          The folder name or the name in SKILL.md is not valid. Names use
+          lowercase letters, digits and single hyphens, up to {nameMax}{" "}
+          characters.
         </Trans>
       );
     case "name-mismatch":
-      return (
-        <Trans>
-          The assistant cannot use this skill: its name is not the folder name.
-        </Trans>
-      );
+      return <Trans>Its name is not the folder name.</Trans>;
     case "missing-description":
-      return (
-        <Trans>
-          The assistant cannot use this skill: it has no description.
-        </Trans>
-      );
+      return <Trans>It has no description.</Trans>;
     case "long-description":
-      return (
-        <Trans>
-          The assistant cannot use this skill: its description is longer than{" "}
-          {max} characters.
-        </Trans>
-      );
+      return <Trans>Its description is longer than {max} characters.</Trans>;
   }
 }

@@ -79,14 +79,36 @@ describe("InstructionsSection", () => {
       "Instructions for the assistant",
     );
     expect(field).toHaveValue("Reply in German.");
-    expect(screen.getByText("3,984 characters left.")).toBeVisible();
+    expect(screen.getByText("16 of 4,000 characters")).toBeVisible();
 
     fireEvent.change(field, { target: { value: "  Reply in French.  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Instructions saved.")).toBeVisible();
+    expect(await screen.findByText(/Saved\. Applies from/)).toBeVisible();
     expect(mocks.set).toHaveBeenCalledWith({ text: "  Reply in French.  " });
     expect(field).toHaveValue("Reply in French.");
+  });
+
+  it("keeps the saved text when an older background read finishes", async () => {
+    const older = Promise.withResolvers<{ text: string }>();
+    mocks.get
+      .mockResolvedValueOnce({ text: "Before" })
+      .mockReturnValue(older.promise);
+    mocks.set.mockResolvedValue({ text: "After" });
+    render(<InstructionsSection />, { wrapper });
+    const field = await screen.findByLabelText(
+      "Instructions for the assistant",
+    );
+    fireEvent.change(field, { target: { value: "After" } });
+    const pending = queryClient.refetchQueries({ queryKey: ["instructions"] });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/Saved\. Applies from/);
+    older.resolve({ text: "Before" });
+    await act(() => pending);
+    expect(queryClient.getQueryData(["instructions"])).toEqual({
+      text: "After",
+    });
+    expect(field).toHaveValue("After");
   });
 
   it("does not save instructions over the limit", async () => {
@@ -97,22 +119,19 @@ describe("InstructionsSection", () => {
       "Instructions for the assistant",
     );
     fireEvent.change(field, { target: { value: "x".repeat(4001) } });
-    expect(
-      screen.getByText("Over the limit by 1. Use at most 4,000 characters."),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    expect(screen.getByText("1 character too many")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(
-      screen.getByText(
-        "Shorten the instructions to 4,000 characters or fewer.",
-      ),
-    ).toBeVisible();
+    expect(screen.getByText("Shorten the text to save it.")).toBeVisible();
     expect(field).toHaveAttribute("aria-invalid", "true");
-    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(mocks.set).not.toHaveBeenCalled();
   });
 
-  it("keeps the text and moves the focus to the error when saving fails", async () => {
+  it("keeps the text and retries when saving fails", async () => {
     mocks.get.mockResolvedValue({ text: "" });
     mocks.set.mockRejectedValue(new Error("offline"));
     render(<InstructionsSection />, { wrapper });
@@ -121,15 +140,18 @@ describe("InstructionsSection", () => {
       "Instructions for the assistant",
     );
     fireEvent.change(field, { target: { value: "Be brief." } });
-    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const error = await screen.findByText(
-      "Could not save the instructions. Try again.",
+      "Could not save. Your changes are still here.",
     );
-    await waitFor(() => {
-      expect(error).toHaveFocus();
-    });
+    expect(error).toBeVisible();
     expect(field).toHaveValue("Be brief.");
+    mocks.set.mockResolvedValue({ text: "Be brief." });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/Saved\. Applies from/);
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    expect(mocks.set).toHaveBeenCalledTimes(2);
   });
 
   it("offers a retry when loading fails", async () => {
@@ -137,7 +159,7 @@ describe("InstructionsSection", () => {
     render(<InstructionsSection />, { wrapper });
 
     expect(
-      await screen.findByText("Could not load the instructions. Try again."),
+      await screen.findByText("Could not load the instructions."),
     ).toBeVisible();
     mocks.get.mockResolvedValue({ text: "Be brief." });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -165,7 +187,7 @@ describe("InstructionsSection", () => {
       blocker.shouldBlock?.({ next: { pathname: "/behavior/instructions" } }),
     ).toBe(false);
     expect(blocker.shouldBlock?.({ next: { pathname: "/behavior" } })).toBe(
-      false,
+      true,
     );
 
     const proceed = vi.fn();
@@ -173,10 +195,10 @@ describe("InstructionsSection", () => {
     blocker.state = { status: "blocked", proceed, reset };
     view.rerender(<InstructionsSection />);
     const dialog = await screen.findByRole("alertdialog");
-    expect(
-      within(dialog).getByText("Leave without saving the instructions?"),
-    ).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByText("Leave without saving?")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Keep editing" }),
+    );
     await waitFor(() => {
       expect(reset).toHaveBeenCalled();
     });
@@ -187,8 +209,8 @@ describe("InstructionsSection", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
-    await screen.findByText("Instructions saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/Saved\. Applies from/);
     expect(blocker.shouldBlock?.(notes)).toBe(false);
     expect(blocker.beforeUnload?.()).toBe(false);
   });
@@ -231,9 +253,7 @@ describe("InstructionsSection", () => {
       act(() => {
         vi.advanceTimersByTime(1000);
       });
-      expect(live()).toHaveTextContent(
-        "Over the limit by 1. Use at most 4,000 characters.",
-      );
+      expect(live()).toHaveTextContent("1 character too many");
     } finally {
       vi.useRealTimers();
     }

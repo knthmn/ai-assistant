@@ -10,13 +10,15 @@ Instructions are standing rules that you write for the assistant, for example th
 
 ## How to use it
 
-Open Behavior > Instructions, write the instructions and select Save instructions. For example:
+Open Behavior > Instructions, write the instructions and select Save. For example:
 
 - Reply in German.
 - Do not send progress messages.
 - Ask before you buy anything.
 
 The text has at most {{instructions.maxLength}} characters. A change applies to the next model request. An empty text removes the instructions.
+
+Select Discard to undo unsaved edits. If saving fails, your text stays in the editor. Select Try again. Save overwrites newer changes from other devices without warning.
 
 ## How it works
 

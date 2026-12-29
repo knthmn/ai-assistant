@@ -44,8 +44,18 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-async function findSkill(name: string) {
-  return within(await screen.findByRole("article", { name }));
+async function open() {
+  fireEvent.click(await screen.findByRole("button", { name: skill.name }));
+  return within(await screen.findByRole("dialog", { name: skill.name }));
+}
+async function remove() {
+  const dialog = await open();
+  fireEvent.click(dialog.getByRole("button", { name: "Delete skill" }));
+  const confirm = within(
+    await screen.findByRole("alertdialog", { name: `Delete ${skill.name}?` }),
+  );
+  fireEvent.click(confirm.getByRole("button", { name: "Delete skill" }));
+  return confirm;
 }
 
 describe("SkillsSection", () => {
@@ -57,266 +67,131 @@ describe("SkillsSection", () => {
         mutations: { retry: false },
       },
     });
-  });
-
-  it("explains an empty skill list", async () => {
-    mocks.list.mockResolvedValue({ skills: [], omitted: 0 });
-    render(<SkillsSection />, { wrapper });
-
-    expect(
-      await screen.findByText(/The assistant has no skills yet\./),
-    ).toBeVisible();
-  });
-
-  it("shows a skill and loads its instructions on demand", async () => {
     mocks.list.mockResolvedValue({ skills: [skill], omitted: 0 });
     mocks.read.mockResolvedValue({
       body: "# Steps\n\nRun `add-task.sh`.",
       files: ["scripts/add-task.sh"],
     });
-    render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    expect(item.getByText("Add a task to Notion")).toBeVisible();
-    expect(item.getByText("/app/skills/notion-tasks/SKILL.md")).toBeVisible();
-    expect(mocks.read).not.toHaveBeenCalled();
-    expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    expect(item.queryByRole("heading", { name: "Steps" })).toBeNull();
-
-    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
-    expect(
-      await item.findByRole("heading", { name: "Steps", level: 4 }),
-    ).toBeVisible();
-    expect(item.getByText("scripts/add-task.sh")).toBeVisible();
-    expect(mocks.read).toHaveBeenCalledWith({ name: "notion-tasks" });
-    expect(item.getByRole("button", { name: "Instructions" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
   });
-
-  it("explains a skill the assistant cannot use", async () => {
-    mocks.list.mockResolvedValue({
-      skills: [{ ...skill, description: null, problem: "missing-description" }],
-      omitted: 0,
-    });
+  it("retries a failed list and explains an empty result", async () => {
+    mocks.list
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValue({ skills: [], omitted: 0 });
     render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    expect(
-      item.getByText(
-        /The assistant cannot use this skill: it has no description\. Ask the assistant to fix it\./,
-      ),
-    ).toBeVisible();
-  });
-
-  it("deletes a skill and announces it", async () => {
-    mocks.list.mockResolvedValueOnce({ skills: [skill], omitted: 0 });
-    mocks.list.mockResolvedValue({ skills: [], omitted: 0 });
-    mocks.delete.mockResolvedValue(undefined);
-    render(<SkillsSection />, { wrapper });
-
-    await findSkill("notion-tasks");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Actions for notion-tasks" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete skill" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    expect(
-      within(dialog).getByText("Delete the skill notion-tasks?"),
-    ).toBeVisible();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete skill" }),
-    );
-
-    await waitFor(() => {
-      expect(mocks.delete).toHaveBeenCalledWith({ name: "notion-tasks" });
-    });
-    const status = (await screen.findByText("Skill deleted.")).parentElement;
-    expect(status).toHaveAttribute("role", "status");
-    expect(status).toHaveFocus();
-  });
-
-  it("announces a skill that was already deleted", async () => {
-    mocks.list.mockResolvedValueOnce({ skills: [skill], omitted: 0 });
-    mocks.list.mockResolvedValue({ skills: [], omitted: 0 });
-    mocks.delete.mockRejectedValue(
-      new ORPCError("SKILL_NOT_FOUND", { status: 404 }),
-    );
-    render(<SkillsSection />, { wrapper });
-
-    await findSkill("notion-tasks");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Actions for notion-tasks" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete skill" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete skill" }),
-    );
-
-    const status = (
-      await screen.findByText("This skill was deleted in the meantime.")
-    ).parentElement;
-    expect(status).toHaveFocus();
-  });
-
-  it("retries a failed skill list", async () => {
-    mocks.list.mockRejectedValueOnce(new Error("offline"));
-    render(<SkillsSection />, { wrapper });
-
-    expect(
-      await screen.findByText("Could not load the skills. Try again."),
-    ).toBeVisible();
-    mocks.list.mockResolvedValue({ skills: [skill], omitted: 0 });
+    await screen.findByText("Could not load the skills.");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await findSkill("notion-tasks")).toBeDefined();
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Skills" })).toHaveFocus();
-    });
+    expect(await screen.findByText(/No skills yet/)).toBeVisible();
   });
-
-  it("retries failed instructions and shows relative links as text", async () => {
-    mocks.list.mockResolvedValue({ skills: [skill], omitted: 0 });
-    mocks.read.mockRejectedValueOnce(new Error("offline"));
+  it("shows problems first, filters by problem and searches descriptions", async () => {
+    const good = Array.from({ length: 12 }, (_, n) => ({
+      ...skill,
+      name: `task-${String(n)}`,
+      description: n === 11 ? "Find receipts" : "Standard procedure",
+    }));
+    mocks.list.mockResolvedValue({
+      skills: [
+        ...good,
+        { ...skill, description: null, problem: "missing-file" },
+      ],
+      omitted: 3,
+    });
     render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
+    await screen.findByText(skill.name);
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent(skill.name);
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    expect(screen.getByText(/3 more skill folders/)).toBeVisible();
+    const search = screen.getByRole("searchbox");
+    function find(value: string) {
+      fireEvent.change(search, { target: { value } });
+    }
+    find("RECEIPTS");
+    expect(await screen.findByText("task-11")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    find("task-8");
+    expect(await screen.findByText("task-8")).toBeVisible();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /With problems/ }));
+    expect(await screen.findByText(/No skills match/)).toBeVisible();
+    find("");
+    expect(await screen.findByText(/Cannot be used/)).toBeVisible();
+    const dialog = await open();
+    expect(dialog.getByText(/Ask the assistant to fix it/)).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /Ask/ })).toBeNull();
+  });
+  it("loads instructions on demand with the path and files", async () => {
+    render(<SkillsSection />, { wrapper });
+    await screen.findByText(skill.name);
+    expect(mocks.read).not.toHaveBeenCalled();
+    const dialog = await open();
+    expect(dialog.getByText(skill.path)).toBeVisible();
     expect(
-      await item.findByText("Could not load the instructions."),
+      await dialog.findByRole("heading", { name: "Steps", level: 4 }),
     ).toBeVisible();
-    mocks.read.mockResolvedValue({
+    expect(dialog.getByText("scripts/add-task.sh")).toBeVisible();
+    expect(mocks.read).toHaveBeenCalledWith({ name: skill.name });
+    expect(dialog.queryByRole("button", { name: /Ask/ })).toBeNull();
+  });
+  it("retries instructions and renders relative links as text", async () => {
+    mocks.read.mockRejectedValueOnce(new Error()).mockResolvedValue({
       body: "See [the guide](references/GUIDE.md).",
       files: [],
     });
-    fireEvent.click(item.getByRole("button", { name: "Try again" }));
+    render(<SkillsSection />, { wrapper });
+    const dialog = await open();
+    await dialog.findByText("Could not load the instructions.");
+    fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
     expect(
-      await item.findByText("references/GUIDE.md", { selector: "code" }),
+      await dialog.findByText("references/GUIDE.md", { selector: "code" }),
     ).toBeVisible();
-    await waitFor(() => {
-      expect(item.getByRole("button", { name: "Instructions" })).toHaveFocus();
-    });
-    expect(item.queryByRole("link", { name: "the guide" })).toBeNull();
+    expect(dialog.queryByRole("link")).toBeNull();
   });
-
-  it("explains instructions that cannot be shown", async () => {
+  it("explains a missing file", async () => {
     mocks.list.mockResolvedValue({
-      skills: [{ ...skill, description: null, problem: "too-large" }],
+      skills: [{ ...skill, problem: "missing-file" }],
       omitted: 0,
     });
     mocks.read.mockResolvedValue({ body: null, files: [] });
     render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
+    const dialog = await open();
     expect(
-      await item.findByText(
-        "The instructions cannot be shown. See the problem above.",
-      ),
+      await dialog.findByText(/instructions cannot be shown/),
     ).toBeVisible();
   });
-
-  it("announces a skill that disappeared before its instructions loaded", async () => {
-    mocks.list.mockResolvedValueOnce({ skills: [skill], omitted: 0 });
-    mocks.list.mockResolvedValue({ skills: [], omitted: 0 });
+  it("explains a disappeared skill and refreshes the list", async () => {
     mocks.read.mockRejectedValue(
       new ORPCError("SKILL_NOT_FOUND", { status: 404 }),
     );
     render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
-    const status = (
-      await screen.findByText("This skill was deleted in the meantime.")
-    ).parentElement;
-    expect(status).toHaveFocus();
+    const dialog = await open();
+    expect(await dialog.findByText(/deleted in the meantime/)).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Delete skill" })).toBeNull();
+    expect(mocks.list).toHaveBeenCalledTimes(2);
   });
-
-  it("reports a failed delete", async () => {
-    mocks.list.mockResolvedValue({ skills: [skill], omitted: 0 });
-    mocks.delete.mockRejectedValue(new Error("offline"));
+  it("retries deletion without rereading instructions", async () => {
+    mocks.delete
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValue(undefined);
     render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Actions for notion-tasks" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete skill" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete skill" }),
-    );
-
-    expect(
-      await item.findByText("Could not delete the skill. Try again."),
-    ).toHaveFocus();
-  });
-
-  it("counts hidden skill folders", async () => {
-    mocks.list.mockResolvedValue({ skills: [skill], omitted: 3 });
-    render(<SkillsSection />, { wrapper });
-
-    await findSkill("notion-tasks");
-    expect(
-      screen.getByText(/3 more skill folders are not listed\./),
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        /Ask the assistant to delete skills it no longer needs\./,
-      ),
-    ).toBeVisible();
-  });
-
-  it("announces only the deletion when the instructions are open", async () => {
-    mocks.list.mockResolvedValueOnce({ skills: [skill], omitted: 0 });
-    mocks.list.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(() => {
-            resolve({ skills: [], omitted: 0 });
-          }, 50);
-        }),
-    );
-    mocks.read.mockResolvedValueOnce({ body: "Steps", files: [] });
-    mocks.read.mockRejectedValue(
-      new ORPCError("SKILL_NOT_FOUND", { status: 404 }),
-    );
-    mocks.delete.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        }),
-    );
-    render(<SkillsSection />, { wrapper });
-
-    const item = await findSkill("notion-tasks");
-    fireEvent.click(item.getByRole("button", { name: "Instructions" }));
-    expect(await item.findByText("Steps")).toBeVisible();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Actions for notion-tasks" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete skill" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Delete skill" }),
-    );
-
-    expect(await screen.findByText("Skill deleted.")).toBeVisible();
+    const confirm = await remove();
+    await confirm.findByText("Could not delete the skill.");
+    mocks.list.mockRejectedValue(new Error("offline"));
+    fireEvent.click(confirm.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(await screen.findByText(/No skills yet/)).toBeVisible();
+    expect(mocks.delete).toHaveBeenCalledWith({ name: skill.name });
     expect(mocks.read).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByText("This skill was deleted in the meantime."),
-    ).toBeNull();
+  });
+  it("closes confirmation if the skill was already deleted", async () => {
+    mocks.delete.mockRejectedValue(
+      new ORPCError("SKILL_NOT_FOUND", { status: 404 }),
+    );
+    render(<SkillsSection />, { wrapper });
+    await remove();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(mocks.list).toHaveBeenCalledTimes(2);
   });
 });

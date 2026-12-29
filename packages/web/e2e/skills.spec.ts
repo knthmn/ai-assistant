@@ -35,28 +35,27 @@ test.describe("Agent skills", () => {
 
     await page.goto("/behavior/skills");
     await waitForHydration(page);
-    const item = page.getByRole("article", { name });
+    const item = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name }) });
     await expect(item.getByText("Add a task to Notion")).toBeVisible();
 
-    await item.getByRole("button", { name: "Instructions" }).click();
+    await item.getByRole("button", { name }).click();
+    const dialog = page.getByRole("dialog", { name });
     await expect(
-      item.getByRole("heading", { name: "Steps", level: 4 }),
+      dialog.getByRole("heading", { name: "Steps", level: 4 }),
     ).toBeVisible();
     await expect(
-      item.getByRole("listitem").filter({ hasText: "scripts/add.sh" }),
+      dialog.getByRole("listitem").filter({ hasText: "scripts/add.sh" }),
     ).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await item.getByRole("button", { name: `Actions for ${name}` }).click();
-    await page.getByRole("menuitem", { name: "Delete skill" }).click();
+    await dialog.getByRole("button", { name: "Delete skill" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete skill" })
       .click();
     await expect(item).toHaveCount(0);
-    await expect(
-      page.getByRole("status").filter({ hasText: "Skill deleted." }),
-    ).toBeFocused();
     expect(existsSync(skillDirectory(name))).toBe(false);
   });
 });
