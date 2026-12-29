@@ -13,6 +13,7 @@ import {
   ChatSummaryDto,
   MESSAGE_EDIT_WINDOW_MS,
   MessageCreateInput,
+  MessageDeliveryQuery,
   MessageDto,
   MessagePageDto,
   MessageQuery,
@@ -80,6 +81,13 @@ export const chatRouter = {
     .input(MessageQuery)
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
+  delivery: authedProcedure
+    .input(MessageDeliveryQuery)
+    .output(MessageDto.nullable())
+    .handler(
+      ({ context, input }) =>
+        context.cradle.message.findByClientKey(input.clientKey) ?? null,
+    ),
   send: authedProcedure
     .errors({ FILE_TOO_LARGE, THREAD_NOT_FOUND, MESSAGE_NOT_FOUND })
     .input(MessageCreateInput)

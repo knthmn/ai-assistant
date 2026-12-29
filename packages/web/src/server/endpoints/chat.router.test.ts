@@ -58,6 +58,37 @@ describe("chatRouter", () => {
     });
   });
 
+  it("checks delivery by client key across threads without sending again", async () => {
+    const clientKey = v4();
+    await expect(
+      call(chatRouter.delivery, { clientKey }, context()),
+    ).resolves.toBeNull();
+    const sent = await call(
+      chatRouter.send,
+      { text: "Hello", clientKey, thread: { new: {} } },
+      context(),
+    );
+    await expect(
+      call(
+        chatRouter.delivery,
+        { clientKey: clientKey.toUpperCase() },
+        context(),
+      ),
+    ).resolves.toEqual(sent);
+    await expect(
+      call(chatRouter.delivery, { clientKey: v4() }, context()),
+    ).resolves.toBeNull();
+    await expect(
+      call(
+        chatRouter.delivery,
+        { clientKey },
+        {
+          context: { headers: new Headers(), cradle: getContainer().cradle },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("submits a sent message to the agent", async () => {
     const message = await call(
       chatRouter.send,

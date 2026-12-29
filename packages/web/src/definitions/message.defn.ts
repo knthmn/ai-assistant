@@ -77,6 +77,11 @@ export const MessageCreateInput = z
   });
 export type MessageCreateInput = z.infer<typeof MessageCreateInput>;
 
+export const MessageDeliveryQuery = z.object({
+  clientKey: MessageCreateInput.shape.clientKey,
+});
+export type MessageDeliveryQuery = z.infer<typeof MessageDeliveryQuery>;
+
 export const MessageQuery = z.object({
   thread: ThreadRef.default("main"),
   before: z.uuid().toLowerCase().optional(),
