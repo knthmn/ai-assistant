@@ -164,6 +164,7 @@ settings:
 
 overrides:
   '@lobehub/icons>@lobehub/ui': '-'
+  rehype-katex>katex: 0.19.1
   vite@*: npm:@voidzero-dev/vite-plus-core@1.1.0
   vitest@*: 5.0.3
 
@@ -12806,7 +12807,7 @@ snapshots:
       '@types/katex': 0.16.8
       hast-util-from-html-isomorphic: 2.0.0
       hast-util-to-text: 4.0.3
-      katex: 0.16.47
+      katex: 0.19.1
       unist-util-visit-parents: 6.0.2
       vfile: 6.0.3
 
