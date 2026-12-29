@@ -2,23 +2,14 @@ import { msg } from "@lingui/core/macro";
 import { createFileRoute, retainSearchParams } from "@tanstack/react-router";
 import * as z from "zod";
 
-import { getI18n } from "@/lib/lingui";
-
 import { browserStaysBesideChat } from "./-browser/browserPanelState";
 import { ChatLayout } from "./-chat/ChatLayout";
+import { chatTitle } from "./-chat/chatTitle";
 import { MEDIA_FROM_LIST } from "./-chat/mediaViewerControls";
 
 export const Route = createFileRoute("/_app/_chat")({
   head: ({ match }) => ({
-    meta: [
-      {
-        title: getI18n()._(
-          match.search.browser === true
-            ? msg`Browser · AI Assistant`
-            : msg`Chat · AI Assistant`,
-        ),
-      },
-    ],
+    meta: [{ title: chatTitle(match.search, msg`Chat · AI Assistant`) }],
   }),
   validateSearch: z.object({
     media: z.uuid().toLowerCase().optional(),

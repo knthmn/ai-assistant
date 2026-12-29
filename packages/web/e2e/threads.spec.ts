@@ -641,6 +641,31 @@ test.describe("Going back on a phone", () => {
       await expect(page).toHaveURL("/settings/general");
     });
   }
+
+  for (const way of ["arrow", "system Back"]) {
+    test(`passes over the browser after a notification with the ${way}`, async ({
+      page,
+    }) => {
+      const title = `Tapped ${randomUUID().slice(0, 8)}`;
+      const messageId = seedMessage(`Reply in ${title}`, seedThread(title));
+      await page.goto("/");
+      await waitForHydration(page);
+      await openNavigation(page);
+      await page.getByRole("link", { name: "Browser" }).click();
+      await expect(page).toHaveURL("/?browser=true");
+      await page.evaluate((url) => {
+        navigator.serviceWorker.dispatchEvent(
+          new MessageEvent("message", { data: { type: "openMessage", url } }),
+        );
+      }, `/?message=${messageId}`);
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+
+      await (way === "arrow" ? returnToMainChat(page) : page.goBack());
+      await expect(page).toHaveURL("/");
+      await expect(page.getByRole("region", { name: "Browser" })).toBeHidden();
+    });
+  }
 });
 
 test.describe("Collapsed sidebar", () => {

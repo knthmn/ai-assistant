@@ -124,7 +124,7 @@ export function ChatLayout() {
   }, [browserOpen]);
 
   useEffect(() => {
-    if (pushSupport() === "unsupported") return;
+    if (covered || pushSupport() === "unsupported") return;
     function clear() {
       if (document.visibilityState === "visible") {
         void clearShownNotifications().catch(() => undefined);
@@ -135,7 +135,7 @@ export function ChatLayout() {
     return () => {
       document.removeEventListener("visibilitychange", clear);
     };
-  }, []);
+  }, [covered]);
 
   return (
     <StreamContext value={stream}>

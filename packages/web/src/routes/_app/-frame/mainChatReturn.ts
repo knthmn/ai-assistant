@@ -8,26 +8,41 @@ import { type MouseEvent, useCallback, useEffect } from "react";
 import { WIDE_SCREEN_QUERY } from "./breakpoints";
 import { isPlainClick } from "./navItems";
 
-const pathnames = new Map<number, string>();
+type Entry = { pathname: string; browser: boolean };
 
-function isPanelPath(pathname: string | undefined): boolean {
+const entries = new Map<number, Entry>();
+
+function entryOf({ pathname, search }: RouterHistory["location"]): Entry {
+  return {
+    pathname,
+    browser: new URLSearchParams(search).get("browser") === "true",
+  };
+}
+
+function isPassedOver(entry: Entry | undefined, browser: boolean): boolean {
+  if (entry === undefined) return false;
   return (
-    pathname !== undefined &&
-    (pathname.startsWith("/threads") || pathname === "/media")
+    entry.pathname.startsWith("/threads") ||
+    entry.pathname === "/media" ||
+    (entry.pathname === "/" && entry.browser && !browser)
   );
 }
 
-function stepsToMain(index: number): number | undefined {
+function stepsToMain(index: number, browser: boolean): number | undefined {
   let below = index - 1;
-  while (isPanelPath(pathnames.get(below))) below -= 1;
-  return pathnames.get(below) === "/" ? below - index : undefined;
+  while (isPassedOver(entries.get(below), browser)) below -= 1;
+  const entry = entries.get(below);
+  return entry?.pathname === "/" && entry.browser === browser
+    ? below - index
+    : undefined;
 }
 
 function returnToMain(
   history: RouterHistory,
   navigate: ReturnType<typeof useNavigate>,
+  browser: boolean,
 ) {
-  const steps = stepsToMain(history.location.state.__TSR_index);
+  const steps = stepsToMain(history.location.state.__TSR_index, browser);
   if (steps === undefined) void navigate({ to: "/", replace: true });
   else history.go(steps);
 }
@@ -36,20 +51,22 @@ export function useTrackedHistory() {
   const router = useRouter();
   const navigate = useNavigate();
   useEffect(() => {
-    let previous = router.history.location.pathname;
-    pathnames.set(router.history.location.state.__TSR_index, previous);
-    return router.history.subscribe(({ location, action }) => {
-      const left = previous;
-      previous = location.pathname;
-      pathnames.set(location.state.__TSR_index, previous);
+    const { history } = router;
+    let current = entryOf(history.location);
+    entries.set(history.location.state.__TSR_index, current);
+    return history.subscribe(({ location, action }) => {
+      const left = current;
+      current = entryOf(location);
+      entries.set(location.state.__TSR_index, current);
+      const onMain = current.pathname === "/" && !current.browser;
       if (
         action.type === "BACK" &&
-        left.startsWith("/threads/") &&
-        left !== previous &&
-        previous !== "/" &&
+        left.pathname.startsWith("/threads/") &&
+        left.pathname !== current.pathname &&
+        !onMain &&
         !window.matchMedia(WIDE_SCREEN_QUERY).matches
       ) {
-        returnToMain(router.history, navigate);
+        returnToMain(history, navigate, false);
       }
     });
   }, [router, navigate]);
@@ -62,7 +79,8 @@ export function useReturnToMain() {
     (event: MouseEvent<HTMLAnchorElement>) => {
       if (!isPlainClick(event)) return;
       event.preventDefault();
-      returnToMain(router.history, navigate);
+      const { history } = router;
+      returnToMain(history, navigate, entryOf(history.location).browser);
     },
     [router, navigate],
   );

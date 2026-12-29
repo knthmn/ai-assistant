@@ -109,8 +109,29 @@ test.describe("Browser beside the chat", () => {
 
     await navigation.getByRole("link", { name: "New thread" }).click();
     await expect(page).toHaveURL("/threads/new?browser=true");
+    await expect(page).toHaveTitle("Browser · AI Assistant");
     await navigation.getByRole("link", { name: /^Main chat/ }).click();
     await expect(page).toHaveURL("/?browser=true");
+  });
+
+  test("stays open when the user closes a list opened before it", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Chat actions" }).click();
+    await page.getByRole("menuitem", { name: "Media, links and docs" }).click();
+    await expect(page).toHaveURL(/\/media/);
+    await page.getByRole("link", { name: "Browser" }).click();
+    await expect(page).toHaveURL(/browser=true/);
+
+    await page
+      .getByRole("link", {
+        name: /^(Close media, links and docs|Back to chat)/,
+      })
+      .click();
+    await expect(page).toHaveURL("/?browser=true");
+    await expect(page.getByRole("region", { name: "Browser" })).toBeVisible();
   });
 
   test("closes the browser and keeps a later search open", async ({ page }) => {
