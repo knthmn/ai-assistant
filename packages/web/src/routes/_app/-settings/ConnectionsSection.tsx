@@ -269,7 +269,7 @@ function ConnectionDialog({
     };
   }, [cache]);
   const [failedRevoke, setFailedRevoke] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
+  const secretInput = useRef<HTMLInputElement>(null);
   const dirty =
     connection && JSON.stringify(access) !== JSON.stringify(connection.access);
   const retained = !!connection && retainsAccess(connection, access);
@@ -297,11 +297,10 @@ function ConnectionDialog({
             ? t`Disconnect ${name}?`
             : name;
   async function submit(auth: boolean) {
-    if (saving.current || !form.current || (native && auth)) return;
-    const secret = new FormData(form.current).get("clientSecret");
+    if (saving.current || (native && auth)) return;
     const credentials = () => ({
       clientId,
-      clientSecret: typeof secret === "string" ? secret : "",
+      clientSecret: secretInput.current?.value ?? "",
     });
     let input: ConnectionActionInput;
     if (panel.kind === "create")
@@ -439,7 +438,6 @@ function ConnectionDialog({
     >
       <form
         className="flex flex-col gap-6"
-        ref={form}
         id={id}
         onSubmit={(event) => {
           event.preventDefault();
@@ -473,6 +471,7 @@ function ConnectionDialog({
             redirectUri={redirectUri}
             clientId={clientId}
             setClientId={setClientId}
+            secretInput={secretInput}
             setEntered={setEntered}
           />
         )}
