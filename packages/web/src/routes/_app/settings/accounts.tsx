@@ -1,16 +1,20 @@
 import { msg } from "@lingui/core/macro";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { useState } from "react";
 import * as z from "zod";
 
 import { getI18n } from "@/lib/lingui";
 
+import { ApprovalList, type Review } from "../-settings/ApprovalList";
 import { OAuthSection } from "../-settings/OAuthSection";
 import { SecretsSection } from "../-settings/SecretsSection";
 
 export const Route = createFileRoute("/_app/settings/accounts")({
   head: () => ({
     meta: [
-      { title: getI18n()._(msg`Secrets & accounts · Settings · AI Assistant`) },
+      {
+        title: getI18n()._(msg`Account and Secrets · Settings · AI Assistant`),
+      },
     ],
   }),
   validateSearch: z.object({ oauth: z.enum(["connected"]).optional() }),
@@ -18,6 +22,7 @@ export const Route = createFileRoute("/_app/settings/accounts")({
 });
 
 function AccountsSettings() {
+  const [review, setReview] = useState<Review | null>(null);
   const { oauth } = Route.useSearch();
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = Route.useNavigate();
@@ -36,8 +41,10 @@ function AccountsSettings() {
   }
   return (
     <>
-      <SecretsSection />
+      <ApprovalList review={review} onReview={setReview} />
+      <SecretsSection onReview={setReview} />
       <OAuthSection
+        onReview={setReview}
         connectedIntegrationId={connectedIntegrationId}
         onConnectedShown={onConnectedShown}
       />

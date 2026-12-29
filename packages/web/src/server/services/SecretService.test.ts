@@ -334,6 +334,176 @@ describe("SecretService", () => {
     });
   });
 
+  it("reserves proposed keys, and renames the encrypted value only on approval", async () => {
+    const { secret, secretRuntime } = getContainer().cradle;
+    declare("atlas", "inject", ["api.example.com"]);
+    setValue("atlas", "sample-value");
+    const original = runtimeSecret("atlas");
+    const proposal = secret
+      .declare({
+        key: "atlas",
+        newKey: "atlas-next",
+        mode: "inject",
+        hosts: ["files.example.com"],
+        description: "Files",
+        group: "Storage",
+      })
+      ._unsafeUnwrap().secret;
+    expect(proposal).toMatchObject({
+      key: "atlas",
+      description: "",
+      group: "",
+      pending: { key: "atlas-next", description: "Files", group: "Storage" },
+    });
+    expect(runtimeSecret("atlas")).toEqual(original);
+    expect(
+      secret.declare({ key: "atlas-next", mode: "reveal", hosts: [] }).isErr(),
+    ).toBe(true);
+    secret.approve(proposal)._unsafeUnwrap();
+    expect(runtimeSecret("atlas-next")).toMatchObject({
+      value: "sample-value",
+      hosts: ["files.example.com"],
+    });
+    expect(runtimeSecret("atlas-next")?.placeholder).not.toBe(
+      original?.placeholder,
+    );
+    expect(await secretRuntime.prepare({ TOKEN: "atlas" })).toMatchObject({
+      error: { type: "SECRET_UNKNOWN" },
+    });
+    expect(
+      secret.declare({ key: "atlas", mode: "reveal", hosts: [] }).isErr(),
+    ).toBe(true);
+  });
+
+  it("reports withdrawal when an immediate edit supersedes a pending rename", () => {
+    const { secret } = getContainer().cradle;
+    declare("sample", "reveal", []);
+    setValue("sample", "sample-value");
+    const policy = { key: "sample", mode: "reveal" as const, hosts: [] };
+    const rename = secret
+      .declare({ ...policy, newKey: "renamed" })
+      ._unsafeUnwrap();
+    expect(
+      secret.declare({ ...policy, description: "New name" })._unsafeUnwrap(),
+    ).toMatchObject({
+      outcome: "updated-and-withdrawn",
+      secret: { key: "sample", description: "New name", pending: null },
+    });
+    expect(secret.approve(rename.secret).isErr()).toBe(true);
+  });
+
+  it("rejects collisions and retires empty names immediately", () => {
+    const { secret } = getContainer().cradle;
+    declare("first", "reveal", []);
+    declare("second", "reveal", []);
+    const rename = (newKey: string) =>
+      secret.declare({ key: "first", newKey, mode: "reveal", hosts: [] });
+    expect(rename("second").isErr()).toBe(true);
+    expect(rename("bad key").isErr()).toBe(true);
+    expect(rename("third")._unsafeUnwrap().secret.key).toBe("third");
+    expect(rename("fourth").isErr()).toBe(true);
+    expect(secret.remove("third")._unsafeUnwrap()).toBeNull();
+    for (const key of ["first", "third"])
+      expect(secret.declare({ key, mode: "reveal", hosts: [] }).isErr()).toBe(
+        true,
+      );
+  });
+
+  it("deletes a populated secret only on approval, freeing a slot but not its key", () => {
+    const { secret } = getContainer().cradle;
+    declare("token", "reveal", []);
+    setValue("token", "test-value");
+    for (let index = 1; index < SECRETS_MAX; index++)
+      declare(`other-${String(index)}`, "reveal", []);
+    const before = secret.list().find((row) => row.key === "token");
+    if (!before) throw new Error("Missing token");
+    const pending = secret.remove("token")._unsafeUnwrap();
+    if (!pending) throw new Error("Expected pending deletion");
+    expect(pending.pending?.delete).toBe(true);
+    expect(runtimeSecret("token")?.value).toBe("test-value");
+    expect(secret.approve(before).isErr()).toBe(true);
+    secret.reject(pending)._unsafeUnwrap();
+    expect(secret.approve(pending).isErr()).toBe(true);
+    const again = secret.remove("token")._unsafeUnwrap();
+    if (!again) throw new Error("Expected pending deletion");
+    expect(secret.approve(again)._unsafeUnwrap()).toBeNull();
+    expect(runtimeSecret("token")).toBeUndefined();
+    expect(
+      secret.declare({ key: "token", mode: "reveal", hosts: [] }).isErr(),
+    ).toBe(true);
+    expect(declare("another", "reveal", []).outcome).toBe("created");
+  });
+
+  it("covers nested wildcards but not their parent or a sibling suffix", () => {
+    declare("a", "inject", ["*.example.com"]);
+    setValue("a", "sample-value");
+    for (const host of ["example.com", "fakeexample.com", "*.fakeexample.com"])
+      expect(declare("a", "inject", [host]).outcome).toBe("proposed");
+    expect(
+      declare("a", "inject", ["*.sub.example.com", "api.example.com"]).outcome,
+    ).toBe("updated-and-withdrawn");
+    expect(
+      declare("a", "inject", ["api.example.com"]).secret.pending,
+    ).toBeNull();
+    expect(declare("a", "inject", ["*.example.com"]).outcome).toBe("proposed");
+  });
+
+  it("isolates proposals from active values and redacts before approval", () => {
+    const { secret, secretRuntime, database } = getContainer().cradle;
+    const first = declare("api", "reveal", []).secret;
+    const value = "sample-proposed-token";
+    const pending = secret
+      .proposeValue({ ...first, value, source: "command" })
+      ._unsafeUnwrap();
+    expect(runtimeSecret("api")?.value).toBeUndefined();
+    expect(secretRuntime.redactions().has(value)).toBe(true);
+    expect(
+      JSON.stringify(database.select().from(secretTable).get()),
+    ).not.toContain(value);
+    expect(JSON.stringify(secret.list())).not.toContain(value);
+    expect(pending.pending?.source).toBe("command");
+    const active = secret.approve(pending)._unsafeUnwrap();
+    expect(
+      secret.proposeValue({ ...first, value, source: "command" }),
+    ).toMatchObject({
+      error: { type: "SECRET_CHANGED" },
+    });
+    if (!active) throw new Error("Missing token");
+    const replacement = secret
+      .proposeValue({ ...active, value: "another-value", source: "generate" })
+      ._unsafeUnwrap();
+    expect(runtimeSecret("api")?.value).toBe(value);
+    secret.reject(replacement)._unsafeUnwrap();
+    expect(secret.approve(replacement).isErr()).toBe(true);
+    expect(
+      database.select().from(secretTable).get()?.encryptedProposal,
+    ).toBeNull();
+    expect(runtimeSecret("api")?.value).toBe(value);
+  });
+
+  it("invalidates the agent proposal on manual entry even if an approval dialog remains open", () => {
+    const { secret, database } = getContainer().cradle;
+    const first = declare("api", "reveal", []).secret;
+    const pending = secret
+      .proposeValue({
+        ...first,
+        value: "example-command-output",
+        source: "command",
+      })
+      ._unsafeUnwrap();
+    const manual = secret
+      .setValue({ ...pending, value: "example-manual-input" })
+      ._unsafeUnwrap();
+    expect(manual.pending).toBeNull();
+    expect(secret.approve(pending)).toMatchObject({
+      error: { type: "SECRET_CHANGED" },
+    });
+    expect(runtimeSecret("api")?.value).toBe("example-manual-input");
+    expect(
+      database.select().from(secretTable).get()?.encryptedProposal,
+    ).toBeNull();
+  });
+
   it("rejects a proposal and cancels it on redeclaring the active policy", () => {
     declare("a", "inject", ["api.example.com"]);
     setValue("a", "token-value");

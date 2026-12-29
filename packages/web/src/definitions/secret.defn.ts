@@ -10,10 +10,25 @@ export const SECRET_DESCRIPTION_MAX_LENGTH = 200;
 export const SECRET_VALUE_MIN_LENGTH = 8;
 export const SECRET_VALUE_MAX_BYTES = 8 * 1024;
 
-export const SecretPolicyDto = z.object({
+export function secretHostCovered(host: string, patterns: string[]) {
+  return patterns.some(
+    (pattern) =>
+      pattern === host ||
+      (pattern.startsWith("*.") && host.endsWith(pattern.slice(1))),
+  );
+}
+
+export const SecretProposal = z.object({
+  key: z.string(),
+  description: z.string(),
+  group: z.string(),
+  delete: z.boolean(),
+  source: z.enum(["generate", "command"]).nullable(),
   mode: SecretMode,
   hosts: z.array(z.string()),
 });
+
+export type SecretProposal = z.infer<typeof SecretProposal>;
 
 export const SecretDto = z.object({
   id: z.string(),
@@ -25,7 +40,7 @@ export const SecretDto = z.object({
   hosts: z.array(z.string()),
   valueSet: z.boolean(),
   valueSetAt: z.date().nullable(),
-  pending: SecretPolicyDto.nullable(),
+  pending: SecretProposal.nullable(),
 });
 export type SecretDto = z.infer<typeof SecretDto>;
 

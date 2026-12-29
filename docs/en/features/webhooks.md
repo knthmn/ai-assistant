@@ -14,7 +14,7 @@ Ask the assistant to react to events from a service, for example "Tell me when a
 
 When you set up the webhook in the service's website and the service gives you a signing secret, enter it in Settings > Triggers under the webhook. Settings never shows it again. Then tell the assistant that it is done.
 
-Settings > Triggers lists the webhooks with their address, purpose, request count and last request. You can copy an address, enter or delete a signing secret, and delete a webhook. A deleted address stops working at once.
+Open a webhook under Settings > Triggers for its address, purpose, request count and last request. For more than 10 webhooks, search by name or purpose, or select Missing secret to find webhooks that need a signing secret. You can copy an address, enter or delete a signing secret, and delete a webhook. A deleted address stops working at once.
 
 ## How it works
 

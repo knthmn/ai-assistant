@@ -33,7 +33,7 @@ test.describe("Model settings", () => {
     await waitForHydration(page);
     await expect(notice).toBeVisible();
     await notice.click();
-    await expect(page).toHaveURL("/settings/general");
+    await expect(page).toHaveURL("/settings/models");
     await waitForHydration(page);
 
     for (const [name, value] of [
@@ -103,7 +103,7 @@ test.describe("Model settings", () => {
     await expect(page.getByRole("textbox").first()).toBeVisible();
     await expect(notice).toHaveCount(0);
 
-    await page.goto("/settings/general");
+    await page.goto("/settings/models");
     await waitForHydration(page);
     await page.getByRole("button", { name: "Edit Groq" }).click();
     const dialog = page.getByRole("dialog", { name: "Groq" });

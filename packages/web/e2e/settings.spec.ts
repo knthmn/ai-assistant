@@ -21,7 +21,7 @@ test.describe("Web search settings", () => {
     await page.goto("/settings/general");
     await waitForHydration(page);
     const provider = page.getByRole("combobox", {
-      name: "Default search provider",
+      name: "Search with",
     });
     await expect(provider).toHaveText("Exa");
     await expect(
@@ -38,7 +38,7 @@ test.describe("Web search settings", () => {
       "••••••••",
     );
 
-    await chooseOption(page, "Default search provider", "Brave");
+    await chooseOption(page, "Search with", "Brave");
     await expect(
       page.getByText("Brave search needs an API key."),
     ).toBeVisible();
@@ -69,7 +69,7 @@ test.describe("Web search settings", () => {
       page.getByText("Brave search needs an API key."),
     ).toBeVisible();
 
-    await chooseOption(page, "Default search provider", "Exa");
+    await chooseOption(page, "Search with", "Exa");
     await expect(
       page.getByText("A key is saved. Leave this blank to keep it."),
     ).toBeVisible();

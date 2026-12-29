@@ -154,6 +154,40 @@ describe("SecretRuntime", () => {
     expect(resolver).toHaveBeenCalledWith("oauth:mail/1", true);
   });
 
+  it("does not prepare an old key retired during an OAuth refresh", async () => {
+    const sourced = new SecretRuntime();
+    const original = {
+      key: "original",
+      mode: "reveal" as const,
+      hosts: [],
+      placeholder: "AIA_SECRET_1",
+      value: "example-value",
+    };
+    sourced.publish([original]);
+    sourced.publish(
+      [
+        {
+          ...original,
+          key: "oauth:mail/1",
+          mode: "inject",
+          placeholder: "AIA_SECRET_2",
+          oauth: { accountId: "test", allowReveal: true },
+        },
+      ],
+      "oauth",
+    );
+    sourced.setOAuthResolver(() => {
+      sourced.publish([{ ...original, key: "renamed" }]);
+      return Promise.resolve(ok(undefined));
+    });
+    expect(
+      await sourced.prepare({
+        API: "original",
+        MAIL: { oauth: "oauth:mail/1", mode: "reveal" },
+      }),
+    ).toEqual(err({ type: "SECRET_UNKNOWN", data: { key: "original" } }));
+  });
+
   it("rejects reconnect and unapproved reveal before invoking the resolver", async () => {
     const sourced = new SecretRuntime();
     const resolver = vi.fn(() => Promise.resolve(ok(undefined)));
