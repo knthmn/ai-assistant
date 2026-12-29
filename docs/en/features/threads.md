@@ -10,7 +10,7 @@ The chat has a main thread and threads for separate topics. It is still one assi
 
 ## How to use it
 
-Main is the chat page. A thread opens next to main when the screen is wide enough for two chats and the browser is closed. Otherwise it replaces main.
+Main is the chat page. A thread opens next to main when the screen is wide enough to show both at full width and the browser is closed. Otherwise it replaces main. Collapsing the sidebar leaves more width for this.
 
 The sidebar lists the open threads, unread threads first. On a phone, the sidebar is in the menu. You can collapse the sidebar to icons. Then the title of the chat opens the thread list. On a phone, the title of a thread does the same. **All threads** opens the full list, with the archived threads in a collapsed section.
 

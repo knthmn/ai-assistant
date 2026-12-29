@@ -6,9 +6,13 @@ const COOKIE = "sidebar-collapsed";
 const MAX_AGE_SECONDS = 31_536_000;
 const listeners = new Set<() => void>();
 
-const readCollapsed = createIsomorphicFn()
+function readCollapsed(): boolean {
+  return document.cookie.split("; ").includes(`${COOKIE}=1`);
+}
+
+const readInitialCollapsed = createIsomorphicFn()
   .server(() => getCookie(COOKIE) === "1")
-  .client(() => document.cookie.split("; ").includes(`${COOKIE}=1`));
+  .client(readCollapsed);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -18,7 +22,7 @@ function subscribe(listener: () => void) {
 }
 
 export function useSidebarCollapsed(): boolean {
-  return useSyncExternalStore(subscribe, readCollapsed, readCollapsed);
+  return useSyncExternalStore(subscribe, readCollapsed, readInitialCollapsed);
 }
 
 export function setSidebarCollapsed(collapsed: boolean) {

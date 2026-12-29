@@ -15,6 +15,7 @@ import { clearShownNotifications, pushSupport } from "@/lib/push";
 import { BrowserPanel } from "../-browser/BrowserPanel";
 import { useBrowserOpen, useChatCovered } from "../-browser/browserPanelState";
 import { visiblePageHeading } from "../-frame/pageHeading";
+import { useSidebarCollapsed } from "../-frame/sidebarState";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
@@ -45,6 +46,7 @@ export function ChatLayout() {
   const browserOpen = useBrowserOpen();
   const covered = useChatCovered();
   const split = useSplitChat();
+  const collapsed = useSidebarCollapsed();
   const threads = useQuery(threadsOptions);
   const main = useInfiniteQuery(messagesOptions(MAIN_THREAD));
   const mainMessages = threadMessages(main.data);
@@ -144,7 +146,9 @@ export function ChatLayout() {
             className={cn(
               "min-w-0 flex-1",
               panelOpen ? "hidden" : "flex",
-              panelOpen && !browserOpen && "split:flex",
+              panelOpen &&
+                !browserOpen &&
+                (collapsed ? "split-collapsed:flex" : "split:flex"),
             )}
           >
             <ChatPane
@@ -158,7 +162,8 @@ export function ChatLayout() {
               inert={covered}
               className={cn(
                 "flex min-w-0 flex-1",
-                !browserOpen && "split:border-s",
+                !browserOpen &&
+                  (collapsed ? "split-collapsed:border-s" : "split:border-s"),
               )}
             >
               <Outlet />

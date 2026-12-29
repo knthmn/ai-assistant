@@ -99,7 +99,10 @@ test.describe("Chat threads", () => {
     await waitForHydration(page);
 
     await openThreadList(page);
-    await page.getByRole("link", { name: "New thread" }).click();
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: "New thread" })
+      .click();
     await sendInThread(page, "Plan the trip");
 
     await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
@@ -349,7 +352,7 @@ test.describe("Chat threads on a wide screen", () => {
 });
 
 test.describe("Chat threads on a screen too narrow for two chats", () => {
-  test.use({ viewport: { width: 1903, height: 800 } });
+  test.use({ viewport: { width: 2079, height: 800 } });
 
   test("shows the thread in place of main", async ({ page }) => {
     const title = `Single ${randomUUID().slice(0, 8)}`;
@@ -368,32 +371,37 @@ test.describe("Chat threads on a screen too narrow for two chats", () => {
   });
 });
 
-test.describe("Chat threads on a screen wide enough for two chats", () => {
-  test.use({ viewport: { width: 1904, height: 1080 } });
+for (const { sidebar, width } of [
+  { sidebar: "expanded", width: 2080 },
+  { sidebar: "collapsed", width: 1872 },
+]) {
+  test.describe(`Two chats with the sidebar ${sidebar}`, () => {
+    test.use({ viewport: { width, height: 1080 } });
 
-  test("shows main and the thread side by side", async ({ page }) => {
-    const title = `Split ${randomUUID().slice(0, 8)}`;
-    const threadId = seedThread(title);
-    const text = `Beside the thread ${randomUUID().slice(0, 8)}`;
-    seedMessage(text);
-    await page.goto(`/threads/${threadId}`);
-    await waitForHydration(page);
+    test("shows main and the thread side by side at full width", async ({
+      page,
+    }) => {
+      const title = `Split ${randomUUID().slice(0, 8)}`;
+      const threadId = seedThread(title);
+      const text = `Beside the thread ${randomUUID().slice(0, 8)}`;
+      seedMessage(text);
+      await page.goto(`/threads/${threadId}`);
+      await waitForHydration(page);
+      const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+      await (sidebar === "collapsed" ? collapse.click() : collapse.hover());
 
-    const heading = page.getByRole("heading", { name: title });
-    await expect(heading).toBeVisible();
-    await expect(page.getByText(text)).toBeVisible();
-    const mainBox = await page
-      .locator("[data-chat-sheets] > div")
-      .first()
-      .boundingBox();
-    const panelBox = await page
-      .locator("[data-chat-sheets] > div")
-      .last()
-      .boundingBox();
-    expect(mainBox?.width).toBeGreaterThanOrEqual(800);
-    expect(panelBox?.width).toBeGreaterThanOrEqual(800);
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByText(text)).toBeVisible();
+      const chats = page.locator("[data-chat-sheets] > div");
+      expect((await chats.first().boundingBox())?.width).toBeGreaterThanOrEqual(
+        896,
+      );
+      expect((await chats.last().boundingBox())?.width).toBeGreaterThanOrEqual(
+        896,
+      );
+    });
   });
-});
+}
 
 test.describe("Chat menu item", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
