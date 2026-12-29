@@ -127,3 +127,21 @@ export function matchesMail(
       ))
   );
 }
+
+const HEADER_MAX_LENGTH = 1000;
+export function shorten(mail: MailSummary): MailSummary {
+  const cut = (text: string) => {
+    const line = text.replaceAll(/\s+/gu, " ").trim();
+    return line.length > HEADER_MAX_LENGTH
+      ? `${line.slice(0, HEADER_MAX_LENGTH)}…`
+      : line;
+  };
+  return {
+    ...mail,
+    from: cut(mail.from),
+    to: cut(mail.to),
+    cc: cut(mail.cc),
+    subject: cut(mail.subject),
+    preview: cut(mail.preview),
+  };
+}

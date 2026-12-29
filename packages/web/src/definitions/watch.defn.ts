@@ -1,7 +1,14 @@
 import * as z from "zod";
 
-import { connectionProviders } from "./connection.defn.ts";
+import {
+  connectionProviders,
+  type ConnectionProvider,
+} from "./connection.defn.ts";
 
+export const watchableProviders: readonly ConnectionProvider[] = [
+  "google",
+  "outlook",
+];
 export const WATCH_CHECK_MINUTES = 5;
 export const WATCH_CHECK_INTERVAL_MS = WATCH_CHECK_MINUTES * 60 * 1000;
 export const WATCHES_MAX = 100;
@@ -11,7 +18,14 @@ export const WATCH_FILTER_VALUES_MAX = 50;
 export const WATCH_FILTER_VALUE_MAX_LENGTH = 254;
 
 export const watchEvents = ["mail.new"] as const;
-export const watchProblems = ["signin", "client", "read", "folder"] as const;
+export const watchProblems = [
+  "signin",
+  "client",
+  "read",
+  "folder",
+  "expired",
+  "approval",
+] as const;
 export const pushProblems = ["topic", "account"] as const;
 
 const filterValues = z
@@ -69,6 +83,7 @@ export type WatchSourceDto = z.infer<typeof WatchSourceDto>;
 export const WatchListDto = z.object({
   watches: z.array(WatchDto),
   sources: z.array(WatchSourceDto),
+  delayedOutlook: z.array(z.string()).optional(),
 });
 export type WatchListDto = z.infer<typeof WatchListDto>;
 

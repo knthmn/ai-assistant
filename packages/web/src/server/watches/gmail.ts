@@ -6,7 +6,7 @@ import {
 } from "@/server/connections/clients/contracts";
 import { googleApi, segment } from "@/server/connections/clients/googleApi";
 import type { MailSummary } from "@/server/database/watch.schema";
-import { addresses, matchesMail } from "@/server/watches/mailFilters";
+import { addresses, matchesMail, shorten } from "@/server/watches/mailFilters";
 import {
   type ActiveWatch,
   PositionExpiredError,
@@ -15,7 +15,6 @@ import {
 } from "@/server/watches/provider";
 
 const EXCLUDED_LABELS = ["DRAFT", "SENT", "SPAM", "TRASH"];
-const HEADER_MAX_LENGTH = 1000;
 const PAGE_SIZE = 100;
 export const INBOX = { id: "INBOX", name: "Inbox" };
 
@@ -88,23 +87,6 @@ function summary(raw: z.output<typeof Metadata>): MailSummary {
     subject: header("subject"),
     receivedAt: raw.internalDate,
     preview: raw.snippet,
-  };
-}
-
-function shorten(mail: MailSummary): MailSummary {
-  const cut = (text: string) => {
-    const line = text.replaceAll(/\s+/gu, " ").trim();
-    return line.length > HEADER_MAX_LENGTH
-      ? `${line.slice(0, HEADER_MAX_LENGTH)}…`
-      : line;
-  };
-  return {
-    ...mail,
-    from: cut(mail.from),
-    to: cut(mail.to),
-    cc: cut(mail.cc),
-    subject: cut(mail.subject),
-    preview: cut(mail.preview),
   };
 }
 
@@ -263,13 +245,16 @@ export const gmailWatches: WatchProvider = {
       }
     } while (pageToken !== undefined);
   },
-  async register(request, topic) {
+};
+
+export const gmailPush = {
+  async register(request: ProviderRequest, topic: string) {
     await api(request)("watch", z.unknown(), {
       method: "POST",
       body: { topicName: topic },
     });
   },
-  async unregister(request) {
+  async unregister(request: ProviderRequest) {
     await api(request)("stop", z.unknown(), { method: "POST" });
   },
 };

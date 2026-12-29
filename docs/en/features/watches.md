@@ -1,6 +1,6 @@
 ---
 title: Watches
-description: How new mail wakes the assistant, the watch tool, filters, faster delivery with Google Cloud Pub/Sub, and what happens to missed mail. Read before creating or changing a watch.
+description: How Gmail and Outlook wake the assistant, the watch tool, filters, faster delivery and what happens to missed mail. Read before creating or changing a watch.
 order: 16
 ---
 
@@ -10,11 +10,14 @@ A watch wakes the assistant when new mail matches its filters, for example an in
 
 ## How to use it
 
-Connect a [Google account](connections.md) with Read on. Then ask the assistant, for example "When an invoice from my energy company arrives, note the amount and the due date."
+Connect a [Google or Outlook account](connections.md) with Read on. Then ask the assistant, for example "When an invoice from my energy company arrives, note the amount and the due date."
 
 Settings > Triggers lists the watches. Open one for its account, filters, instruction and last match, or to delete it. To change one, ask the assistant. Watches with a problem come first and say how to fix it.
 
-Mail is checked every {{watches.interval}}. For faster delivery, open the account in Settings > Account and Secrets and select Set up faster delivery. The dialog shows the steps in Google Cloud. This needs an app address that Google can reach over public HTTPS. The {{watches.interval}} check continues, because Google can delay or drop notifications.
+Mail is checked every {{watches.interval}}. For faster delivery the provider needs to reach the app over public HTTPS. The regular check continues because providers can delay or drop notifications.
+
+- Gmail: open the account in Settings > Account and Secrets and select Set up faster delivery. The dialog shows the steps in Google Cloud.
+- Outlook: setup is automatic. Microsoft reports an average delay under a minute and a maximum of three minutes. If the provider cannot reach the app, Settings shows that mail is checked every {{watches.interval}}.
 
 ## How it works
 
@@ -33,7 +36,7 @@ The app keeps at most {{watches.max}} watches. It adds an entry to [Activity](ac
 
 All filters that are set must match. Each has at most {{watches.filterValuesMax}} values, and one matching value is enough.
 
-- `folder`: one Gmail label. The default is the inbox.
+- `folder`: one Gmail label or Outlook folder, without subfolders. The default is the inbox. For Outlook, use the full path or `folder:<id>` from `mail_search` with `labels`.
 - `from` and `to`: an address, or a domain such as `example.com` with its subdomains. `to` also covers Cc. Display names are ignored.
 - `subject`: words or phrases. Upper and lower case are ignored.
 
@@ -49,19 +52,27 @@ If the assistant is busy, the wake waits until its current run ends. It keeps th
 
 ### Pauses and missed mail
 
-- Lost sign-in, or a rejected client: the watches of the account pause. They catch up after you fix it.
+- Lost sign-in, a rejected client, an expired Microsoft secret or missing administrator approval: the watches of the account pause. They catch up after you fix it.
 - Read is off: the watches pause. Mail that arrives in that time is skipped.
 - The folder was deleted: the watch pauses until the assistant sets another folder.
 - The account is disconnected: its watches are deleted.
 - The app was not running: it catches up when it starts.
 
-If Google no longer has the history since the last check, the app continues from the current state. It wakes the assistant once with the missed period, so that the assistant can tell you. Google usually keeps the history for at least a week.
+If the provider no longer has the history since the last check, the app continues from the current state. It wakes the assistant once with the missed period, so that the assistant can tell you. Google usually keeps the history for at least a week.
 
 ### Faster delivery
+
+#### Gmail
 
 Google Cloud Pub/Sub sends a notification to `ORIGIN/api/webhooks/gmail/<connection>` when the mailbox changes. The app accepts it only with a token that Google signed for this address and the service account in Settings. The notification only starts a check. Nothing in it reaches the assistant. The app renews the registration at Google every day and ends it with the last watch of the account.
 
 If Google rejects the topic or uses another service account, Settings shows that faster delivery stopped.
+
+#### Outlook
+
+The app subscribes to new mail in each watched folder and renews the subscription daily. Microsoft sends notifications to `ORIGIN/api/webhooks/outlook/<connection>`. The app checks the subscription ID and a secret that it gave Microsoft for that subscription. Only the app's own check of the folder can trigger a wake. It checks again on a missed notification and replaces lost subscriptions.
+
+Outlook can return at most 5,000 messages in a filtered check. If more messages arrive between checks, the watch can miss some. The app requests stable message IDs. Moving mail to a separate archive mailbox can still change the ID.
 
 ## Security
 

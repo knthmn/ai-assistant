@@ -338,10 +338,30 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
           <Trans>Paused. Sign in to the account again.</Trans>
         </Attention>
       );
+    case "expired":
+      return (
+        <Attention>
+          <Trans>Paused. Replace the expired Microsoft client secret.</Trans>
+        </Attention>
+      );
+    case "approval":
+      return (
+        <Attention>
+          <Trans>
+            Paused. An administrator must approve the Microsoft app.
+          </Trans>
+        </Attention>
+      );
     case "client":
       return (
         <Attention>
-          <Trans>Paused. Google rejected the client of this account.</Trans>
+          {watch.connection.provider === "outlook" ? (
+            <Trans>
+              Paused. Microsoft rejected the client of this account.
+            </Trans>
+          ) : (
+            <Trans>Paused. Google rejected the client of this account.</Trans>
+          )}
         </Attention>
       );
     case "read":

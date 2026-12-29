@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { v7 } from "uuid";
 
 import { WATCH_CHECK_INTERVAL_MS } from "@/definitions/watch.defn";
@@ -17,6 +17,8 @@ import {
   watchSourceTable,
   watchTable,
 } from "@/server/database/watch.schema";
+import { gmailPush } from "@/server/watches/gmail";
+import { syncOutlookSubscriptions } from "@/server/watches/outlookSubscriptions";
 import {
   PositionExpiredError,
   type WatchProvider,
@@ -53,6 +55,9 @@ export class WatchCheckService {
   >();
   #running = new Map<string, Promise<void>>();
   #again = new Set<string>();
+  #updating = new Map<string, Promise<void>>();
+  #pending = new Set<string>();
+  #retry = new Map<string, { revision: number; at: number }>();
   #stop = new AbortController();
   constructor(private deps: Cradle) {}
 
@@ -73,7 +78,11 @@ export class WatchCheckService {
   }
 
   public async whenIdle(): Promise<void> {
-    while (this.#running.size > 0) await Promise.all(this.#running.values());
+    while (this.#running.size > 0 || this.#updating.size > 0)
+      await Promise.all([
+        ...this.#running.values(),
+        ...this.#updating.values(),
+      ]);
   }
 
   public request(id: string): void {
@@ -88,7 +97,8 @@ export class WatchCheckService {
     );
   }
 
-  public notified(id: string): void {
+  public notified(id: string, lifecycle = false): void {
+    if (lifecycle) this.#retry.delete(id);
     if (this.#stop.signal.aborted) return;
     const push = this.#pushes.get(id) ?? { at: 0, timer: undefined };
     this.#pushes.set(id, push);
@@ -110,14 +120,20 @@ export class WatchCheckService {
 
   public async unregister(id: string): Promise<void> {
     const { database } = this.deps;
-    if (watchSource(database, id)?.registeredAt == null) return;
+    const source = watchSource(database, id);
+    if (!source) return;
     const signal = AbortSignal.timeout(UNREGISTER_TIMEOUT_MS);
     const ended = this.exclusive(id, async () => {
       const connection = watchConnections(database).get(id);
       if (connection === undefined) return;
-      const { provider, request } = this.#client(connection, signal);
+      const { request } = this.#client(connection, signal);
       try {
-        await provider.unregister(request);
+        if (connection.provider === "outlook") {
+          this.#retry.delete(id);
+          this.#pending.delete(id);
+          await this.#updating.get(id);
+          await syncOutlookSubscriptions(this.deps, request, id, [], signal);
+        } else if (source.registeredAt) await gmailPush.unregister(request);
       } catch (error) {
         this.#logError(error, id, "Could not end mail notifications");
       }
@@ -157,6 +173,48 @@ export class WatchCheckService {
     }
   }
 
+  #updateSubscriptions(id: string) {
+    this.#pending.add(id);
+    if (this.#updating.has(id)) return;
+    this.#updating.set(
+      id,
+      this.#maintain(id)
+        .catch((error: unknown) => {
+          if (!this.#stop.signal.aborted)
+            this.#logError(error, id, "Could not update mail notifications");
+        })
+        .finally(() => {
+          this.#updating.delete(id);
+          if (this.#pending.delete(id) && !this.#stop.signal.aborted)
+            this.#updateSubscriptions(id);
+        }),
+    );
+  }
+
+  async #maintain(id: string) {
+    this.#pending.delete(id);
+    const { database } = this.deps;
+    const connection = watchConnections(database).get(id);
+    const source = watchSource(database, id);
+    if (!connection || connection.problem || !source) return;
+    const retry = this.#retry.get(id);
+    if (retry?.revision === source.revision && retry.at > Date.now()) return;
+    this.#retry.set(id, {
+      revision: source.revision,
+      at: Date.now() + WATCH_CHECK_INTERVAL_MS,
+    });
+    const signal = this.#stop.signal;
+    const { request } = this.#client(connection, signal);
+    const failed = await syncOutlookSubscriptions(
+      this.deps,
+      request,
+      id,
+      watchesOf(database, id),
+      signal,
+    );
+    if (!failed) this.#retry.delete(id);
+  }
+
   async #check(id: string): Promise<void> {
     const { database } = this.deps;
     const connection = watchConnections(database).get(id);
@@ -170,7 +228,8 @@ export class WatchCheckService {
     const client = this.#client(connection, this.#stop.signal);
     const watches = watchesOf(database, id);
     try {
-      await this.#syncPush(client, source, watches.length > 0);
+      if (connection.provider === "outlook") this.#updateSubscriptions(id);
+      else await this.#syncPush(client, source, watches.length > 0);
     } catch (error) {
       this.#logError(error, id, "Could not end mail notifications");
     }
@@ -225,7 +284,6 @@ export class WatchCheckService {
     const { database, watchDelivery } = this.deps;
     const now = new Date();
     const position = await client.provider.position(client.request);
-    const from = source.checkedAt ?? source.since ?? now;
     database.transaction(() => {
       if (
         !this.#move(source, {
@@ -239,19 +297,40 @@ export class WatchCheckService {
       this.#clearPending(
         watchesOf(database, source.integrationId).map((watch) => watch.id),
       );
-      database
-        .insert(watchEventTable)
-        .values({
-          id: v7(),
-          integrationId: source.integrationId,
-          watchId: null,
-          key: `gap:${String(from.getTime())}`,
-          data: { type: "gap", from: from.getTime(), to: now.getTime() },
-          createdAt: now,
-        })
-        .run();
+      this.#missed(source, now);
     });
     watchDelivery.notify();
+  }
+
+  #missed(source: WatchSourceRow, now: Date) {
+    const { database } = this.deps;
+    const from = source.checkedAt ?? source.since ?? now;
+    const key = `gap:${String(from.getTime())}`;
+    if (
+      database
+        .select({ id: watchEventTable.id })
+        .from(watchEventTable)
+        .where(
+          and(
+            isNull(watchEventTable.watchId),
+            eq(watchEventTable.integrationId, source.integrationId),
+            eq(watchEventTable.key, key),
+          ),
+        )
+        .get()
+    )
+      return;
+    database
+      .insert(watchEventTable)
+      .values({
+        id: v7(),
+        integrationId: source.integrationId,
+        watchId: null,
+        key,
+        data: { type: "gap", from: from.getTime(), to: now.getTime() },
+        createdAt: now,
+      })
+      .run();
   }
 
   #clearPending(ids: string[]): void {
@@ -272,6 +351,7 @@ export class WatchCheckService {
     const now = new Date();
     const stored = database.transaction(() => {
       if (!this.#move(source, { position: step.position })) return false;
+      if (step.missedUntil) this.#missed(source, step.missedUntil);
       if (step.final) this.#clearPending([...watches.keys()]);
       for (const { watchId, key, pending, mail } of step.appearances) {
         const marker = { watchId, fingerprint: fingerprint(key) };
@@ -339,7 +419,10 @@ export class WatchCheckService {
           .run();
       return true;
     });
-    if (stored && step.appearances.some((item) => item.mail !== null))
+    if (
+      stored &&
+      (step.missedUntil || step.appearances.some((item) => item.mail !== null))
+    )
       watchDelivery.notify();
     return stored;
   }
@@ -358,7 +441,7 @@ export class WatchCheckService {
   }
 
   async #syncPush(
-    { provider, request }: Client,
+    { request }: Client,
     source: WatchSourceRow,
     watched: boolean,
   ): Promise<void> {
@@ -366,7 +449,7 @@ export class WatchCheckService {
     const { integrationId, topic, registeredAt } = source;
     if (topic === null || !watched) {
       if (registeredAt === null) return;
-      await provider.unregister(request);
+      await gmailPush.unregister(request);
       updateSource(database, integrationId, { registeredAt: null });
       return;
     }
@@ -377,7 +460,7 @@ export class WatchCheckService {
     )
       return;
     try {
-      await provider.register(request, topic);
+      await gmailPush.register(request, topic);
       updateSource(database, integrationId, {
         registeredAt: new Date(),
         ...(source.pushProblem === "topic" ? { pushProblem: null } : {}),

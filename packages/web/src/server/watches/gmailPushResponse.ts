@@ -29,7 +29,7 @@ export async function gmailPushResponse({
   return empty(STATUS.accepted);
 }
 
-async function readLimited(
+export async function readLimited(
   body: AsyncIterable<Uint8Array> | null,
 ): Promise<string | undefined> {
   const chunks: Uint8Array[] = [];

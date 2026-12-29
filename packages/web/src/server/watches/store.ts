@@ -1,6 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 
-import type { WatchDto, watchProblems } from "@/definitions/watch.defn";
+import {
+  type WatchDto,
+  type watchProblems,
+  watchableProviders,
+} from "@/definitions/watch.defn";
 import { ClientError } from "@/server/connections/clients/contracts";
 import { providers } from "@/server/connections/providers";
 import type { Drizzle } from "@/server/database/database";
@@ -32,10 +36,13 @@ function connectionProblem(
   row: NonNullable<OAuthIntegrationRow["connection"]>,
   account: OAuthAccountRow,
 ): WatchConnection["problem"] {
+  if (account.lastError === "secret_expired") return "expired";
+  if (account.lastError === "admin_required") return "approval";
   if (account.lastError === "client_rejected") return "client";
   if (!row.access.read) return "read";
   if (
     account.status !== "connected" ||
+    account.encryptedAccessToken === null ||
     !providers[row.provider].granted(account.grantedScopes, "mail", "read")
   )
     return "signin";
@@ -58,7 +65,7 @@ export function watchConnections(
   return new Map(
     rows.flatMap(({ row, account }) =>
       row.connection === null ||
-      row.connection.provider !== "google" ||
+      !watchableProviders.includes(row.connection.provider) ||
       row.deletedAt !== null
         ? []
         : [

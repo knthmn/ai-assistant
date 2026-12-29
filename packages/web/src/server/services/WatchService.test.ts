@@ -375,7 +375,11 @@ describe("watches", () => {
     gmail.calls.length = 0;
     (await change({ action: "disconnect", watchCount: 1 }))._unsafeUnwrap();
     expect(gmail.calls[0]).toBe("POST stop");
-    expect(cradle.watch.list()).toEqual({ watches: [], sources: [] });
+    expect(cradle.watch.list()).toEqual({
+      watches: [],
+      sources: [],
+      delayedOutlook: [],
+    });
     expect(watchSource(cradle.database, id)).toBeUndefined();
     expect(activity()[0]).toBe(
       "Deleted the watch **Invoices** with its account.",

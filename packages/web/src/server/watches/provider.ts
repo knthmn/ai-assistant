@@ -14,6 +14,7 @@ export type ActiveWatch = {
 export type WatchStep = {
   position: string;
   final: boolean;
+  missedUntil?: Date;
   appearances: {
     watchId: string;
     key: string;
@@ -36,6 +37,4 @@ export type WatchProvider = {
     position: string,
     watches: readonly ActiveWatch[],
   ): AsyncGenerator<WatchStep>;
-  register(request: ProviderRequest, topic: string): Promise<void>;
-  unregister(request: ProviderRequest): Promise<void>;
 };

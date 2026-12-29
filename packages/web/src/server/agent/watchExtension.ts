@@ -25,6 +25,8 @@ const filter = (description: string) =>
     ),
   );
 const problems = {
+  expired: "Paused. The user must replace the expired secret in Settings.",
+  approval: "Paused. An administrator must approve the Microsoft app.",
   signin: "Paused. The user must sign in to the account again in Settings.",
   client: "Paused. The user must check the client ID and secret in Settings.",
   read: "Paused. Read is off. Only the user can turn it on in Settings.",
@@ -51,7 +53,7 @@ export function createWatchExtension(deps: {
           connection: Type.Optional(
             Type.String({
               description:
-                "Account reference from list_connections, such as google/1. It cannot be changed later.",
+                "Account reference from list_connections, such as google/1 or outlook/1. It cannot be changed later.",
             }),
           ),
           name: Type.Optional(
@@ -71,7 +73,8 @@ export function createWatchExtension(deps: {
           ),
           folder: Type.Optional(
             Type.String({
-              description: "One folder or label. Default: the inbox.",
+              description:
+                "One Gmail label or Outlook folder name, path or folder:<id> from mail_search. Default: the inbox. No subfolders.",
             }),
           ),
           from: filter(

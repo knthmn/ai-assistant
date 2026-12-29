@@ -60,6 +60,16 @@ test("rejects unsigned Gmail pushes and lets the user delete a paused watch", as
   const name = `Invoices ${id}`;
   try {
     seedWatch(database, id, name);
+    const url = `/api/webhooks/outlook/${id}`;
+    const challenge = await outside.post(
+      `${url}?validationToken=example%2Bvalue`,
+    );
+    expect(challenge.status()).toBe(200);
+    expect(await challenge.text()).toBe("example+value");
+    const forged = await outside.post(url, {
+      data: { value: [{ subscriptionId: id, clientState: randomUUID() }] },
+    });
+    expect(forged.status()).toBe(401);
     const response = await outside.post(`/api/webhooks/gmail/${id}`, {
       data: {},
     });

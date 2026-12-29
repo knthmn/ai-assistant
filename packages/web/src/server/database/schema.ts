@@ -21,6 +21,7 @@ import { pushDeviceTable } from "./push.schema";
 import { secretTable, retiredSecretKeyTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
 import {
+  outlookSubscriptionTable,
   watchAppearanceTable,
   watchEventTable,
   watchSourceTable,
@@ -49,6 +50,7 @@ export const schema = {
   setupToken: setupTokenTable,
   timer: timerTable,
   watch: watchTable,
+  outlookSubscription: outlookSubscriptionTable,
   watchAppearance: watchAppearanceTable,
   watchEvent: watchEventTable,
   watchSource: watchSourceTable,

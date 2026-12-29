@@ -61,7 +61,7 @@ export const watchSourceTable = snakeCase.table("watch_source", {
   topic: text(),
   serviceAccount: text(),
   registeredAt: integer({ mode: "timestamp_ms" }),
-  pushProblem: text({ enum: pushProblems }),
+  pushProblem: text({ enum: [...pushProblems, "outlook"] }),
 });
 
 export const watchAppearanceTable = snakeCase.table(
@@ -95,5 +95,29 @@ export const watchEventTable = snakeCase.table(
   (table) => [
     uniqueIndex("watch_event_key").on(table.watchId, table.key),
     index("watch_event_delivered_at").on(table.deliveredAt, table.id),
+  ],
+);
+
+export const outlookSubscriptionTable = snakeCase.table(
+  "outlook_subscription",
+  {
+    id: text().primaryKey(),
+    integrationId: text()
+      .notNull()
+      .references(() => watchSourceTable.integrationId, {
+        onDelete: "cascade",
+      }),
+    folder: text().notNull(),
+    stateDigest: text().notNull(),
+    renewAt: integer({ mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
+    replace: integer({ mode: "boolean" }).notNull(),
+    endpoint: text().notNull(),
+  },
+  (table) => [
+    uniqueIndex("outlook_subscription_folder").on(
+      table.integrationId,
+      table.folder,
+    ),
   ],
 );

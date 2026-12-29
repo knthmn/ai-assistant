@@ -22,7 +22,7 @@ import {
 } from "@/server/connections/providerRequest";
 import type { Cradle } from "@/server/cradle";
 import { watchSourceTable, watchTable } from "@/server/database/watch.schema";
-import { INBOX } from "@/server/watches/gmail";
+import { gmailPush } from "@/server/watches/gmail";
 import { gmailPushEndpoint } from "@/server/watches/gmailPushEndpoint";
 import { normalizePhrase, normalizeSender } from "@/server/watches/mailFilters";
 import { watchProviders } from "@/server/watches/providers";
@@ -80,21 +80,29 @@ export class WatchService {
           const connection = connections.get(row.integrationId);
           return connection === undefined ? [] : [watchDto(row, connection)];
         }),
-      sources: [...connections.keys()].map((connectionId) => {
-        const source = sources.get(connectionId);
-        return {
-          connectionId,
-          endpoint: gmailPushEndpoint(appOrigin, connectionId),
-          push:
-            source?.topic == null || source.serviceAccount === null
-              ? null
-              : {
-                  topic: source.topic,
-                  serviceAccount: source.serviceAccount,
-                  problem: source.pushProblem,
-                },
-        };
-      }),
+      delayedOutlook: [...sources.values()]
+        .filter((row) => row.pushProblem === "outlook")
+        .map((row) => row.integrationId),
+      sources: [...connections.values()]
+        .filter((item) => item.provider === "google")
+        .map(({ id: connectionId }) => {
+          const source = sources.get(connectionId);
+          return {
+            connectionId,
+            endpoint: gmailPushEndpoint(appOrigin, connectionId),
+            push:
+              source?.topic == null || source.serviceAccount === null
+                ? null
+                : {
+                    topic: source.topic,
+                    serviceAccount: source.serviceAccount,
+                    problem:
+                      source.pushProblem === "outlook"
+                        ? null
+                        : source.pushProblem,
+                  },
+          };
+        }),
     };
   }
 
@@ -114,10 +122,7 @@ export class WatchService {
     return this.#save(async () => {
       const { row } = authorize(this.deps, ref, "mail", ["read"]);
       const { provider, request } = this.#client(ref, signal);
-      const folder =
-        input.folder === undefined
-          ? INBOX
-          : await provider.folder(request, input.folder);
+      const folder = await provider.folder(request, input.folder ?? "Inbox");
       const position = await provider.position(request);
       return database.transaction((): Result<WatchDto, WatchError> => {
         authorize(this.deps, ref, "mail", ["read"]);
@@ -240,13 +245,14 @@ export class WatchService {
     const setup = PushSetup.safeParse(input);
     if (!setup.success) return err({ type: "PUSH_TOPIC_REJECTED" });
     const connection = watchConnections(database).get(connectionId);
-    if (connection === undefined) return err({ type: "CONNECTION_NOT_FOUND" });
+    if (connection?.provider !== "google")
+      return err({ type: "CONNECTION_NOT_FOUND" });
     const result = await watchCheck.exclusive(
       connectionId,
       async (): Promise<Result<void, PushError>> => {
         try {
-          const { provider, request } = this.#client(connection.ref);
-          await provider.register(request, setup.data.topic);
+          const { request } = this.#client(connection.ref);
+          await gmailPush.register(request, setup.data.topic);
         } catch (error) {
           if (isRejected(error)) return err({ type: "PUSH_TOPIC_REJECTED" });
           this.#logError(error, "Could not set up faster mail delivery");
@@ -270,6 +276,8 @@ export class WatchService {
 
   public removePush(connectionId: string): void {
     const { database, watchCheck } = this.deps;
+    if (watchConnections(database).get(connectionId)?.provider !== "google")
+      return;
     updateSource(database, connectionId, {
       topic: null,
       serviceAccount: null,
