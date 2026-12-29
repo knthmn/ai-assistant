@@ -18,6 +18,8 @@ export const WATCH_FOLDERS_MAX = 10;
 export const WATCH_FILTER_VALUES_MAX = 50;
 export const WATCH_FILTER_VALUE_MAX_LENGTH = 254;
 
+export const notionWatchEvents = ["notion.comment", "notion.edit"] as const;
+export type NotionWatchEvent = (typeof notionWatchEvents)[number];
 export const watchEvents = ["mail.new"] as const;
 export const watchProblems = [
   "signin",
