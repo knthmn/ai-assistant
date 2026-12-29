@@ -1,5 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { Markdown } from "@/components/Markdown";
 import { ComponentTestingProvider } from "@/components/testUtils";
@@ -10,6 +13,23 @@ function renderMarkdown(text: string) {
     wrapper: ComponentTestingProvider,
   }).container;
 }
+
+class FakeResizeObserver {
+  observe() {
+    return undefined;
+  }
+  disconnect() {
+    return undefined;
+  }
+}
+
+beforeAll(() => {
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("Markdown", () => {
   it("renders Markdown", () => {
@@ -99,6 +119,105 @@ describe("Markdown", () => {
     expect(math).toHaveLength(2);
     expect(container.querySelector(".katex-display")).not.toBeNull();
     expect(container.querySelector("p")).toHaveTextContent("Area");
+  });
+
+  it("renders math with the classes of the bundled KaTeX styles", () => {
+    const styles = readFileSync(
+      createRequire(import.meta.url).resolve("katex/dist/katex.min.css"),
+      "utf8",
+    );
+    const container = renderMarkdown("$$x_1^2$$");
+
+    const sizing = [...container.querySelectorAll(".katex [class]")]
+      .flatMap((element) => [...element.classList])
+      .filter((name) => name.endsWith("sizing"));
+    expect(sizing).not.toHaveLength(0);
+    for (const name of sizing) expect(styles).toContain(`.${name}.`);
+  });
+
+  it.each([undefined, { pattern: /flex/giu, current: false }])(
+    "marks number columns with the search highlight %o",
+    (highlight) => {
+      const { container } = render(
+        <Markdown
+          id="message"
+          text={"| Offer | Price |\n| --- | --- |\n| Flex | 12.50 |"}
+          highlight={highlight}
+        />,
+        { wrapper: ComponentTestingProvider },
+      );
+
+      expect(
+        [...container.querySelectorAll("td")].map((cell) =>
+          cell.hasAttribute("data-numeric"),
+        ),
+      ).toEqual([false, true]);
+    },
+  );
+
+  it("puts tables, code and block math in scrollers", () => {
+    const container = renderMarkdown(
+      "| A |\n| --- |\n| 1 |\n\n```\ncode\n```\n\n$$\nx\n$$",
+    );
+
+    expect(
+      [...container.querySelectorAll(".scroller")].map(
+        (scroller) =>
+          scroller.firstElementChild?.className ||
+          scroller.firstElementChild?.tagName,
+      ),
+    ).toEqual(["TABLE", "PRE", expect.stringContaining("katex-display")]);
+  });
+
+  it("scrolls an inline formula once its text block is too narrow", () => {
+    let blockWidth = 600;
+    const observers: { sync: () => void; targets: Element[] }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        targets: Element[] = [];
+        constructor(sync: () => void) {
+          observers.push({ sync, targets: this.targets });
+        }
+        observe(target: Element) {
+          this.targets.push(target);
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+      () => blockWidth,
+    );
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 500, 20),
+    );
+
+    const container = renderMarkdown("Inline **bold $$x^2$$** end.");
+    expect(screen.queryByRole("group", { name: "Formula" })).toBeNull();
+
+    blockWidth = 300;
+    const paragraph = container.querySelector("p");
+    act(() => {
+      for (const { sync, targets } of observers) {
+        if (paragraph !== null && targets.includes(paragraph)) sync();
+      }
+    });
+    expect(screen.getByRole("group", { name: "Formula" })).toHaveClass(
+      "scroller",
+    );
+    vi.restoreAllMocks();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  });
+
+  it("names the checkboxes of a task list", () => {
+    renderMarkdown("- [x] Order the disk\n- [ ] Copy the photos");
+
+    const [first, second] = screen.getAllByRole("checkbox", { name: "Done" });
+    expect(first).toBeChecked();
+    expect(second).not.toBeChecked();
   });
 
   it("keeps single dollars as text", () => {

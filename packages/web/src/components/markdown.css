@@ -1,0 +1,195 @@
+.scroller {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  outline: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-start, 0px),
+    black calc(100% - var(--fade-end, 0px)),
+    transparent
+  );
+}
+.scroller:is([data-more="start"], [data-more="both"]) {
+  --fade-start: var(--fade);
+}
+.scroller:is([data-more="end"], [data-more="both"]) {
+  --fade-end: var(--fade);
+}
+.scroller:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ring);
+  mask-image: none;
+}
+.scroller-bleed {
+  --fade: 1rem;
+  margin-inline: calc(-1 * var(--bleed, 0rem));
+  padding-inline: var(--bleed, 0rem);
+}
+
+.markdown {
+  overflow-wrap: break-word;
+
+  > :where(:not(:last-child)) {
+    margin-block-end: 0.75rem;
+  }
+  > :is(p, ul, ol, blockquote, h2, h3, h4) {
+    max-width: 44rem;
+  }
+  > * + :is(h2, h3, h4) {
+    margin-block-start: 1.5rem;
+  }
+
+  :is(h2, h3, h4, h5, h6) {
+    font-weight: 600;
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: 1.25rem;
+  }
+  h3 {
+    font-size: 1.0625rem;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  blockquote {
+    border-inline-start: 2px solid var(--border);
+    padding-inline-start: 0.75rem;
+    color: var(--muted-foreground);
+  }
+  hr {
+    margin-block: 1.25rem;
+  }
+
+  ul,
+  ol {
+    padding-inline-start: 1.25rem;
+  }
+  ul {
+    list-style: disc;
+  }
+  ol {
+    list-style: decimal;
+  }
+  li {
+    margin-block: 0.25rem;
+  }
+  li::marker {
+    color: var(--muted-foreground);
+  }
+
+  ul.contains-task-list {
+    padding-inline-start: 1.625rem;
+  }
+  ul > .task-list-item {
+    position: relative;
+    list-style: none;
+  }
+  .task-list-item input {
+    width: 1rem;
+    height: 1rem;
+  }
+  ul > .task-list-item > input,
+  ul > .task-list-item > p > input {
+    position: absolute;
+    inset-inline-start: -1.625rem;
+    top: 0.3rem;
+  }
+  ol > .task-list-item > input,
+  ol > .task-list-item > p > input {
+    margin-inline-end: 0.375rem;
+    vertical-align: -0.15em;
+  }
+  @media not (forced-colors: active) {
+    .task-list-item input {
+      appearance: none;
+      border: 1.5px solid var(--muted-foreground);
+      border-radius: 0.25rem;
+    }
+    .task-list-item input:checked {
+      background: var(--muted-foreground)
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5'%3E%3Cpath d='m3 8.5 3.2 3L13 4.8'/%3E%3C/svg%3E")
+        center / contain;
+    }
+    .task-list-item input:checked:is(.dark *) {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpath d='m3 8.5 3.2 3L13 4.8'/%3E%3C/svg%3E");
+    }
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+  :not(pre) > code {
+    border-radius: 0.25rem;
+    background: var(--secondary);
+    padding: 0.1em 0.3em;
+  }
+  pre {
+    width: max-content;
+    min-width: 100%;
+    padding: 0.75rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.55;
+  }
+  @media (pointer: coarse) {
+    pre {
+      padding-block: 0.95rem;
+    }
+  }
+
+  table {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  :is(th, td) {
+    --bleed: 0rem;
+    min-width: 13rem;
+    max-width: 28rem;
+    border-block-end: 1px solid var(--border);
+    padding-block: 0.5rem;
+    padding-inline-end: 0.875rem;
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  :is(th, td)[data-short] {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  :is(th, td)[data-numeric] {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  :is(th, td):last-child {
+    padding-inline-end: 0.25rem;
+  }
+  th {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+  tbody tr:last-child td {
+    border-block-end: 0;
+  }
+  @media (width < 48rem) {
+    :is(th, td)[data-short]:first-child:not([data-numeric]) {
+      min-width: 5.5rem;
+      white-space: normal;
+    }
+  }
+  @media (width >= 48rem) {
+    table {
+      font-size: 0.9375rem;
+    }
+    :is(th, td):not(:last-child) {
+      padding-inline-end: 1.25rem;
+    }
+  }
+}
