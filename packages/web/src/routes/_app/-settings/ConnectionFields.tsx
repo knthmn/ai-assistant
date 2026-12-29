@@ -1,4 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { cn } from "cn";
 import { CopyIcon, CheckIcon, ExternalLinkIcon } from "lucide-react";
 import { type RefObject, useId, useState, type ReactNode } from "react";
 
@@ -72,9 +73,11 @@ export function CopyValue({
 }
 export function GoogleLink({
   href,
+  inline = false,
   children,
 }: {
   href: string;
+  inline?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -82,7 +85,10 @@ export function GoogleLink({
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11"
+      className={cn(
+        "inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11",
+        inline && "pointer-coarse:-my-2.5",
+      )}
     >
       {children}
       <ExternalLinkIcon aria-hidden className="size-3.5" />
@@ -194,11 +200,13 @@ export function ClientFields({
 function Switch({
   label,
   help,
+  warning,
   checked,
   set,
 }: {
   label: string;
   help: string;
+  warning?: ReactNode;
   checked: boolean;
   set: (value: boolean) => void;
 }) {
@@ -209,7 +217,7 @@ function Switch({
         <Checkbox
           checked={checked}
           onCheckedChange={set}
-          aria-describedby={id}
+          aria-describedby={warning ? `${id} ${id}-warning` : id}
         />
         {label}
       </label>
@@ -219,6 +227,11 @@ function Switch({
       >
         {help}
       </span>
+      {warning !== undefined && (
+        <div className="ps-6.5 empty:hidden" role="status" id={`${id}-warning`}>
+          {warning}
+        </div>
+      )}
     </div>
   );
 }
@@ -226,10 +239,12 @@ export function AccessFields({
   value,
   set,
   retained,
+  watches = 0,
 }: {
   value: ConnectionAccess;
   set: (value: ConnectionAccess) => void;
   retained: boolean;
+  watches?: number | null;
 }) {
   const { t } = useLingui();
   return (
@@ -242,6 +257,24 @@ export function AccessFields({
           set={(read) => {
             set({ ...value, read });
           }}
+          warning={
+            value.read || watches === 0 ? null : watches === null ? (
+              <Attention>
+                <Trans>
+                  Watches pause while Read is off. Mail from that time is
+                  skipped.
+                </Trans>
+              </Attention>
+            ) : (
+              <Attention>
+                <Plural
+                  value={watches}
+                  one="# watch pauses while Read is off. Mail from that time is skipped."
+                  other="# watches pause while Read is off. Mail from that time is skipped."
+                />
+              </Attention>
+            )
+          }
         />
         <Switch
           label={t`Change`}

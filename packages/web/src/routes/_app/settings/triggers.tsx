@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getI18n } from "@/lib/lingui";
 
 import { TimersSection } from "../-settings/TimersSection";
+import { WatchesSection } from "../-settings/WatchesSection";
 import { WebhooksSection } from "../-settings/WebhooksSection";
 
 export const Route = createFileRoute("/_app/settings/triggers")({
@@ -16,6 +17,7 @@ export const Route = createFileRoute("/_app/settings/triggers")({
 function TriggersSettings() {
   return (
     <>
+      <WatchesSection />
       <TimersSection />
       <WebhooksSection />
     </>
