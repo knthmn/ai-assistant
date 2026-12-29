@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { CopyIcon, CheckIcon, ExternalLinkIcon } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { type RefObject, useId, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -95,12 +95,14 @@ export function ClientFields({
   clientId,
   setClientId,
   setEntered,
+  secretInput,
 }: {
   connection: ConnectionDto | undefined;
   redirectUri: string;
   clientId: string;
   setClientId: (next: string) => void;
   setEntered: (value: boolean) => void;
+  secretInput: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useLingui();
   const id = useId();
@@ -127,7 +129,7 @@ export function ClientFields({
         <Input
           id={`${id}-secret`}
           type="password"
-          name="clientSecret"
+          ref={secretInput}
           autoComplete="new-password"
           data-1p-ignore
           data-bwignore
