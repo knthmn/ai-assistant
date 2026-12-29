@@ -6,7 +6,7 @@ import {
 } from "@/server/connections/clients/contracts";
 import { googleApi, segment } from "@/server/connections/clients/googleApi";
 import type { MailSummary } from "@/server/database/watch.schema";
-import { matchesMail } from "@/server/watches/mailFilters";
+import { addresses, matchesMail } from "@/server/watches/mailFilters";
 import {
   type ActiveWatch,
   PositionExpiredError,
@@ -176,6 +176,7 @@ async function appearancesOf(
       (label) => labels.has(label) || raw.labelIds.includes(label),
     );
     const mail = summary(raw);
+    const senders = addresses(mail.from);
     for (const watch of watches) {
       if (
         BigInt(position) <= BigInt(watch.startPosition) ||
@@ -189,7 +190,10 @@ async function appearancesOf(
         key: id,
         pending,
         mail:
-          !pending && !excluded && matchesMail(watch.filters, mail)
+          !pending &&
+          !excluded &&
+          !senders.includes(watch.account.toLowerCase()) &&
+          matchesMail(watch.filters, mail)
             ? shorten(mail)
             : null,
       });

@@ -67,7 +67,12 @@ function mailbox(text: string): string {
   const end = text.indexOf(">", start);
   const address =
     start < 0 ? text : text.slice(start + 1, end < 0 ? undefined : end);
-  return address.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const trimmed =
+    at < 0
+      ? address.trim()
+      : `${address.slice(0, at).trim()}@${address.slice(at + 1).trim()}`;
+  return trimmed.toLowerCase();
 }
 
 export function addresses(header: string): string[] {

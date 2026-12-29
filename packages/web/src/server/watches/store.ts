@@ -44,6 +44,7 @@ function connectionProblem(
 
 export function watchConnections(
   database: Drizzle,
+  id?: string,
 ): Map<string, WatchConnection> {
   const rows = database
     .select({ row: oauthIntegrationTable, account: oauthAccountTable })
@@ -52,6 +53,7 @@ export function watchConnections(
       oauthAccountTable,
       eq(oauthAccountTable.integrationId, oauthIntegrationTable.id),
     )
+    .where(id === undefined ? undefined : eq(oauthIntegrationTable.id, id))
     .all();
   return new Map(
     rows.flatMap(({ row, account }) =>

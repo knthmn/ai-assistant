@@ -189,6 +189,7 @@ export class WatchCheckService {
         id: watch.id,
         filters: watch.filters,
         startPosition: watch.startPosition,
+        account: connection.account,
         pending: (key: string) =>
           database
             .select({ pending: appearance.pending })
