@@ -129,12 +129,26 @@ describe("activityRouter", () => {
     ).toEqual([expected]);
   });
 
+  it("returns the overview", async () => {
+    const failure = append("Could not complete", { level: "failure" });
+    const work = append("Completed");
+
+    expect(
+      await call(
+        activityRouter.overview,
+        { problemsSince: new Date(0) },
+        context(),
+      ),
+    ).toEqual({ failures: 1, warnings: 0, problems: [failure], work: [work] });
+  });
+
   it("strips undeclared service fields from list and search output", async () => {
     const entry = {
       id: "0195f4b0-8c00-7000-8000-000000000001",
       level: "info" as const,
       text: "Completed",
       threadId: null,
+      threadRecorded: true,
       createdAt: new Date(),
       sourceId: "must-not-leak",
     };

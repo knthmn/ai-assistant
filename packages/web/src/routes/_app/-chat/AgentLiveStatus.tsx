@@ -1,14 +1,15 @@
 import { useLingui as useLinguiCore } from "@lingui/react";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { cn } from "cn";
-import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { UpdateNotice } from "@/components/layout/notice";
 import type {
   AgentDetailDto,
   AgentLiveStatusDto,
 } from "@/definitions/agentStatus.defn";
+import { useAgo } from "@/lib/useAgo";
+import { useFullTime } from "@/lib/useFullTime";
 
 import {
   holdStoppedAgents,
@@ -16,6 +17,7 @@ import {
   retryLiveStatus,
   useLiveStatus,
 } from "./liveStatusStore";
+import { ThreadPlace } from "./ThreadPlace";
 
 export type AgentRow = { agent: AgentLiveStatusDto; stopped: boolean };
 
@@ -158,10 +160,33 @@ function DetailText({ detail }: { detail: AgentDetailDto }) {
   }
 }
 
-function AgentStatusRow({ row: { agent, stopped } }: { row: AgentRow }) {
+function AgentOrigin({ agent }: { agent: AgentLiveStatusDto }) {
+  const started = useAgo()(agent.startedAt);
+  const fullTime = useFullTime();
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs/5 text-muted-foreground">
+      <ThreadPlace threadId={agent.threadId} link />
+      <time
+        dateTime={agent.startedAt.toISOString()}
+        title={fullTime(agent.startedAt)}
+        className="whitespace-nowrap"
+      >
+        <Trans>Started {started}</Trans>
+      </time>
+    </p>
+  );
+}
+
+function AgentStatusRow({
+  row: { agent, stopped },
+  overview,
+}: {
+  row: AgentRow;
+  overview: boolean;
+}) {
   const { title, step, detail, reporting } = agent;
   return (
-    <li className="flex gap-2.5 text-sm">
+    <li className={cn("flex gap-2.5 text-sm", overview && "py-3")}>
       <span className="flex h-5 w-4 shrink-0 items-center">
         {!stopped && <WorkingRing />}
       </span>
@@ -202,14 +227,20 @@ function AgentStatusRow({ row: { agent, stopped } }: { row: AgentRow }) {
             </>
           )}
         </p>
+        {overview && <AgentOrigin agent={agent} />}
       </div>
     </li>
   );
 }
 
-function AssistantRow() {
+function AssistantRow({ overview }: { overview: boolean }) {
   return (
-    <li className="flex items-center gap-2.5 text-sm text-muted-foreground">
+    <li
+      className={cn(
+        "flex items-center gap-2.5 text-sm",
+        overview ? "py-3 font-medium" : "text-muted-foreground",
+      )}
+    >
       <WorkingRing />
       <Trans>Assistant is working…</Trans>
     </li>
@@ -219,9 +250,11 @@ function AssistantRow() {
 export function AgentStatusList({
   rows,
   assistant,
+  overview = false,
 }: {
   rows: readonly AgentRow[];
   assistant: boolean;
+  overview?: boolean;
 }) {
   const [pointerInside, setPointerInside] = useState(false);
   const [focusInside, setFocusInside] = useState(false);
@@ -230,7 +263,7 @@ export function AgentStatusList({
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <ul
-      className="flex flex-col gap-3"
+      className={cn("flex flex-col", overview ? "divide-y" : "gap-3")}
       onPointerEnter={() => {
         setPointerInside(true);
       }}
@@ -244,10 +277,11 @@ export function AgentStatusList({
         setFocusInside(false);
       }}
     >
+      {assistant && overview && <AssistantRow overview />}
       {rows.map((row) => (
-        <AgentStatusRow key={row.agent.id} row={row} />
+        <AgentStatusRow key={row.agent.id} row={row} overview={overview} />
       ))}
-      {assistant && <AssistantRow />}
+      {assistant && !overview && <AssistantRow overview={false} />}
     </ul>
   );
 }
@@ -312,44 +346,18 @@ export function LiveStatusLost({
   onRetry?: (() => void) | undefined;
   announced?: boolean;
 }) {
-  const { i18n } = useLinguiCore();
   const { updatedAt, retrying } = useLiveStatus();
-  const time =
-    updatedAt === undefined
-      ? undefined
-      : new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
-          updatedAt,
-        );
   return (
-    <div
-      role={announced ? "alert" : undefined}
-      className="flex min-h-11 items-center justify-between gap-3 text-sm"
-    >
-      <p className="flex min-w-0 items-center gap-1.5 text-warning-foreground">
-        <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />
-        <span>
-          {time === undefined ? (
-            <Trans>Not connected.</Trans>
-          ) : (
-            <Trans>Not connected. Last updated {time}.</Trans>
-          )}
-        </span>
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        isPending={retrying}
-        className="relative shrink-0 pointer-coarse:h-11 [&>svg]:absolute"
-        onClick={() => {
-          onRetry?.();
-          retryLiveStatus();
-        }}
-      >
-        <span className={cn(retrying && "opacity-0")}>
-          <Trans>Try again</Trans>
-        </span>
-      </Button>
-    </div>
+    <UpdateNotice
+      announced={announced}
+      lost
+      updatedAt={updatedAt}
+      retrying={retrying}
+      onRetry={() => {
+        onRetry?.();
+        retryLiveStatus();
+      }}
+    />
   );
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Activity
-description: The record of the assistant's work in Monitoring > Activity, its levels and how it differs from the chat.
+description: The Monitoring page, with what the assistant and its agents do now and the record of its finished work, its levels and how it differs from the chat.
 order: 5
 ---
 
@@ -10,7 +10,17 @@ The assistant records the work it did in Monitoring > Activity, separate from th
 
 ## How to use it
 
-Open Monitoring > Activity. The page shows the newest entries first and updates live. It has a Minimum level filter and shows Info and above by default. Select Detail and above to see verbose entries. Search covers all levels unless you select Warning and above or Failed only.
+Monitoring opens on **Overview**. It shows:
+
+- Now: what the assistant and each agent are doing, with the task, the current step, the tool activity, a link to the [thread](threads.md) and the start time. An agent whose work belongs to no thread shows "No thread". This includes work you asked for in Main chat. A [waiting result](agents.md) appears separately as "Result on its way" and does not count as current work.
+- Warnings and failures, last 7 days: how many there are, and the newest five.
+- Latest work: the newest five entries for completed work.
+
+**Activity** shows all entries by day, newest first, 20 per page. Each row shows the first lines, the level unless the work was completed, the time and the thread. Select an entry to read its full text. Close it or go back to return to the same place in the list.
+
+The list hides skipped entries until you choose "All entries" in the Show filter. Search uses the same filters, so it does not cover skipped entries by default. When nothing matches, the page offers to include them. The Time filter limits the list to the last hour, 24 hours, 7 days or 30 days.
+
+New entries appear at the top. While you read further down or have an entry open, the list stays still and shows "Show new entries". When the connection is lost, the page says when its information was last updated.
 
 You can ask the assistant what it did, for example "What did you do with the GitHub webhook yesterday?". It searches the activity to answer.
 
@@ -18,12 +28,12 @@ You can ask the assistant what it did, for example "What did you do with the Git
 
 The assistant writes one short Markdown summary per task or workflow with the `log_activity` tool. It does not log each step or routine reads. Each entry has one level, from low to high:
 
-- verbose (shown as Detail): why the assistant took no action on a background input, for example an email that needed nothing,
-- info: completed work or meaningful background work,
+- verbose (shown as Skipped): why the assistant took no action on a background input, for example an email that needed nothing,
+- info (shown without a level): completed work or meaningful background work,
 - warning: partly done, or something to look at,
 - failure (shown as Failed): the workflow did not complete.
 
-Each new entry also stores the [thread](threads.md) with your message that the work was used to respond to, or none, for example for scheduled work. Older entries have none.
+Each new entry also stores the [thread](threads.md) with your message that the work was used to respond to, or none, for example for scheduled work. Entries without a thread show "No thread". Entries show nothing when the thread was not recorded: entries from before threads were stored, and the notes about keeping the machine awake and moving messages.
 
 When a warning or a failure needs you now, the assistant also sends an attention message in the chat. For a background input that needs no action, the assistant can finish without an entry.
 

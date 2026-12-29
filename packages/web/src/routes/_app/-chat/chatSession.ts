@@ -9,6 +9,7 @@ import {
 } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { clearActivityViews } from "../-monitoring/activityViews";
 import { clearLiveStatus } from "./liveStatusStore";
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -598,4 +599,5 @@ export function clearChatSession() {
   streamEndedAt = undefined;
   scrollPositions.clear();
   bottomInsets.clear();
+  clearActivityViews();
 }

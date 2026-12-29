@@ -1,10 +1,23 @@
-import { and, desc, eq, gte, inArray, lt, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
 import {
+  ACTIVITY_OVERVIEW_LIMIT,
   ACTIVITY_TEXT_MAX_LENGTH,
   type ActivityDto,
+  type ActivityOverviewDto,
+  type ActivityOverviewInput,
   type ActivityPageDto,
   type ActivityQuery,
   type ActivitySearchDto,
@@ -22,6 +35,7 @@ const activityColumns = {
   level: activityTable.level,
   text: activityTable.text,
   threadId: activityTable.threadId,
+  threadRecorded: activityTable.threadRecorded,
   createdAt: activityTable.createdAt,
 };
 
@@ -60,6 +74,7 @@ export class ActivityService {
         level: input.level,
         text: text.value,
         threadId: input.threadId ?? null,
+        threadRecorded: input.threadId !== undefined,
         sourceId: input.sourceId ?? null,
       })
       .onConflictDoNothing({ target: activityTable.sourceId })
@@ -106,6 +121,40 @@ export class ActivityService {
     return {
       entries: rows.slice(0, query.limit).map(toDto),
       hasMore: rows.length > query.limit,
+    };
+  }
+
+  public overview({
+    problemsSince,
+  }: ActivityOverviewInput): ActivityOverviewDto {
+    const { database } = this.deps;
+    const isProblem = and(
+      inArray(activityTable.level, levelsAtLeast("warning")),
+      gte(activityTable.createdAt, problemsSince),
+    );
+    const newest = (filter: SQL | undefined) =>
+      database
+        .select(activityColumns)
+        .from(activityTable)
+        .where(filter)
+        .orderBy(desc(activityTable.id))
+        .limit(ACTIVITY_OVERVIEW_LIMIT)
+        .all()
+        .map(toDto);
+    const counts = new Map(
+      database
+        .select({ level: activityTable.level, count: count() })
+        .from(activityTable)
+        .where(isProblem)
+        .groupBy(activityTable.level)
+        .all()
+        .map((row) => [row.level, row.count]),
+    );
+    return {
+      failures: counts.get("failure") ?? 0,
+      warnings: counts.get("warning") ?? 0,
+      problems: newest(isProblem),
+      work: newest(eq(activityTable.level, "info")),
     };
   }
 
@@ -176,6 +225,7 @@ function toDto(row: ActivityRow): ActivityDto {
     level: row.level,
     text: row.text,
     threadId: row.threadId,
+    threadRecorded: row.threadRecorded,
     createdAt: row.createdAt,
   };
 }

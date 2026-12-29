@@ -28,6 +28,7 @@ test.describe("Accessibility", () => {
     { name: "notes", path: "/behavior/notes" },
     { name: "skills", path: "/behavior/skills" },
     { name: "browser", path: "/?browser=true" },
+    { name: "monitoring overview", path: "/monitoring/overview" },
     { name: "activity", path: "/monitoring/activity" },
   ]);
 });

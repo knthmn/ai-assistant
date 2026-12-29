@@ -1,15 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CHAT_STREAM_HEARTBEAT_MS } from "@/definitions/message.defn";
 import { client } from "@/lib/orpc";
+
+import { LOST_AFTER_MS } from "../-chat/liveStatusStore";
 
 export const activityQueryKey = ["activity"] as const;
 export const RECONNECT_DELAY_MS = 2000;
 export const STALL_TIMEOUT_MS = CHAT_STREAM_HEARTBEAT_MS * 3;
 
-export function useActivityStream() {
+export type ActivityConnection = {
+  lost: boolean;
+  heardAt: number | undefined;
+  reconnect: () => void;
+};
+
+export function useActivityStream(): ActivityConnection {
   const queryClient = useQueryClient();
+  const [connection, setConnection] = useState<
+    Pick<ActivityConnection, "lost" | "heardAt">
+  >({ lost: false, heardAt: undefined });
+  const reconnectRef = useRef<() => void>(undefined);
 
   useEffect(() => {
     const stop = new AbortController();
@@ -17,6 +29,25 @@ export function useActivityStream() {
     let wake: (() => void) | undefined;
     let skipWait = false;
     let knownLatestId: string | null | undefined;
+    let heardAt: number | undefined;
+    let lostTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function stopLostTimer() {
+      clearTimeout(lostTimer);
+      lostTimer = undefined;
+    }
+    function startLostTimer() {
+      lostTimer ??= setTimeout(() => {
+        setConnection({ lost: true, heardAt });
+      }, LOST_AFTER_MS);
+    }
+    function heard() {
+      heardAt = Date.now();
+      stopLostTimer();
+      setConnection((previous) =>
+        previous.lost ? { lost: false, heardAt: undefined } : previous,
+      );
+    }
 
     function invalidate() {
       void queryClient.invalidateQueries({ queryKey: activityQueryKey });
@@ -32,8 +63,12 @@ export function useActivityStream() {
     function hidden() {
       return document.visibilityState === "hidden";
     }
+    function handleOffline() {
+      attempt.abort();
+    }
     function handleVisibilityChange() {
       if (hidden()) {
+        stopLostTimer();
         attempt.abort();
       } else {
         reconnectNow();
@@ -62,6 +97,7 @@ export function useActivityStream() {
           await waitBeforeReconnect();
           continue;
         }
+        startLostTimer();
         attempt = new AbortController();
         const current = attempt;
         const forwardStop = () => {
@@ -82,6 +118,7 @@ export function useActivityStream() {
               current.abort();
             }, STALL_TIMEOUT_MS);
             opened = true;
+            heard();
             if (event.type === "ready") {
               if (knownLatestId !== event.latestId) invalidate();
               knownLatestId = event.latestId;
@@ -98,6 +135,7 @@ export function useActivityStream() {
         clearTimeout(watchdog);
         stop.signal.removeEventListener("abort", forwardStop);
         if (stop.signal.aborted) return;
+        if (!hidden()) startLostTimer();
         if (ended && opened) skipWait = true;
         if (skipWait) {
           skipWait = false;
@@ -109,11 +147,20 @@ export function useActivityStream() {
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", reconnectNow);
+    window.addEventListener("offline", handleOffline);
+    reconnectRef.current = reconnectNow;
     void listen();
     return () => {
+      stopLostTimer();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", reconnectNow);
+      window.removeEventListener("offline", handleOffline);
       stop.abort();
     };
   }, [queryClient]);
+
+  const reconnect = useCallback(() => {
+    reconnectRef.current?.();
+  }, []);
+  return { ...connection, reconnect };
 }
