@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { eq } from "drizzle-orm";
 
 import {
@@ -156,7 +158,7 @@ export function seedGoogleConnection(
     id,
     key: `connection:${ref}`,
     configuration: googleConfiguration,
-    clientSecret: "example-key",
+    clientSecret: randomUUID(),
     scopes: requestPermissions(access),
   });
   cradle.database
