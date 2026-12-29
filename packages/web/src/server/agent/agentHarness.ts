@@ -32,7 +32,6 @@ import {
   rewindChatHistory,
   rootWorking,
   sameAgentState,
-  agentsWorking,
 } from "@/server/agent/agentState";
 import { readAgentStatuses } from "@/server/agent/agentStatuses";
 import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
@@ -296,7 +295,6 @@ export function createAgentHarness(options: {
       const { placed: _placed, ...chat } = history.progress;
       return {
         working: view === undefined ? false : rootWorking(view),
-        agentsWorking: graph === undefined ? 0 : agentsWorking(graph, root.id),
         ...chat,
       };
     };

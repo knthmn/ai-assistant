@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { AgentLiveStatusDto } from "./agentStatus.defn";
 import {
   AttachmentDto,
   FILE_MAX_BYTES,
@@ -114,11 +115,9 @@ export type ChatStreamInput = z.infer<typeof ChatStreamInput>;
 
 export const AgentStatus = z.object({
   working: z.boolean(),
-  agents: z.number().int().nonnegative(),
+  agents: z.array(AgentLiveStatusDto).nullable(),
 });
 export type AgentStatus = z.infer<typeof AgentStatus>;
-
-export const IDLE_AGENT_STATUS: AgentStatus = { working: false, agents: 0 };
 
 export const MessageReadDto = z.object({ id: z.uuid(), readAt: z.date() });
 export type MessageReadDto = z.infer<typeof MessageReadDto>;
@@ -158,5 +157,6 @@ export type ChatEventDto = z.infer<typeof ChatEventDto>;
 export const ChatSummaryDto = z.object({
   mainUnread: z.boolean(),
   threads: z.array(ThreadSummaryDto).optional(),
+  status: AgentStatus,
 });
 export type ChatSummaryDto = z.infer<typeof ChatSummaryDto>;

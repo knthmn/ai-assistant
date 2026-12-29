@@ -12,6 +12,7 @@ import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import {
   AgentLiveStatusService,
   LIVE_STATUS_REFRESH_MS,
+  LIVE_STATUS_RETRY_MS,
 } from "@/server/services/AgentLiveStatusService";
 import { agentStateStub } from "@/server/testUtils";
 
@@ -88,7 +89,18 @@ describe("AgentLiveStatusService", () => {
     current = [];
     work();
     await vi.advanceTimersByTimeAsync(LIVE_STATUS_REFRESH_MS);
-    expect(seen).toEqual([[status], []]);
+    expect(seen).toEqual([[], [status], []]);
+  });
+
+  it("lists nothing known until a read succeeds, and retries the first read", async () => {
+    current = [status];
+    fail = true;
+    await service.start();
+    expect(service.list()).toBeNull();
+
+    fail = false;
+    await vi.advanceTimersByTimeAsync(LIVE_STATUS_RETRY_MS);
+    expect(service.list()).toEqual([status]);
   });
 
   it("keeps the last statuses when a read fails and stops watching", async () => {

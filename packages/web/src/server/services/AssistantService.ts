@@ -8,11 +8,7 @@ import {
 } from "@earendil-works/pi-durable/tools";
 import { err, ok, type Result } from "neverthrow";
 
-import {
-  type AgentStatus,
-  IDLE_AGENT_STATUS,
-  type MessageDto,
-} from "@/definitions/message.defn";
+import { type AgentStatus, type MessageDto } from "@/definitions/message.defn";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
@@ -72,7 +68,8 @@ export const SANDBOX_RECOVERED_TEXT =
 export class AssistantService {
   #started: Promise<void> | undefined;
   #isStarted = false;
-  #status: AgentStatus = IDLE_AGENT_STATUS;
+  #working = false;
+  #watchingAgents = false;
   #lastPlaced: string | undefined;
   #watchingSandbox = false;
   constructor(private deps: Cradle) {}
@@ -95,6 +92,12 @@ export class AssistantService {
           this.#onAgentState(state);
         });
         this.#onAgentState(this.deps.agent.state(), true);
+        if (!this.#watchingAgents) {
+          this.#watchingAgents = true;
+          this.deps.agentLiveStatus.watch(() => {
+            this.#publishStatus();
+          });
+        }
         void this.deps.agentLiveStatus.start();
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
@@ -103,6 +106,7 @@ export class AssistantService {
       })
       .catch((error: unknown) => {
         this.#started = undefined;
+        this.#publishStatus();
         this.deps.logger.error({ err: error }, "Could not start the agent");
       });
     return this.#started;
@@ -329,7 +333,12 @@ export class AssistantService {
   }
 
   public status(): AgentStatus {
-    return this.#status;
+    return {
+      working: this.#working,
+      agents:
+        this.deps.agentLiveStatus.list() ??
+        (this.#started === undefined ? [] : null),
+    };
   }
 
   #onAgentState(state: AgentState, initial = false) {
@@ -344,17 +353,13 @@ export class AssistantService {
         );
       }
     }
-    if (
-      state.working === this.#status.working &&
-      state.agentsWorking === this.#status.agents
-    ) {
-      return;
-    }
-    this.#status = {
-      working: state.working,
-      agents: state.agentsWorking,
-    };
-    this.deps.chatEvents.publish("chat", { type: "status", ...this.#status });
+    if (state.working === this.#working) return;
+    this.#working = state.working;
+    this.#publishStatus();
+  }
+
+  #publishStatus() {
+    this.deps.chatEvents.publish("chat", { type: "status" });
   }
 
   public async replyTo(message: MessageDto): Promise<void> {

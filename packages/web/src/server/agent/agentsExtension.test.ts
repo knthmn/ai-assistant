@@ -1845,6 +1845,68 @@ describe("agent extension", () => {
       message: "Do it",
     };
 
+    it("keeps the start time while instructions join the work, and renews it for new work", async () => {
+      let gate = Promise.withResolvers<undefined>();
+      child = async () => {
+        await gate.promise;
+        return answer("done");
+      };
+      scriptMain({
+        ask: { ...start, message: `${"x".repeat(115)}hunter2 ends here` },
+        more: { action: "send", name: "job", message: "Also this" },
+        next: { action: "send", name: "job", message: "Next week" },
+      });
+      const root = await open(new MemoryStorage());
+      const record = async () =>
+        (await harness?.snapshot(AgentsDoc, root.id, context))?.agents[0];
+      await say(root, "ask");
+      await expect.poll(() => childRequests.length).toBe(1);
+      const first = await record();
+      expect(first?.workStartedAt).toBeDefined();
+      expect(first?.firstTask).not.toContain("hunt");
+
+      await say(root, "more");
+      expect((await record())?.workStartedAt).toBe(first?.workStartedAt);
+
+      gate.resolve(undefined);
+      await expect.poll(() => threadOf(root)).toEqual([]);
+      gate = Promise.withResolvers<undefined>();
+      await say(root, "next");
+      expect((await record())?.workStartedAt).toBeGreaterThan(
+        first?.workStartedAt ?? Number.POSITIVE_INFINITY,
+      );
+      gate.resolve(undefined);
+    });
+
+    it("rejects a message with the thread action", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      child = async () => {
+        await gate.promise;
+        return answer("done");
+      };
+      scriptMain({
+        ask: { ...start, thread: FLIGHTS_THREAD },
+        move: {
+          action: "thread",
+          name: "job",
+          thread: "none",
+          message: "Also this",
+        },
+      });
+      const root = await open(new MemoryStorage());
+      await say(root, "ask");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await say(root, "move");
+
+      expect((await toolResults(root)).at(-1)).toContain(
+        "thread takes no message.",
+      );
+      expect(await threadOf(root)).toEqual([
+        { name: "job", threadId: FLIGHTS_THREAD },
+      ]);
+      gate.resolve(undefined);
+    });
+
     it("moves a scheduled agent to the thread of a message that steers it, without a second agent", async () => {
       const gate = Promise.withResolvers<undefined>();
       child = async () => {

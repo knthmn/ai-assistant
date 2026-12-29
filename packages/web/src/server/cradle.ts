@@ -50,6 +50,7 @@ import type { WebTransport } from "@/server/web/transport";
 export type ChatSignal =
   | { type: "messageAdded" }
   | { type: "threads" }
+  | { type: "status" }
   | { type: "updated"; messageId: string }
   | {
       type: "moved";
@@ -57,10 +58,7 @@ export type ChatSignal =
       from: ThreadRef[];
       to: ThreadRef;
     }
-  | Extract<
-      ChatEventDto,
-      { type: "status" | "replyFailed" | "read" | "linkPreview" }
-    >;
+  | Extract<ChatEventDto, { type: "replyFailed" | "read" | "linkPreview" }>;
 
 export type Cradle = {
   logger: Logger;

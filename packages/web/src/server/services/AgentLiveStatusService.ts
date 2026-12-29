@@ -3,9 +3,10 @@ import { redactErrorForLog } from "@/server/agent/redaction";
 import type { Cradle } from "@/server/cradle";
 
 export const LIVE_STATUS_REFRESH_MS = 250;
+export const LIVE_STATUS_RETRY_MS = 5000;
 
 export class AgentLiveStatusService {
-  #statuses: AgentLiveStatusDto[] = [];
+  #statuses: AgentLiveStatusDto[] | null = null;
   #listeners = new Set<(statuses: AgentLiveStatusDto[]) => void>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<void> | undefined;
@@ -28,7 +29,7 @@ export class AgentLiveStatusService {
     this.#timer = undefined;
   }
 
-  public list(): AgentLiveStatusDto[] {
+  public list(): AgentLiveStatusDto[] | null {
     return this.#statuses;
   }
 
@@ -39,12 +40,12 @@ export class AgentLiveStatusService {
     };
   }
 
-  public refresh() {
+  public refresh(delay = LIVE_STATUS_REFRESH_MS) {
     if (this.#timer !== undefined) return;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       void this.update();
-    }, LIVE_STATUS_REFRESH_MS);
+    }, delay);
     this.#timer.unref();
   }
 
@@ -75,6 +76,9 @@ export class AgentLiveStatusService {
         { err: redactErrorForLog(this.deps.redactor, error) },
         "Could not read the live status of the agents",
       );
+      if (this.#statuses === null && this.#unwatch !== undefined) {
+        this.refresh(LIVE_STATUS_RETRY_MS);
+      }
       return;
     }
     if (JSON.stringify(next) === JSON.stringify(this.#statuses)) return;

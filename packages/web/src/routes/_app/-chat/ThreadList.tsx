@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { textLinkClass } from "@/components/ui/text-link";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { ThreadMark, useWorkingThreads } from "./AgentLiveStatus";
 import { ThreadActions } from "./ThreadActions";
-import { ThreadTitle, UnreadDot } from "./ThreadTitle";
+import { ThreadTitle } from "./ThreadTitle";
 
 const SECTION_CLASS =
   "flex h-8 items-center gap-1 px-3 text-xs font-medium text-muted-foreground";
@@ -23,6 +24,7 @@ export function ThreadList({
   threads: readonly ThreadSummaryDto[];
 }) {
   const { t } = useLingui();
+  const working = useWorkingThreads();
   const [showArchived, setShowArchived] = useState(false);
   const open = threads.filter((thread) => thread.archivedAt === null);
   const archived = threads.filter((thread) => thread.archivedAt !== null);
@@ -48,7 +50,7 @@ export function ThreadList({
           <span className="truncate" title={thread.title || undefined}>
             <ThreadTitle title={thread.title} />
           </span>
-          {thread.unread && <UnreadDot />}
+          <ThreadMark working={working.has(thread.id)} unread={thread.unread} />
         </Link>
         <ThreadActions thread={thread} onArchiveChange={restoreFocus} />
       </li>

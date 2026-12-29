@@ -7,7 +7,6 @@ import type {
 
 export type AgentState = {
   working: boolean;
-  agentsWorking: number;
   lastPlacedChatMessageId: string | undefined;
   awaitingReply: boolean;
   replyReminded: boolean;
@@ -15,7 +14,6 @@ export type AgentState = {
 
 export const IDLE_AGENT_STATE: AgentState = {
   working: false,
-  agentsWorking: 0,
   lastPlacedChatMessageId: undefined,
   awaitingReply: false,
   replyReminded: false,
@@ -43,15 +41,6 @@ export function workingConversations(graph: TaskGraph): Set<ConversationId> {
       .filter((node) => CONVERSATION_TASK_KINDS.has(node.kind))
       .map((node) => node.conversationId),
   );
-}
-
-export function agentsWorking(
-  graph: TaskGraph,
-  rootId: ConversationId,
-): number {
-  const conversations = workingConversations(graph);
-  conversations.delete(rootId);
-  return conversations.size;
 }
 
 function isReplyResult(entry: EntryRecord): boolean {
@@ -163,7 +152,6 @@ export function rewindChatHistory(
 export function sameAgentState(a: AgentState, b: AgentState): boolean {
   return (
     a.working === b.working &&
-    a.agentsWorking === b.agentsWorking &&
     a.lastPlacedChatMessageId === b.lastPlacedChatMessageId &&
     a.awaitingReply === b.awaitingReply &&
     a.replyReminded === b.replyReminded

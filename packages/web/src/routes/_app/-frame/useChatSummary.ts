@@ -1,13 +1,23 @@
 import { useEffect } from "react";
 
+import { CHAT_STREAM_HEARTBEAT_MS } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
 import { setNavigationState } from "../-chat/chatSession";
+import {
+  liveStatusConnecting,
+  onLiveStatusRetry,
+  receiveLiveStatus,
+} from "../-chat/liveStatusStore";
 import { RECONNECT_DELAY_MS, STALL_TIMEOUT_MS } from "../-chat/useChatStream";
 
 function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
     const timer = setTimeout(done, ms);
     function done() {
       clearTimeout(timer);
@@ -22,19 +32,30 @@ export function useChatSummary(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const stop = new AbortController();
+    let retry = new AbortController();
+    let attempt = new AbortController();
+    const removeRetry = onLiveStatusRetry(() => {
+      attempt.abort();
+      retry.abort();
+    });
 
     async function listen() {
+      let missed = true;
       while (!stop.signal.aborted) {
-        const attempt = new AbortController();
+        liveStatusConnecting({ missed });
+        missed = true;
+        const openedAt = Date.now();
+        const current = new AbortController();
+        attempt = current;
         const abortAttempt = () => {
-          attempt.abort();
+          current.abort();
         };
         stop.signal.addEventListener("abort", abortAttempt);
         let watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
         let threads: readonly ThreadSummaryDto[] | undefined;
         try {
           const events = await client.chat.summary(undefined, {
-            signal: attempt.signal,
+            signal: current.signal,
           });
           for await (const event of events) {
             clearTimeout(watchdog);
@@ -43,20 +64,31 @@ export function useChatSummary(enabled: boolean) {
             if (threads !== undefined) {
               setNavigationState({ mainUnread: event.mainUnread, threads });
             }
+            receiveLiveStatus(event.status);
           }
+          missed = Date.now() - openedAt < CHAT_STREAM_HEARTBEAT_MS;
         } catch {
           if (stop.signal.aborted) return;
         } finally {
           clearTimeout(watchdog);
           stop.signal.removeEventListener("abort", abortAttempt);
         }
-        if (!stop.signal.aborted) await wait(RECONNECT_DELAY_MS, stop.signal);
+        if (stop.signal.aborted) return;
+        if (!missed) continue;
+        liveStatusConnecting({ missed });
+        await wait(
+          RECONNECT_DELAY_MS,
+          AbortSignal.any([stop.signal, retry.signal]),
+        );
+        retry = new AbortController();
       }
     }
 
     void listen();
     return () => {
+      removeRetry();
       stop.abort();
+      liveStatusConnecting({ missed: true });
     };
   }, [enabled]);
 }

@@ -17,6 +17,7 @@ export type AgentRecord = {
   threadId?: string | null;
   threadUntil?: TaskId;
   lastSentAt?: number;
+  workStartedAt?: number;
   activeTask?: TaskId;
   lastReporter?: TaskId;
   interruptedBy?: TaskId;

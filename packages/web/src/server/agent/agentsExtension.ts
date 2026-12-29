@@ -607,6 +607,11 @@ export function createAgentsExtension(deps: AgentToolDeps) {
         );
       }
 
+      if (action === "thread" && message !== undefined) {
+        return failure(
+          "thread takes no message. Use send or interrupt for new instructions.",
+        );
+      }
       if (message === undefined && action !== "thread") {
         return failure(`${action} needs a message.`);
       }
@@ -670,10 +675,11 @@ export function createAgentsExtension(deps: AgentToolDeps) {
             conversationId: child.id,
             tier,
             ...(oneOff === true ? { oneOff: true } : {}),
-            firstTask: firstLine(message),
+            firstTask: firstLine(deps.redactor.redact(message)),
             ...(title === undefined ? {} : { title }),
             threadId,
             lastSentAt: Date.now(),
+            workStartedAt: Date.now(),
             reportedAnswers: [],
           };
           state.agents.push(agent);
@@ -682,6 +688,12 @@ export function createAgentsExtension(deps: AgentToolDeps) {
           if (tier !== undefined) agent.tier = tier;
           if (title !== undefined) agent.title = title;
           await setWorkThread(tx, agent, threadId);
+          if (
+            agent.lastReporter === undefined ||
+            !(await delivering(tx, agent.lastReporter))
+          ) {
+            agent.workStartedAt = Date.now();
+          }
           agent.lastSentAt = Date.now();
         }
         if (agent === undefined) return "missing" as const;

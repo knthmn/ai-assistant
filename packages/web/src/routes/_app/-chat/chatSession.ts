@@ -7,6 +7,7 @@ import {
 } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { clearLiveStatus } from "./liveStatusStore";
 import type { PendingMessage } from "./usePendingMessages";
 
 export const MAIN_CHAT = "main";
@@ -387,6 +388,7 @@ export function clearChatSession() {
   selectionTokens.clear();
   setReplyFailure(undefined);
   setNavigationState(undefined);
+  clearLiveStatus();
   streamEndedAt = undefined;
   scrollPositions.clear();
   bottomInsets.clear();

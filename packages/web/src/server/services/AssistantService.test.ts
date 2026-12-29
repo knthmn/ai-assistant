@@ -29,6 +29,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import type { AgentReply } from "@/server/agent/agentHarness";
 import { createAgentHarness } from "@/server/agent/agentHarness";
@@ -1000,9 +1001,45 @@ describe("AssistantService", () => {
   });
 });
 
+describe("AssistantService before the first read of the agents", () => {
+  const gate = Promise.withResolvers<AgentLiveStatusDto[]>();
+  const { getContainer, nukeAppState } = useTestDependencies({
+    agent: () => ({
+      start: () => Promise.resolve(),
+      submit: () => Promise.resolve({ status: "done" as const }),
+      enqueue: () => Promise.resolve(),
+      ...agentStateStub(),
+      liveStatuses: () => gate.promise,
+      abortConversation: () => Promise.resolve(),
+      abortTask: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    }),
+  });
+
+  afterEach(() => {
+    nukeAppState();
+  });
+
+  it("reports the agents as unknown, then publishes them", async () => {
+    const { assistant, chatEvents } = getContainer().cradle;
+    await assistant.start();
+    expect(assistant.status().agents).toBeNull();
+    const events: ChatSignal[] = [];
+    const unsubscribe = chatEvents.subscribe("chat", (event) => {
+      events.push(event);
+    });
+
+    gate.resolve([]);
+    await expect.poll(() => assistant.status().agents).toEqual([]);
+    unsubscribe();
+    expect(events).toEqual([{ type: "status" }]);
+  });
+});
+
 describe("AssistantService status", () => {
   const replies: PromiseWithResolvers<AgentReply>[] = [];
   let agentState = agentStateStub();
+  let statuses: AgentLiveStatusDto[] = [];
   const { getContainer, nukeAppState } = useTestDependencies({
     agent: () => {
       agentState = agentStateStub();
@@ -1015,6 +1052,7 @@ describe("AssistantService status", () => {
         },
         enqueue: () => Promise.resolve(),
         ...agentState,
+        liveStatuses: () => Promise.resolve(statuses),
         abortConversation: () => Promise.resolve(),
         abortTask: () => Promise.resolve(),
         close: () => Promise.resolve(),
@@ -1037,6 +1075,7 @@ describe("AssistantService status", () => {
     unsubscribe();
     events.length = 0;
     replies.length = 0;
+    statuses = [];
     nukeAppState();
   });
 
@@ -1047,21 +1086,36 @@ describe("AssistantService status", () => {
     );
   }
 
-  it("reports the agent state as status", async () => {
-    const { assistant } = getContainer().cradle;
+  it("reports when the assistant or an agent starts or stops", async () => {
+    const { assistant, agentLiveStatus } = getContainer().cradle;
     await assistant.start();
+    await agentLiveStatus.update();
+    await expect.poll(() => assistant.status().agents).toEqual([]);
+    events.length = 0;
 
     agentState.setState({ working: true });
-    agentState.setState({ working: true, agentsWorking: 2 });
+    expect(assistant.status()).toEqual({ working: true, agents: [] });
     agentState.setState({ replyReminded: true });
-    agentState.setState({ working: false, agentsWorking: 0 });
+    expect(events).toEqual([{ type: "status" }]);
+
+    const status = {
+      name: "flights",
+      threadId: null,
+      title: "Comparing flights",
+      step: null,
+      detail: null,
+      startedAt: new Date(0),
+    };
+    statuses = [status];
+    await agentLiveStatus.update();
+    agentState.setState({ working: false });
 
     expect(events).toEqual([
-      { type: "status", working: true, agents: 0 },
-      { type: "status", working: true, agents: 2 },
-      { type: "status", working: false, agents: 0 },
+      { type: "status" },
+      { type: "status" },
+      { type: "status" },
     ]);
-    expect(assistant.status()).toEqual({ working: false, agents: 0 });
+    expect(assistant.status()).toEqual({ working: false, agents: [status] });
   });
 
   it("marks exactly the placed chat messages as read", async () => {

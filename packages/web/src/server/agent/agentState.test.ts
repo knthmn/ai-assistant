@@ -9,11 +9,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   advanceChatHistory,
-  agentsWorking,
   NO_CHAT_HISTORY,
   REPLY_REMINDER,
   rewindChatHistory,
   rootWorking,
+  workingConversations,
 } from "@/server/agent/agentState";
 
 const ROOT = 1 as ConversationId;
@@ -164,13 +164,13 @@ describe("rootWorking", () => {
   });
 });
 
-describe("agentsWorking", () => {
-  it("counts other conversations with running model or tool tasks", () => {
+describe("workingConversations", () => {
+  it("finds the conversations with running model or tool tasks", () => {
     const child = 2 as ConversationId;
     const other = 3 as ConversationId;
 
     expect(
-      agentsWorking(
+      workingConversations(
         graph([
           { kind: "pi.generation", conversationId: ROOT },
           { kind: "agent.reporter", conversationId: ROOT },
@@ -182,8 +182,7 @@ describe("agentsWorking", () => {
             conversationId: 4 as ConversationId,
           },
         ]),
-        ROOT,
       ),
-    ).toBe(2);
+    ).toEqual(new Set([ROOT, child, other]));
   });
 });

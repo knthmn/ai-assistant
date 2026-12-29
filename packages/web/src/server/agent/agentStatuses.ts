@@ -44,7 +44,7 @@ export async function readAgentStatuses(
         title: status.title,
         step: status.steps.at(-1) ?? null,
         detail: status.detail,
-        startedAt: new Date(status.startedAt),
+        startedAt: new Date(agent.workStartedAt ?? status.startedAt),
       };
     }),
   );

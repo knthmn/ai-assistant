@@ -9,7 +9,8 @@ import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { formatRelative } from "@/lib/formatRelative";
 import { useNow } from "@/lib/useNow";
 
-import { ThreadTitle, UnreadDot } from "./ThreadTitle";
+import { ThreadMark, useWorkingThreads } from "./AgentLiveStatus";
+import { ThreadTitle } from "./ThreadTitle";
 
 export function ThreadCard({
   thread,
@@ -19,6 +20,7 @@ export function ThreadCard({
   className?: string | undefined;
 }) {
   const { i18n } = useLingui();
+  const working = useWorkingThreads().has(thread.id);
   const now = useNow();
   const last = thread.lastMessageAt;
   const ago =
@@ -50,7 +52,7 @@ export function ThreadCard({
           <span className="truncate" title={thread.title || undefined}>
             <ThreadTitle title={thread.title} />
           </span>
-          {thread.unread && <UnreadDot />}
+          <ThreadMark working={working} unread={thread.unread} />
           {thread.archivedAt !== null && (
             <Badge variant="muted">
               <Trans>Archived</Trans>

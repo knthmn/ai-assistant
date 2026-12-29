@@ -24,6 +24,11 @@ import { orpc } from "@/lib/orpc";
 
 import { clearChatSession } from "./chatSession";
 import { messagesOptions, threadsOptions } from "./chatView";
+import {
+  LOST_AFTER_MS,
+  retryLiveStatus,
+  useLiveStatus,
+} from "./liveStatusStore";
 import type { ThreadData } from "./threadData";
 import {
   RECONNECT_DELAY_MS,
@@ -49,6 +54,15 @@ vi.mock("@/lib/orpc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/orpc")>()),
   client: { chat: { stream: mocks.stream } },
 }));
+
+const agent = {
+  name: "flights",
+  threadId: null,
+  title: "Comparing flights",
+  step: null,
+  detail: null,
+  startedAt: new Date(0),
+};
 
 const queryKey = messagesOptions("main").queryKey;
 
@@ -684,7 +698,7 @@ describe("useChatStream", () => {
     render();
     await flush();
     await flush(STALL_TIMEOUT_MS - 1);
-    connections[0]?.push({ type: "status", working: false, agents: 0 });
+    connections[0]?.push({ type: "status", working: false, agents: [] });
     await flush(STALL_TIMEOUT_MS - 1);
     expect(connections).toHaveLength(1);
 
@@ -766,20 +780,65 @@ describe("useChatStream", () => {
     const { result } = render();
     await flush();
 
-    connections[0]?.push({ type: "status", working: true, agents: 2 });
+    connections[0]?.push({ type: "status", working: true, agents: [agent] });
     connections[0]?.push({ type: "replyFailed", messageId: "a" });
     await flush();
     expect(result.current).toEqual({
-      status: { working: true, agents: 2 },
       mainUnread: false,
       mainReadUpToId: undefined,
       readFresh: false,
       failedMessageId: "a",
     });
+    expect(renderHook(() => useLiveStatus()).result.current).toMatchObject({
+      connection: "live",
+      working: true,
+      agents: [agent],
+    });
 
     connections[0]?.push({ type: "message", message: message("b") });
     await flush();
     expect(result.current.failedMessageId).toBeUndefined();
+  });
+
+  it("keeps the live status through a planned reconnect", async () => {
+    render();
+    const status = renderHook(() => useLiveStatus());
+    await flush();
+    connections[0]?.push({ type: "status", working: false, agents: [agent] });
+    await flush(CHAT_STREAM_HEARTBEAT_MS);
+    connections[0]?.end();
+    await flush();
+    expect(connections).toHaveLength(2);
+
+    connections[1]?.push({ type: "status", working: false, agents: [] });
+    await flush();
+
+    expect(status.result.current.stopped).toMatchObject([{ agent }]);
+  });
+
+  it("reports a lost connection and retries at once on request", async () => {
+    render();
+    const status = renderHook(() => useLiveStatus());
+    await flush();
+    connections[0]?.push({ type: "status", working: true, agents: [agent] });
+    await flush();
+    mocks.stream.mockRejectedValue(new Error("offline"));
+    connections[0]?.fail();
+    await flush(LOST_AFTER_MS);
+    expect(status.result.current.connection).toBe("lost");
+
+    const attempts = mocks.stream.mock.calls.length;
+    act(() => {
+      retryLiveStatus();
+    });
+    await flush();
+    expect(mocks.stream.mock.calls.length).toBe(attempts + 1);
+    expect(status.result.current).toMatchObject({
+      connection: "lost",
+      retrying: true,
+    });
+    await flush(LOST_AFTER_MS);
+    expect(status.result.current.retrying).toBe(false);
   });
 
   it("stops when unmounted", async () => {

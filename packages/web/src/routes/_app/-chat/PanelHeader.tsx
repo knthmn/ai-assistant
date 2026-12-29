@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 
 import { useReturnToMain } from "../-frame/mainChatReturn";
-import { AgentStatusPill } from "./AgentStatusPill";
 import { CHAT_HEADER_CLASS } from "./chatFrame";
 import { useStreamState } from "./streamContext";
 import { UnreadDot } from "./ThreadTitle";
@@ -75,7 +74,6 @@ export function PanelHeader({
         )}
       </Link>
       <div className="flex min-w-0 flex-1 items-center gap-1">{children}</div>
-      <AgentStatusPill compact live={!split} className="shrink-0" />
       {actions}
     </header>
   );

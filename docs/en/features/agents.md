@@ -12,7 +12,7 @@ The assistant hands most of its work to agents and keeps answering in the chat. 
 
 You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done." When the assistant gives an agent work that you wait for, it tells you in one short message.
 
-The chat does not show agents. Ask the assistant what its agents do.
+A thread shows the agents that work for it (see [Live status](#live-status)). No chat shows the other agents; ask the assistant what they do.
 
 ## How it works
 
@@ -28,7 +28,7 @@ The assistant manages agents with the `agent` tool:
 
 ## Live status
 
-The app keeps a live status of each working agent for the assistant. The chat does not show it; ask the assistant.
+The app keeps a live status of each working agent. A [thread](threads.md) shows the agents that work for it below its messages, each with its title, current step and detail. When an agent stops, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. The chat does not show agents without a thread; ask the assistant about them.
 
 - **Title:** a short label of the task, such as "Comparing flights to Tokyo", that the assistant gives with `start`, `send` or `interrupt`. Without one, the status shows the first line of the agent's first task.
 - **Steps:** the actions that the agent names with an optional `step` field on its tool calls, such as "Checking prices on Skyscanner". The status shows the current step, how long it has run, and up to {{agents.stepsShown}} steps in total.
