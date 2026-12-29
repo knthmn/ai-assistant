@@ -1939,6 +1939,55 @@ describe("agent extension", () => {
       },
     );
 
+    it.each(["finishes", "is cancelled"])(
+      "does not show scheduled work in the earlier thread after the held work %s",
+      async (end) => {
+        const gate = Promise.withResolvers<undefined>();
+        const next = Promise.withResolvers<undefined>();
+        child = async ({ messages, signal }) => {
+          const scheduled = lastUser(messages) === "Next week";
+          const stopped = new Promise<"aborted">((resolve) => {
+            signal?.addEventListener("abort", () => {
+              resolve("aborted");
+            });
+          });
+          const result = await Promise.race([
+            scheduled ? next.promise : gate.promise,
+            stopped,
+          ]);
+          return result === "aborted"
+            ? fauxAssistantMessage(fauxText(""), {
+                stopReason: "aborted",
+                errorMessage: "aborted",
+              })
+            : answer("done");
+        };
+        const none = { action: "send", name: "job", thread: "none" };
+        scriptMain({
+          ask: { ...start, thread: FLIGHTS_THREAD },
+          scheduled: { ...none, message: "Weekly check" },
+          stop: { action: "cancel", name: "job" },
+          next: { ...none, message: "Next week" },
+        });
+        const root = await open(new MemoryStorage());
+        await say(root, "ask");
+        await expect.poll(() => childRequests.length).toBe(1);
+        await say(root, "scheduled");
+        expect(await threadOf(root)).toEqual([
+          { name: "job", threadId: FLIGHTS_THREAD },
+        ]);
+
+        if (end === "is cancelled") await say(root, "stop");
+        else gate.resolve(undefined);
+        await expect.poll(() => threadOf(root)).toEqual([]);
+
+        await say(root, "next");
+        expect(await threadOf(root)).toEqual([{ name: "job", threadId: null }]);
+        next.resolve(undefined);
+        await expect.poll(() => threadOf(root)).toEqual([]);
+      },
+    );
+
     it("stores the task of a new agent, so that later instructions can wait for it", async () => {
       const gate = Promise.withResolvers<undefined>();
       child = async () => {
