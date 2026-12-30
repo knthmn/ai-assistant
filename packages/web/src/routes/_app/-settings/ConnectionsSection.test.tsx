@@ -282,7 +282,7 @@ describe("Connections", () => {
   });
   it("requires both client fields, defaults to Read alone and sends the chosen permissions together", async () => {
     show([]);
-    await screen.findByText(/Connect Google or Outlook for mail/);
+    await screen.findByText(/Connect Google for mail/);
     const dialog = await add("Google");
     const submit = dialog.getByRole("button", { name: "Continue to Google" });
     expect(submit).toBeDisabled();
@@ -306,6 +306,55 @@ describe("Connections", () => {
       });
     });
   });
+  it("keeps Google file access separate from mail and explains the full command grant", async () => {
+    show([example]);
+    const dialog = await open();
+    expect(dialog.getByText(/Adding file access/)).toBeVisible();
+    const change = dialog.getByRole("checkbox", { name: "Change files" });
+    expect(change).not.toBeChecked();
+    fireEvent.click(change);
+    fireEvent.click(change);
+    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(change);
+    expect(
+      dialog.getByRole("checkbox", { name: "Read files" }),
+    ).not.toBeChecked();
+    expect(dialog.getByText(/share and delete files/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Save and sign in" }));
+    await waitFor(() => {
+      expect(mocks.changeConnection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          access: { ...defaultAccess, fileWrite: true },
+          signIn: true,
+        }),
+      );
+    });
+  });
+  it("distinguishes requested file access from a grant", async () => {
+    show([
+      {
+        ...example,
+        missing: ["calendar", "drive", "sheets"],
+        declined: ["fileRead"],
+      },
+    ]);
+    expect(
+      await screen.findByText(
+        /Missing permissions for Calendar, Drive.*Sheets/,
+      ),
+    ).toBeVisible();
+    const dialog = await open();
+    expect(dialog.getByText(/Requested but not granted/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Sign in again" }));
+    await waitFor(() => {
+      expect(mocks.changeConnection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          access: { ...defaultAccess, fileRead: true },
+          signIn: true,
+        }),
+      );
+    });
+  });
   it("opens the connected account and indicates missing services and new permissions", async () => {
     show([{ ...example, missing: ["calendar"] }], example.id);
     const dialog = within(await screen.findByRole("dialog"));
@@ -327,7 +376,9 @@ describe("Connections", () => {
     mocks.native.mockReturnValue(true);
     show([{ ...example, access: { ...defaultAccess, commands: true } }]);
     const dialog = await open();
-    expect(screen.getByText(/scripts can also send/i)).toBeVisible();
+    expect(
+      screen.getByText(/Scripts use all permissions Google grants/),
+    ).toBeVisible();
     fireEvent.click(dialog.getByRole("checkbox", { name: "Read" }));
     expect(dialog.getByText(/Scripts keep/)).toBeVisible();
     expect(

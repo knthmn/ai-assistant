@@ -246,7 +246,7 @@ export function ClientFields({
             and choose Personal mode if only you will sign in.
           </Trans>
         </li>
-        <li>{t`Turn on the Gmail API and the Google Calendar API.`}</li>
+        <li>{t`Enable the APIs you need: Gmail, Google Calendar, Google Drive and Google Sheets.`}</li>
         <li>
           <Trans>
             <OutsideLink href="https://console.cloud.google.com/auth/clients">
@@ -306,11 +306,13 @@ export function AccessFields({
   watches = 0,
   saved,
   provider,
+  connection,
 }: {
   value: ConnectionAccess;
   set: (value: ConnectionAccess) => void;
   retained: ConnectionDto | undefined;
   saved: boolean;
+  connection: ConnectionDto | undefined;
   provider: ConnectionProvider;
   watches?: number | null;
 }) {
@@ -321,7 +323,11 @@ export function AccessFields({
       <div className="flex flex-col gap-2">
         <Switch
           label={t`Read`}
-          help={text.read}
+          help={
+            value.read && connection?.declined?.includes("read")
+              ? t`Requested but not granted. Sign in again to allow this action.`
+              : text.read
+          }
           checked={value.read}
           set={(read) => {
             set({ ...value, read });
@@ -362,7 +368,11 @@ export function AccessFields({
         />
         <Switch
           label={t`Change`}
-          help={text.write}
+          help={
+            value.write && connection?.declined?.includes("write")
+              ? t`Requested but not granted. Sign in again to allow this action.`
+              : text.write
+          }
           checked={value.write}
           set={(write) => {
             set({ ...value, write });
@@ -371,12 +381,49 @@ export function AccessFields({
         {text.send !== undefined && (
           <Switch
             label={t`Send`}
-            help={text.send}
+            help={
+              value.send && connection?.declined?.includes("send")
+                ? t`Requested but not granted. Sign in again to allow this action.`
+                : text.send
+            }
             checked={value.send}
             set={(send) => {
               set({ ...value, send });
             }}
           />
+        )}
+        {provider === "google" && (
+          <>
+            {connection &&
+              !connection.missing.includes("drive") &&
+              !connection.granted?.includes("fileRead") && (
+                <span className="pt-2 text-sm text-pretty text-muted-foreground">{t`Adding file access requires a new sign-in.`}</span>
+              )}
+            <Switch
+              label={t`Read files`}
+              help={
+                value.fileRead && connection?.declined?.includes("fileRead")
+                  ? t`Requested but not granted. Sign in again to read Drive and Sheets.`
+                  : t`Search all of Drive, download files and read Docs and Sheets.`
+              }
+              checked={!!value.fileRead}
+              set={(fileRead) => {
+                set({ ...value, fileRead });
+              }}
+            />
+            <Switch
+              label={t`Change files`}
+              help={
+                value.fileWrite && connection?.declined?.includes("fileWrite")
+                  ? t`Requested but not granted. Sign in again to change Drive and Sheets.`
+                  : t`Upload, move and rename files, create folders and edit Sheets. Shared folders can give others access.`
+              }
+              checked={!!value.fileWrite}
+              set={(fileWrite) => {
+                set({ ...value, fileWrite });
+              }}
+            />
+          </>
         )}
         <Switch
           label={t`Use in commands`}
@@ -409,6 +456,18 @@ export function AccessFields({
             ) : (
               text.warning
             )}
+            {provider === "google" &&
+              (value.write || retained?.granted?.includes("write")) &&
+              !value.send && (
+                <>
+                  {" "}
+                  {t`Scripts can send mail and invitations even with Send off.`}
+                </>
+              )}
+            {provider === "google" &&
+              (value.fileWrite || retained?.granted?.includes("fileWrite")) && (
+                <> {t`Scripts can read, share and delete files.`}</>
+              )}
           </Attention>
         </div>
       </div>
