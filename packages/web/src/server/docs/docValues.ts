@@ -73,6 +73,10 @@ import {
   maxAttachmentBytes,
   maxAttachmentCount,
 } from "@/server/connections/clients/contracts";
+import {
+  maxExportBytes,
+  previewLength,
+} from "@/server/connections/clients/googleDrive";
 import { directFileLimit } from "@/server/connections/clients/outlookApi";
 import {
   LINK_PREVIEW_HTML_MAX_BYTES,
@@ -175,6 +179,8 @@ export const docValues: Readonly<Record<string, string>> = {
   "browser.reminder": formatDuration(BROWSER_REMINDER_MS),
   "browser.viewerSessionCheck": formatDuration(SESSION_CHECK_MS),
   "connections.directFiles": formatBytes(directFileLimit),
+  "connections.preview": formatCount(previewLength),
+  "connections.docsExport": formatBytes(maxExportBytes),
   "connections.fileCount": String(maxAttachmentCount),
   "watches.notionSetup": formatDuration(NOTION_SETUP_MS),
   "watches.notionRetry": formatDuration(NOTION_RETRY_MS),

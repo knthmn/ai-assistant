@@ -10,6 +10,7 @@ import {
 import type {
   ConnectionAccess,
   ConnectionProvider,
+  Permission,
 } from "../../definitions/connection.defn.ts";
 import {
   type OAuthConfiguration,
@@ -22,6 +23,7 @@ export const oauthIntegrationTable = snakeCase.table("oauth_integration", {
     provider: ConnectionProvider;
     access: ConnectionAccess;
     requested: ConnectionAccess;
+    declined?: Permission[];
     secretExpires?: string | undefined;
   }>(),
   key: text().notNull().unique(),

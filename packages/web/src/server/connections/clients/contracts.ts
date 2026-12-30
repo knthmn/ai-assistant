@@ -6,6 +6,7 @@ export type ProviderRequest = (request: {
   headers?: Record<string, string>;
   body?: string | Uint8Array;
   binary?: boolean;
+  binaryLimit?: number;
   upload?: boolean;
   signal?: AbortSignal;
 }) => Promise<Response>;

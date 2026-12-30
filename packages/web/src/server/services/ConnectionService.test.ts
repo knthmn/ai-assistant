@@ -35,7 +35,11 @@ describe("Built-in accounts", () => {
     expect(url.searchParams.get("scope")).not.toContain("gmail.send");
     return url.href;
   }
-  function finish(url: string, sub = "first") {
+  function finish(
+    url: string,
+    sub = "first",
+    scope = "https://www.googleapis.com/auth/gmail.readonly",
+  ) {
     http.handler = ({ url }) =>
       oauthJsonResponse(
         url.endsWith("/token")
@@ -44,7 +48,7 @@ describe("Built-in accounts", () => {
               refresh_token: `refresh-${sub}`,
               token_type: "Bearer",
               expires_in: 3600,
-              scope: "https://www.googleapis.com/auth/gmail.readonly",
+              scope,
             }
           : { sub, email: `${sub}@example.com` },
       );
@@ -61,6 +65,111 @@ describe("Built-in accounts", () => {
     if (!item) throw new Error("Missing connection");
     return item;
   }
+  it("upgrades a mail connection only after consent and keeps granted services usable", async () => {
+    const { connections, secretRuntime } = getContainer().cradle;
+    const initial = await start();
+    expect(initial).not.toContain("drive");
+    const mail =
+      "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly";
+    (await finish(initial, "first", mail))._unsafeUnwrap();
+    expect(current().missing).toEqual([]);
+    const access = {
+      ...defaultAccess,
+      fileRead: true,
+      fileWrite: true,
+      commands: true,
+    };
+    const update = async (signIn: boolean) => {
+      const change = (
+        await connections.change(
+          { ...current(), action: "access", access, signIn },
+          "session",
+        )
+      )._unsafeUnwrap();
+      if (!change.url) throw new Error("Missing sign-in URL");
+      return change.url;
+    };
+    const consent = await update(false);
+    expect(new URL(consent).searchParams.get("scope")?.split(" ")).toEqual(
+      expect.arrayContaining([
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive",
+      ]),
+    );
+    expect(current().access.fileRead).toBeFalsy();
+    expect(current().access.read).toBe(true);
+    expect(current().missing).toEqual([]);
+    (
+      await finish(
+        consent,
+        "first",
+        `${mail} https://www.googleapis.com/auth/drive.readonly`,
+      )
+    )._unsafeUnwrap();
+    expect(current()).toMatchObject({
+      access: { ...access, fileWrite: false },
+      declined: ["fileWrite"],
+      missing: ["drive", "sheets"],
+    });
+    const binding = secretRuntime
+      .list()
+      .find((s) => s.key === "connection:google/1");
+    expect(new Set(binding?.hosts)).toEqual(
+      new Set([
+        "www.googleapis.com",
+        "sheets.googleapis.com",
+        "gmail.googleapis.com",
+      ]),
+    );
+    const retry = await update(true);
+    (
+      await finish(
+        retry,
+        "first",
+        `${mail} https://www.googleapis.com/auth/drive`,
+      )
+    )._unsafeUnwrap();
+    expect(current()).toMatchObject({ access, missing: [] });
+    const restrict = await connections.change(
+      {
+        ...current(),
+        action: "access",
+        access: { ...access, fileRead: false },
+        signIn: false,
+      },
+      "session",
+    );
+    expect(restrict._unsafeUnwrap().url).toBeUndefined();
+    expect(current().access.fileRead).toBe(false);
+    expect(current().access.fileWrite).toBe(true);
+  });
+  it("reports denied mail access even when only the Drive grant succeeds", async () => {
+    const { connections } = getContainer().cradle;
+    const consent = (
+      await connections.change(
+        {
+          action: "create",
+          provider: "google",
+          clientId: "example",
+          clientSecret: "example-key",
+          access: { ...defaultAccess, fileRead: true },
+        },
+        "session",
+      )
+    )._unsafeUnwrap();
+    (
+      await finish(
+        consent.url ?? "",
+        "first",
+        "https://www.googleapis.com/auth/drive.readonly",
+      )
+    )._unsafeUnwrap();
+    expect(current()).toMatchObject({
+      access: { read: false, fileRead: true },
+      declined: ["read"],
+      missing: ["mail", "calendar"],
+    });
+  });
   it("isolates built-in credentials from custom OAuth, command use, and other identities", async () => {
     const { oauth, secretRuntime, connections } = getContainer().cradle;
     const account = (await finish(await start()))._unsafeUnwrap();

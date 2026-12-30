@@ -87,14 +87,18 @@ export async function readAttachments(root: string, paths: string[]) {
   }
   return files;
 }
-export async function saveAttachment(root: string, file: FileData) {
+export async function saveAttachment(
+  root: string,
+  file: FileData,
+  source: "mail" | "drive" = "mail",
+) {
   if (file.data.byteLength > maxAttachmentBytes)
     throw new ClientError("Attachment exceeds the 24 MiB limit.");
   const safe =
     basename(file.name)
       .replaceAll(/[^a-zA-Z0-9_.-]/gu, "_")
       .slice(0, 120) || "attachment";
-  const name = `mail-${randomUUID()}-${safe}`;
+  const name = `${source}-${randomUUID()}-${safe}`;
   try {
     const handle = await open(join(root, name), "wx", 0o600);
     try {

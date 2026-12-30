@@ -1,7 +1,7 @@
 import * as z from "zod";
 
 import {
-  toolPermissions,
+  mailPermissions,
   type ApiService,
   type ConnectionAccess,
   type Permission,
@@ -47,13 +47,18 @@ const scopes = {
 };
 const services = ["mail", "calendar"] as const;
 function requestPermissions(access: ConnectionAccess) {
-  const requested = toolPermissions
+  const requested = mailPermissions
     .filter((key) => access[key])
     .flatMap((key) => services.map((service) => scopes[service][key]));
   return [...new Set(requested)];
 }
 function granted(values: string[], service: ApiService, key: Permission) {
-  if (service === "notion") return false;
+  if (
+    (service !== "mail" && service !== "calendar") ||
+    key === "fileRead" ||
+    key === "fileWrite"
+  )
+    return false;
   const names = scopes[service];
   return values.some((value) => {
     const name = value
@@ -97,7 +102,7 @@ function errorCode(body: unknown) {
 export const outlookProvider: Provider = {
   errorCode,
   label: "Outlook",
-  permissions: toolPermissions,
+  permissions: mailPermissions,
   hosts: { mail: host, calendar: host },
   retryRejectedWrites: false,
   uploadHost: "outlook.office.com",
@@ -109,7 +114,7 @@ export const outlookProvider: Provider = {
     tokenHttp,
     scopes: requestPermissions,
     grantedKeys: (values) =>
-      toolPermissions.filter((key) =>
+      mailPermissions.filter((key) =>
         services.some((service) => granted(values, service, key)),
       ),
     validateIssuer(payload, key) {
