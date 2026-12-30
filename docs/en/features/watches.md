@@ -60,6 +60,8 @@ If the assistant is busy, the wake waits until its current run ends. It keeps th
 
 If the provider no longer has the history since the last check, the app continues from the current state. It wakes the assistant once with the missed period, so that the assistant can tell you. Google usually keeps the history for at least a week.
 
+After two consecutive failed checks, Settings > Triggers warns you on each affected watch. The app retries automatically and clears the warning on success. For persistent failures, check the server log for the HTTP status and, for Outlook, the Microsoft Graph error code. The failure log omits mail content.
+
 ### Faster delivery
 
 #### Gmail
@@ -71,6 +73,8 @@ If Google rejects the topic or uses another service account, Settings shows that
 #### Outlook
 
 The app subscribes to new mail in each watched folder and renews the subscription daily. Microsoft sends notifications to `ORIGIN/api/webhooks/outlook/<connection>`. The app checks the subscription ID and a secret that it gave Microsoft for that subscription. Only the app's own check of the folder can trigger a wake. It checks again on a missed notification and replaces lost subscriptions.
+
+For a matching message the app reads the message flags separately to exclude mail you sent from another address on the same account.
 
 Outlook can return at most 5,000 messages in a filtered check. If more messages arrive between checks, the watch can miss some. The app requests stable message IDs. Moving mail to a separate archive mailbox can still change the ID.
 

@@ -332,6 +332,14 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
   switch (watch.problem) {
     case null:
       return null;
+    case "check":
+      return (
+        <Attention>
+          <Trans>
+            Mail checks keep failing. The app will retry automatically.
+          </Trans>
+        </Attention>
+      );
     case "signin":
       return (
         <Attention>
@@ -380,6 +388,7 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
 }
 
 function Fix({ watch, className }: { watch: WatchDto; className?: string }) {
+  if (watch.problem === "check") return null;
   const folder = watch.problem === "folder";
   return (
     <Button

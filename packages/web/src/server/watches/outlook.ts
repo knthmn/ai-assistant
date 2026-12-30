@@ -150,7 +150,8 @@ async function appearances(
       preview: raw.bodyPreview ?? "",
     };
     for (const watch of watches) {
-      if (receivedAt < watch.since.getTime()) continue;
+      if (receivedAt < watch.since.getTime() || !watch.readAt(receivedAt))
+        continue;
       const own = [mail.from, sender].some(
         (value) =>
           value !== "" && value.toLowerCase() === watch.account.toLowerCase(),
@@ -222,10 +223,10 @@ export const outlookWatches: WatchProvider = {
         .filter((item) => groups.has(item.folder))
         .map((item) => [item.folder, item]),
     );
-    let failed: Error | undefined;
     let missedUntil: Date | undefined;
     const resets: z.output<typeof Cursor>[] = [];
     for (const [id, group] of groups) {
+      let operation = "delta";
       try {
         const since = new Date(
           Math.max(
@@ -239,6 +240,7 @@ export const outlookWatches: WatchProvider = {
           if (cursor && visited.has(cursor.token))
             throw new ClientError("Repeated Outlook position.");
           if (cursor) visited.add(cursor.token);
+          operation = "delta";
           const page = await readPage(
             request,
             id,
@@ -252,6 +254,7 @@ export const outlookWatches: WatchProvider = {
                 },
           );
           const next = page ? nextCursor(id, page) : null;
+          operation = "messageFlags";
           const items = page
             ? await appearances(
                 request,
@@ -283,10 +286,7 @@ export const outlookWatches: WatchProvider = {
           });
           continue;
         }
-        failed =
-          error instanceof Error
-            ? error
-            : new ClientError("Could not check Outlook.");
+        yield { failed: group.map((watch) => watch.id), error, operation };
       }
     }
     if (missedUntil) {
@@ -299,6 +299,5 @@ export const outlookWatches: WatchProvider = {
         missedUntil,
       };
     }
-    if (failed) throw failed;
   },
 };

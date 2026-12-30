@@ -9,6 +9,7 @@ export type ActiveWatch = {
   since: Date;
   startPosition: string;
   account: string;
+  readAt: (time: number) => boolean;
   pending: (key: string) => boolean;
 };
 export type WatchStep = {
@@ -36,5 +37,7 @@ export type WatchProvider = {
     request: ProviderRequest,
     position: string,
     watches: readonly ActiveWatch[],
-  ): AsyncGenerator<WatchStep>;
+  ): AsyncGenerator<
+    WatchStep | { failed: string[]; error: unknown; operation: string }
+  >;
 };

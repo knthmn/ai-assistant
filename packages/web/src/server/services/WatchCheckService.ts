@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { v7 } from "uuid";
 
 import { WATCH_CHECK_INTERVAL_MS } from "@/definitions/watch.defn";
@@ -42,6 +42,12 @@ export const WATCH_RENEW_MS = 24 * 60 * 60 * 1000;
 const UNREGISTER_TIMEOUT_MS = 5 * 1000;
 
 type Client = { provider: WatchProvider; request: ProviderRequest };
+
+function readAt(source: WatchSourceRow, time: number) {
+  return !source.pauses.some(
+    ({ from, to }) => time >= from && (to === null || time < to),
+  );
+}
 
 function fingerprint(key: string) {
   return createHash("sha256").update(key).digest("base64url");
@@ -167,8 +173,7 @@ export class WatchCheckService {
       try {
         await this.exclusive(id, () => this.#check(id));
       } catch (error) {
-        if (!this.#stop.signal.aborted)
-          this.#logError(error, id, "Could not check an account for watches");
+        if (!this.#stop.signal.aborted) this.#logCheckError(error, id, "mail");
       }
     }
   }
@@ -234,10 +239,31 @@ export class WatchCheckService {
       this.#logError(error, id, "Could not end mail notifications");
     }
     if (watches.length === 0) return;
+    try {
+      await this.#poll(client, source, watches, connection.account);
+    } catch (error) {
+      if (!this.#stop.signal.aborted)
+        this.#recordCheck(
+          source,
+          watches,
+          new Set(watches.map((watch) => watch.id)),
+        );
+      throw error;
+    }
+  }
+
+  async #poll(
+    client: Client,
+    source: WatchSourceRow,
+    watches: WatchRow[],
+    account: string,
+  ) {
+    const { database } = this.deps;
     if (source.position === null) {
       const since = new Date();
       const position = await client.provider.position(client.request);
-      this.#move(source, { position, since, checkedAt: since });
+      if (this.#move(source, { position, since, checkedAt: since }))
+        this.#recordCheck(source, watches, new Set());
       return;
     }
     const startedAt = new Date();
@@ -248,7 +274,8 @@ export class WatchCheckService {
         id: watch.id,
         filters: watch.filters,
         startPosition: watch.startPosition,
-        account: connection.account,
+        account,
+        readAt: (time: number) => readAt(source, time),
         pending: (key: string) =>
           database
             .select({ pending: appearance.pending })
@@ -263,6 +290,7 @@ export class WatchCheckService {
         since: new Date(Math.max(watch.createdAt.getTime(), from)),
       }));
     const byId = new Map(watches.map((watch) => [watch.id, watch]));
+    const failed = new Set<string>();
     let current = source;
     try {
       for await (const step of client.provider.changes(
@@ -270,14 +298,53 @@ export class WatchCheckService {
         source.position,
         active,
       )) {
+        if ("failed" in step) {
+          if (this.#stop.signal.aborted) return;
+          for (const id of step.failed) failed.add(id);
+          this.#logCheckError(step.error, source.integrationId, step.operation);
+          continue;
+        }
         if (!this.#store(current, step, byId)) return;
         current = { ...current, position: step.position };
       }
-      this.#move(current, { checkedAt: startedAt });
+      if (!failed.size) this.#move(current, { checkedAt: startedAt });
     } catch (error) {
       if (!(error instanceof PositionExpiredError)) throw error;
       await this.#restart(client, current);
     }
+    this.#recordCheck(source, watches, failed);
+  }
+
+  #recordCheck(
+    source: WatchSourceRow,
+    watches: WatchRow[],
+    failed: Set<string>,
+  ) {
+    const { database } = this.deps;
+    if (
+      watchSource(database, source.integrationId)?.revision !== source.revision
+    )
+      return;
+    const increment: string[] = [];
+    const clear: string[] = [];
+    for (const watch of watches) {
+      if (watch.folderMissing) continue;
+      if (failed.has(watch.id)) {
+        if (watch.checkFailures < 2) increment.push(watch.id);
+      } else if (watch.checkFailures) clear.push(watch.id);
+    }
+    if (increment.length)
+      database
+        .update(watchTable)
+        .set({ checkFailures: sql`${watchTable.checkFailures}+1` })
+        .where(inArray(watchTable.id, increment))
+        .run();
+    if (clear.length)
+      database
+        .update(watchTable)
+        .set({ checkFailures: 0 })
+        .where(inArray(watchTable.id, clear))
+        .run();
   }
 
   async #restart(client: Client, source: WatchSourceRow): Promise<void> {
@@ -378,13 +445,7 @@ export class WatchCheckService {
           )
           .get();
         if (prior && !prior.pending) continue;
-        if (
-          source.pauses.some(
-            ({ from, to }) =>
-              mail.receivedAt >= from && (to === null || mail.receivedAt < to),
-          )
-        )
-          continue;
+        if (!readAt(source, mail.receivedAt)) continue;
         const watch = watches.get(watchId);
         if (!watch) throw new Error("Unknown watch");
         const added = database
@@ -492,6 +553,19 @@ export class WatchCheckService {
     };
   }
 
+  #logCheckError(error: unknown, connectionId: string, operation: string) {
+    this.deps.logger[error instanceof ClientError ? "warn" : "error"](
+      {
+        connectionId,
+        operation,
+        ...(error instanceof ClientError
+          ? { status: error.status, providerCode: error.providerCode }
+          : {}),
+        errorType: error instanceof Error ? error.name : "Unknown",
+      },
+      "Could not check mail for watches",
+    );
+  }
   #logError(error: unknown, connectionId: string, message: string): void {
     this.deps.logger[error instanceof ClientError ? "warn" : "error"](
       { err: redactErrorForLog(this.deps.redactor, error), connectionId },

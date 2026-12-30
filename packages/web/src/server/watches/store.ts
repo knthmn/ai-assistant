@@ -29,7 +29,7 @@ export type WatchConnection = {
   ref: string;
   provider: NonNullable<OAuthIntegrationRow["connection"]>["provider"];
   account: string;
-  problem: Exclude<(typeof watchProblems)[number], "folder"> | null;
+  problem: Exclude<(typeof watchProblems)[number], "folder" | "check"> | null;
 };
 
 function connectionProblem(
@@ -95,7 +95,9 @@ export function watchDto(
     connection,
     filters: row.filters,
     instruction: row.instruction,
-    problem: problem ?? (row.folderMissing ? "folder" : null),
+    problem:
+      problem ??
+      (row.folderMissing ? "folder" : row.checkFailures >= 2 ? "check" : null),
     lastMatchAt: row.lastMatchAt,
     createdAt: row.createdAt,
   };

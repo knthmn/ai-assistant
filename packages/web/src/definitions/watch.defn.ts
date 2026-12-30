@@ -25,6 +25,7 @@ export const watchProblems = [
   "folder",
   "expired",
   "approval",
+  "check",
 ] as const;
 export const pushProblems = ["topic", "account"] as const;
 

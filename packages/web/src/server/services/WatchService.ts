@@ -201,7 +201,9 @@ export class WatchService {
               ...filters.value,
               ...(folder === undefined ? {} : { folder }),
             },
-            ...(folder === undefined ? {} : { folderMissing: false }),
+            ...(folder === undefined
+              ? {}
+              : { folderMissing: false, checkFailures: 0 }),
             updatedAt: new Date(),
           })
           .where(eq(watchTable.id, id))

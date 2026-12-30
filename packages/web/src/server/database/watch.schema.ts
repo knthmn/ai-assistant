@@ -39,6 +39,7 @@ export const watchTable = snakeCase.table(
     name: text().notNull(),
     filters: text({ mode: "json" }).$type<MailFilters>().notNull(),
     instruction: text().notNull(),
+    checkFailures: integer().notNull().default(0),
     folderMissing: integer({ mode: "boolean" }).notNull(),
     lastMatchAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull(),

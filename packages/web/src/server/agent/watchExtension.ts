@@ -25,6 +25,7 @@ const filter = (description: string) =>
     ),
   );
 const problems = {
+  check: "Mail checks keep failing. The app retries automatically.",
   expired: "Paused. The user must replace the expired secret in Settings.",
   approval: "Paused. An administrator must approve the Microsoft app.",
   signin: "Paused. The user must sign in to the account again in Settings.",

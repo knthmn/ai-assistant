@@ -26,6 +26,7 @@ import {
   oauthIntegrationTable,
 } from "@/server/database/oauth.schema";
 import { watchEventTable } from "@/server/database/watch.schema";
+import { oauthJsonResponse } from "@/server/oauth/fakeOAuthServer";
 import { OAuthTestHttp } from "@/server/oauth/oauthLifecycleTestUtils";
 import { WATCH_PUSH_GAP_MS } from "@/server/services/WatchCheckService";
 import type { WatchChanges } from "@/server/services/WatchService";
@@ -490,6 +491,31 @@ describe("watches", () => {
     expect(gmail.calls).not.toContain(`GET messages/${key}`);
   });
 
+  it("shows a persistent failure after two failed checks and clears it on recovery", async () => {
+    await create();
+    const { cradle } = getContainer();
+    const warning = vi.spyOn(cradle.logger, "warn");
+    http.handler = () =>
+      oauthJsonResponse({ error: { message: "private mail" } }, 503);
+    const fail = http.handler;
+    await check();
+    http.handler = gmail.handler;
+    await check();
+    http.handler = fail;
+    await check();
+    expect(cradle.watch.list().watches[0]?.problem).toBeNull();
+    await check();
+    expect(cradle.watch.list().watches[0]?.problem).toBe("check");
+    expect(warning).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 503 }),
+      expect.any(String),
+    );
+    expect(JSON.stringify(warning.mock.calls)).not.toContain("private mail");
+    warning.mockRestore();
+    http.handler = gmail.handler;
+    await check();
+    expect(cradle.watch.list().watches[0]?.problem).toBeNull();
+  });
   it("keeps checking mail if Gmail cannot stop notifications", async () => {
     await create();
     const { cradle } = getContainer();

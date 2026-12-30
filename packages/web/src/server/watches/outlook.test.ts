@@ -31,7 +31,7 @@ import type { WatchChanges } from "@/server/services/WatchService";
 import { useTestDependencies } from "@/server/testUtils";
 
 import { outlookPushResponse } from "./outlookSubscriptions";
-import { watchSource } from "./store";
+import { changeRead, watchSource } from "./store";
 
 const id = "work";
 const ref = "outlook/1";
@@ -304,6 +304,106 @@ describe("Outlook watches", () => {
       afterFailure,
     );
     expect(wakes()).toHaveLength(1);
+  });
+  it("never fetches flags for mail received while Read was off", async () => {
+    await create();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    changeRead(deps().database, id, false);
+    const paused = incoming("paused");
+    vi.setSystemTime(Date.now() + 1000);
+    changeRead(deps().database, id, true);
+    graph.messages = [paused, incoming("eligible")];
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/paused") ? oauthJsonResponse({}, 503) : undefined;
+    await check();
+    expect(graph.calls).not.toContain("GET me/messages/paused");
+    expect(wakes()).toHaveLength(1);
+    expect(wakes()[0]).toContain("message ID: eligible");
+  });
+  it("retains the Graph rejection status and code if refreshing the credential fails", async () => {
+    await create();
+    const warning = vi.spyOn(deps().logger, "warn");
+    graph.intercept = (url) =>
+      url.pathname.includes("/messages/delta")
+        ? oauthJsonResponse(
+            { error: { code: "InvalidAuthenticationToken" } },
+            401,
+          )
+        : oauthJsonResponse({}, 503);
+    await check();
+    expect(warning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 401,
+        providerCode: "InvalidAuthenticationToken",
+      }),
+      expect.any(String),
+    );
+  });
+  it("reports only failing folders after consecutive failures, without logging mail", async () => {
+    const inbox = await create();
+    await create({ folder: "Travel" });
+    const warning = vi.spyOn(deps().logger, "warn");
+    const inboxProblem = () =>
+      deps()
+        .watch.list()
+        .watches.find((item) => item.id === inbox.id)?.problem;
+    graph.intercept = (url) =>
+      url.pathname.includes("/in/messages/delta")
+        ? oauthJsonResponse(
+            {
+              error: {
+                code: "ErrorInvalidRequest",
+                message: "private subject",
+              },
+            },
+            400,
+          )
+        : undefined;
+    await check();
+    expect(inboxProblem()).toBeNull();
+    await check();
+    expect(inboxProblem()).toBe("check");
+    expect(
+      deps()
+        .watch.list()
+        .watches.find((item) => item.id !== inbox.id)?.problem,
+    ).toBeNull();
+    expect(warning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 400,
+        operation: "delta",
+        providerCode: "ErrorInvalidRequest",
+      }),
+      expect.any(String),
+    );
+    graph.intercept = (url) =>
+      url.pathname.includes("/in/messages/delta")
+        ? oauthJsonResponse(
+            { error: { code: "private subject", message: "private subject" } },
+            400,
+          )
+        : undefined;
+    await check();
+    expect(JSON.stringify(warning.mock.calls)).not.toContain("private subject");
+    graph.intercept = undefined;
+    await check();
+    expect(inboxProblem()).toBeNull();
+  });
+  it("does not assume a missing flag means incoming mail", async () => {
+    await create();
+    graph.messages = [incoming("unknown")];
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/unknown")
+        ? oauthJsonResponse({ id: "unknown" })
+        : undefined;
+    await check();
+    await check();
+    expect(wakes()).toEqual([]);
+    expect(deps().watch.list().watches[0]?.problem).toBe("check");
+    graph.intercept = undefined;
+    await check();
+    expect(wakes()).toHaveLength(1);
+    expect(deps().watch.list().watches[0]?.problem).toBeNull();
   });
   it("shares one subscription per folder and ends it with the last watch or confirmed disconnect", async () => {
     const first = await create();

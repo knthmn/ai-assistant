@@ -96,6 +96,16 @@ describe("WatchesSection", () => {
     expect(second?.queryByRole("link")).toBeNull();
   });
 
+  it("shows repeated check failures without asking the user to reconnect", async () => {
+    show([{ ...invoices, problem: "check" }]);
+    const message =
+      "Mail checks keep failing. The app will retry automatically.";
+    await screen.findByText(message);
+    expect(screen.queryByRole("link", { name: "Open connection" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Invoices" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(message)).toBeVisible();
+  });
   it("closes the dialog and removes the watch even if reloading fails", async () => {
     show([invoices]);
     fireEvent.click(await screen.findByRole("button", { name: "Invoices" }));

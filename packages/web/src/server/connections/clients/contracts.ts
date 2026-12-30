@@ -18,6 +18,7 @@ export class ClientError extends Error {
     message: string,
     readonly untrusted?: string,
     readonly status?: number,
+    readonly providerCode?: string,
   ) {
     super(message);
   }
