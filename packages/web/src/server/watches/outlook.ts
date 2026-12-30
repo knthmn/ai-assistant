@@ -35,9 +35,6 @@ const Message = z.object({
   ccRecipients: z.array(Address).nullish(),
   subject: z.string().nullish(),
   bodyPreview: z.string().nullish(),
-  singleValueExtendedProperties: z
-    .array(z.object({ value: z.string() }))
-    .nullish(),
   "@removed": z.unknown().optional(),
 });
 const Page = z.object({
@@ -94,12 +91,44 @@ function recipients(items: z.output<typeof Address>[] | null | undefined) {
     .join(", ");
 }
 
-function appearances(
+const MessageFlags = z.object({
+  singleValueExtendedProperties: z.tuple([
+    z.object({ value: z.string().regex(/^\d{1,10}$/u) }),
+  ]),
+});
+
+async function receivedMail(request: ProviderRequest, id: string) {
+  try {
+    const message = await outlookApi(request)(
+      `/messages/${segment(id)}`,
+      MessageFlags,
+      {
+        query: {
+          $select: "id",
+          $expand:
+            "singleValueExtendedProperties($filter=id eq 'Integer 0x0E07')",
+        },
+      },
+    );
+    return (
+      (Number(message.singleValueExtendedProperties[0].value) &
+        messageFromMe) ===
+      0
+    );
+  } catch (error) {
+    if (error instanceof ClientError && error.status === 404) return false;
+    throw error;
+  }
+}
+
+async function appearances(
+  request: ProviderRequest,
   messages: z.output<typeof Message>[],
   folderId: string,
   watches: readonly ActiveWatch[],
 ) {
   const items: WatchStep["appearances"] = [];
+  const received = new Map<string, boolean>();
   for (const raw of messages) {
     if (
       raw["@removed"] !== undefined ||
@@ -120,22 +149,21 @@ function appearances(
       subject: raw.subject ?? "",
       preview: raw.bodyPreview ?? "",
     };
-    const flags = Number(raw.singleValueExtendedProperties?.[0]?.value ?? 0);
     for (const watch of watches) {
       if (receivedAt < watch.since.getTime()) continue;
-      const own =
-        (flags & messageFromMe) !== 0 ||
-        [mail.from, sender].some(
-          (value) =>
-            value !== "" && value.toLowerCase() === watch.account.toLowerCase(),
-        );
+      const own = [mail.from, sender].some(
+        (value) =>
+          value !== "" && value.toLowerCase() === watch.account.toLowerCase(),
+      );
       const match =
         raw.isDraft === false && !own && matchesMail(watch.filters, mail);
+      if (match && !received.has(raw.id))
+        received.set(raw.id, await receivedMail(request, raw.id));
       items.push({
         watchId: watch.id,
         key: raw.id,
         pending: false,
-        mail: match ? shorten(mail) : null,
+        mail: match && received.get(raw.id) ? shorten(mail) : null,
       });
     }
   }
@@ -221,25 +249,25 @@ export const outlookWatches: WatchProvider = {
                   $filter: `receivedDateTime ge ${since.toISOString()}`,
                   $select:
                     "id,receivedDateTime,parentFolderId,isDraft,from,sender,toRecipients,ccRecipients,subject,bodyPreview",
-                  $expand:
-                    "singleValueExtendedProperties($filter=id eq 'Integer 0x0E07')",
                 },
           );
           const next = page ? nextCursor(id, page) : null;
+          const items = page
+            ? await appearances(
+                request,
+                page.value,
+                id,
+                group.map((watch) =>
+                  watch.since >= since ? watch : { ...watch, since },
+                ),
+              )
+            : [];
           if (next) cursors.set(id, { ...next, since: since.getTime() });
           else cursors.delete(id);
           yield {
             position: JSON.stringify([...cursors.values()]),
             final: !next?.more,
-            appearances: page
-              ? appearances(
-                  page.value,
-                  id,
-                  group.map((watch) =>
-                    watch.since >= since ? watch : { ...watch, since },
-                  ),
-                )
-              : [],
+            appearances: items,
             missingFolder: page ? [] : group.map((w) => w.id),
           };
           if (!next?.more) break;

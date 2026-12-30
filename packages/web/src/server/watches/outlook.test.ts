@@ -57,6 +57,7 @@ class Graph {
   unavailable = false;
   gone = false;
   messages: unknown[] = [];
+  fromMe = new Set<string>();
   intercept:
     | ((url: URL) => ReturnType<typeof oauthJsonResponse> | undefined)
     | undefined;
@@ -64,6 +65,8 @@ class Graph {
     const url = new URL(href);
     const path = url.pathname.replace("/v1.0/", "");
     this.calls.push(`${init.method} ${path}`);
+    if (path.endsWith("/messages/delta") && url.searchParams.has("$expand"))
+      return oauthJsonResponse({ error: { code: "ErrorInvalidRequest" } }, 400);
     const response = this.intercept?.(url);
     if (response) return response;
     if (path.startsWith("subscriptions")) {
@@ -77,6 +80,21 @@ class Graph {
       return oauthJsonResponse({
         id: this.subscriptionId,
         expirationDateTime: body["expirationDateTime"],
+      });
+    }
+    if (path.startsWith("me/messages/")) {
+      const id = path.slice("me/messages/".length);
+      if (
+        url.searchParams.get("$select") !== "id" ||
+        url.searchParams.get("$expand") !==
+          "singleValueExtendedProperties($filter=id eq 'Integer 0x0E07')"
+      )
+        return oauthJsonResponse({}, 400);
+      return oauthJsonResponse({
+        id,
+        singleValueExtendedProperties: [
+          { value: this.fromMe.has(id) ? "33" : "1" },
+        ],
       });
     }
     if (path === "me/mailFolders")
@@ -205,9 +223,8 @@ describe("Outlook watches", () => {
       resource: "me/mailFolders/in/messages",
     });
     expect(graph.pages[0]?.searchParams.get("changeType")).toBe("created");
-    expect(graph.pages[0]?.searchParams.get("$expand")).toBe(
-      "singleValueExtendedProperties($filter=id eq 'Integer 0x0E07')",
-    );
+    expect(graph.pages[0]?.searchParams.has("$expand")).toBe(false);
+    graph.fromMe.add("sent");
     const raw = incoming("a");
     graph.messages = [
       raw,
@@ -216,11 +233,18 @@ describe("Outlook watches", () => {
       { ...raw, id: "child", parentFolderId: "sub" },
       { ...raw, id: "other", subject: "insurance" },
       { ...raw, id: "deleted", "@removed": {} },
-      { ...raw, id: "sent", singleValueExtendedProperties: [{ value: "32" }] },
+      { ...raw, id: "sent", from: address("alias@example.com") },
       { ...raw, id: "owner", sender: address("me@example.org") },
       { ...raw, id: "old", receivedDateTime: "2000-01-01T00:00:00Z" },
     ];
     await check();
+    expect(
+      graph.calls.filter((path) => path.startsWith("GET me/messages/")),
+    ).toEqual([
+      "GET me/messages/a",
+      "GET me/messages/b",
+      "GET me/messages/sent",
+    ]);
     await check();
     expect(graph.pages[1]?.searchParams.get("$deltatoken")).toBe("after+1");
     expect(wakes()).toHaveLength(2);
@@ -234,6 +258,52 @@ describe("Outlook watches", () => {
           ?.includes('IdType="ImmutableId"'),
       ),
     ).toBe(true);
+  });
+  it("catches up on the first check, reading flags once per matching message even with multiple watches", async () => {
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/messages/delta")
+        ? oauthJsonResponse({}, 400)
+        : undefined;
+    await create();
+    await create({ name: "Other" });
+    expect(watchSource(deps().database, id)?.position).toBe("[]");
+    graph.messages = [
+      incoming("delayed"),
+      incoming("removed"),
+      incoming("alias"),
+    ];
+    graph.fromMe.add("alias");
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/removed")
+        ? oauthJsonResponse({}, 404)
+        : undefined;
+    await check();
+    expect(wakes()).toHaveLength(2);
+    expect(wakes().every((text) => text.includes("message ID: delayed"))).toBe(
+      true,
+    );
+    expect(
+      graph.calls.filter((path) => path.startsWith("GET me/messages/")),
+    ).toHaveLength(3);
+    expect(graph.pages[0]?.searchParams.get("$filter")).toContain(
+      "receivedDateTime ge",
+    );
+  });
+  it("keeps a page for retry if a flag lookup fails even when a second folder succeeds", async () => {
+    await create();
+    await create({ folder: "Travel" });
+    graph.messages = [incoming("retry")];
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/retry") ? oauthJsonResponse({}, 503) : undefined;
+    await check();
+    const afterFailure = graph.pages.at(-2)?.searchParams.get("$deltatoken");
+    expect(wakes()).toEqual([]);
+    graph.intercept = undefined;
+    await check();
+    expect(graph.pages.at(-2)?.searchParams.get("$deltatoken")).toBe(
+      afterFailure,
+    );
+    expect(wakes()).toHaveLength(1);
   });
   it("shares one subscription per folder and ends it with the last watch or confirmed disconnect", async () => {
     const first = await create();
