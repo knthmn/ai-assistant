@@ -37,7 +37,7 @@ type Change = {
   messagesAdded?: { message: { id: string; labelIds?: string[] } }[];
   labelsRemoved?: { message: { id: string }; labelIds: string[] }[];
   labelsAdded?: {
-    message: { id: string; labelIds: string[] };
+    message: { id: string; labelIds?: string[] };
     labelIds: string[];
   }[];
 };
@@ -46,6 +46,8 @@ export class FakeGmail {
   mail = new Map<string, FakeMail>();
   labels = [
     { id: "INBOX", name: "INBOX", type: "system" },
+    { id: "SENT", name: "SENT", type: "system" },
+    { id: "TRASH", name: "TRASH", type: "system" },
     { id: "SPAM", name: "SPAM", type: "system" },
     { id: "Label_1", name: "Travel", type: "user" },
   ];
@@ -77,10 +79,14 @@ export class FakeGmail {
   }
 
   archive(id: string): void {
+    this.remove(id, "INBOX");
+  }
+
+  remove(id: string, label: string): void {
     const mail = this.mail.get(id);
     if (!mail) throw new Error("Missing mail");
-    mail.labels = mail.labels.filter((label) => label !== "INBOX");
-    this.#change({ labelsRemoved: [{ message: { id }, labelIds: ["INBOX"] }] });
+    mail.labels = mail.labels.filter((item) => item !== label);
+    this.#change({ labelsRemoved: [{ message: { id }, labelIds: [label] }] });
   }
 
   label(id: string, label: string): void {
@@ -130,6 +136,13 @@ export class FakeGmail {
     if (mail === undefined) return oauthJsonResponse({}, 404);
     return oauthJsonResponse({
       id: mail.id,
+      historyId: this.changes.findLast((change) =>
+        [
+          ...(change.messagesAdded ?? []),
+          ...(change.labelsAdded ?? []),
+          ...(change.labelsRemoved ?? []),
+        ].some(({ message }) => message.id === mail.id),
+      )?.id,
       internalDate: String(mail.receivedAt),
       snippet: `Preview of ${mail.id}`,
       labelIds: mail.labels,

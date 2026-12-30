@@ -12,7 +12,7 @@ A watch wakes the assistant when new mail matches its filters, for example an in
 
 Connect a [Google or Outlook account](connections.md) with Read on. Then ask the assistant, for example "When an invoice from my energy company arrives, note the amount and the due date."
 
-Settings > Triggers lists the watches. Open one for its account, filters, instruction and last match, or to delete it. To change one, ask the assistant. Watches with a problem come first and say how to fix it.
+Settings > Triggers lists watches and their folders. The watch search includes folder names. Open one for its account, filters, instruction and last match, or to delete it. To change one, ask the assistant. Watches with a problem come first and say how to fix it.
 
 Mail is checked every {{watches.interval}}. For faster delivery the provider needs to reach the app over public HTTPS. The regular check continues because providers can delay or drop notifications.
 
@@ -26,7 +26,7 @@ Mail is checked every {{watches.interval}}. For faster delivery the provider nee
 The assistant and its agents manage watches with the `watch` tool. They do this without asking for approval, and only when your request calls for it.
 
 - `create`: `connection`, `name`, `instruction` (at most {{watches.instructionMaxLength}} characters) and optional filters.
-- `update`: the `id` and the fields to change. An empty list removes a filter. The connection cannot change.
+- `update`: the `id` and the fields to change. An empty list removes a filter or resets `folders` to Inbox. The connection cannot change.
 - `list`: all watches with their filters, last match and problem.
 - `delete`: the `id`. Matches that have not reached the assistant are dropped.
 
@@ -34,27 +34,31 @@ The app keeps at most {{watches.max}} watches. It adds an entry to [Activity](ac
 
 ### Filters
 
-All filters that are set must match. Each has at most {{watches.filterValuesMax}} values, and one matching value is enough.
+All filters that are set must match. One matching value per filter is enough, except for the Gmail restrictions below. Each non-folder filter takes up to {{watches.filterValuesMax}} values.
 
-- `folder`: one Gmail label or Outlook folder, without subfolders. The default is the inbox. For Outlook, use the full path or `folder:<id>` from `mail_search` with `labels`.
+- `folders`: up to {{watches.foldersMax}} Gmail labels or Outlook folders, without subfolders. Use `mail_search` with `labels` for names and IDs. For Outlook use the full path or `folder:<id>`. Omitting the list on creation or passing an empty list selects Inbox. Omit `folders` on update to keep the selection, or supply the entire replacement list.
 - `from` and `to`: an address, or a domain such as `example.com` with its subdomains. `to` also covers Cc. Display names are ignored.
 - `subject`: words or phrases. Upper and lower case are ignored.
 
-There is no filter on the text of the mail. Put such conditions in the instruction. A watch without `from`, `to` and `subject` matches all new mail in its folder.
+There is no filter on the text of the mail. Put such conditions in the instruction. A watch without `from`, `to` and `subject` matches all new mail in its selected folders.
 
-A message matches when it first appears in the watched folder. Only mail received after the watch was created counts. Drafts, sent mail, spam and trash never match. To avoid treating a restored label as new mail, the app keeps a fingerprint of the message ID for mail that appeared but did not match. It does not keep the contents of that mail. Deleting the watch clears these fingerprints.
+Include Spam or Trash only when requested. Outlook calls them Junk Email and Deleted Items. Either can be watched alone or with other folders. For example, use `folders: ["Inbox", "Spam"]` on Gmail to catch bills misclassified as spam. A Gmail message in Spam or Trash requires that label even if another watched label also matches. If both apply, select both. Drafts, Sent and Outbox are blocked. Mail sent from this account never matches.
+
+Only mail received after watch creation counts, even in folders added later. The app checks the other filters at the first eligible appearance in any watched folder. Adding a folder does not start a separate scan, but can match mail already there if the provider reports it. Trash includes direct deliveries and later deletions, including by the assistant. Deleting, moving or relabeling matched mail never wakes the same watch twice.
+
+To avoid treating a restored label as new mail, the app keeps a fingerprint of the message ID for mail that appeared but did not match. It does not keep the contents of that mail. Deleting the watch clears these fingerprints.
 
 ### Wakes
 
-Each matching message wakes the assistant once per watch. The input has the watch name and the instruction, then the connection, message ID, sender, recipients, subject, time and a short preview in a block marked untrusted. The assistant uses `mail_read` for the full message.
+Each matching message wakes the assistant once per watch. The input has the watch name and the instruction, then the connection, message ID, folder, sender, recipients, subject, time and a short preview in a block marked untrusted. The assistant uses `mail_read` for the full message.
 
-If the assistant is busy, the wake waits until its current run ends. It keeps the instruction the watch had at the time of the match. A watch adds nothing to the chat. The assistant decides whether to tell you.
+If the assistant is busy, the wake waits until its current run ends. It keeps the instruction and folder from the match. For simultaneous Gmail labels, Spam takes priority, then Trash, then selection order. A watch adds nothing to the chat. The assistant decides whether to tell you.
 
 ### Pauses and missed mail
 
 - Lost sign-in, a rejected client, an expired Microsoft secret or missing administrator approval: the watches of the account pause. They catch up after you fix it.
 - Read is off: the watches pause. Mail that arrives in that time is skipped.
-- The folder was deleted: the watch pauses until the assistant sets another folder.
+- A folder was deleted: Settings names it. The watch keeps checking its remaining folders. If none remain, it pauses until the assistant sets another folder.
 - The account is disconnected: its watches are deleted.
 - The app was not running: it catches up when it starts.
 
@@ -88,6 +92,6 @@ Outlook can return at most 5,000 messages in a filtered check. If more messages 
 
 ### What it does not protect against
 
-- Forged senders. A `from` filter does not prove who sent the mail.
+- Forged senders. A `from` filter does not prove who sent the mail. Spam wakes warn the assistant that the sender may be forged, but still run without approval.
 - A prompt-injected assistant. With Send on, a malicious mail that matches a watch could try to make the assistant send private mail, and nothing asks you first. Keep Send and Use in commands off to prevent this.
 - A watch that you did not ask for. The app does not enforce that a request came from you. Check Activity and Settings > Triggers.

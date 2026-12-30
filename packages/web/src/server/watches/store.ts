@@ -84,6 +84,25 @@ export function watchConnections(
   );
 }
 
+export function upgradeWatchFolders(database: Drizzle) {
+  const { filters, folderMissing } = watchTable;
+  database
+    .update(watchTable)
+    .set({
+      filters: sql`json_set(json_remove(${filters}, '$.folder'), '$.folders',
+      json_array(json(case when ${folderMissing} then
+        json_set(${filters}, '$.folder.missing', json('true')) -> '$.folder'
+        else ${filters} -> '$.folder' end)))`,
+    })
+    .where(
+      and(
+        eq(watchTable.event, "mail.new"),
+        sql`json_type(${filters}, '$.folder') = 'object'`,
+      ),
+    )
+    .run();
+}
+
 export function watchDto(
   row: WatchRow,
   { problem, ...connection }: WatchConnection,
@@ -93,11 +112,22 @@ export function watchDto(
     name: row.name,
     event: row.event,
     connection,
-    filters: row.filters,
+    filters: {
+      ...row.filters,
+      folders: row.filters.folders.map(({ name, kind, missing }) => ({
+        name,
+        kind,
+        missing,
+      })),
+    },
     instruction: row.instruction,
     problem:
       problem ??
-      (row.folderMissing ? "folder" : row.checkFailures >= 2 ? "check" : null),
+      (row.checkFailures >= 2 && !row.folderMissing
+        ? "check"
+        : row.filters.folders.some((folder) => folder.missing)
+          ? "folder"
+          : null),
     lastMatchAt: row.lastMatchAt,
     createdAt: row.createdAt,
   };

@@ -72,7 +72,7 @@ export function WatchesSection() {
             [
               watch.name,
               watch.connection.account,
-              watch.filters.folder.name,
+              ...watch.filters.folders.map((folder) => folder.name),
               watch.instruction,
               ...watch.filters.from,
               ...watch.filters.to,
@@ -110,21 +110,26 @@ function useSummary() {
   return {
     all: (values: string[]) => list.format(values),
     quoted: (values: string[]) => list.format(values.map((v) => `"${v}"`)),
-    summary({ from, to, subject, folder }: WatchDto["filters"]) {
+    summary({ from, to, subject, folders }: WatchDto["filters"]) {
       const sender = few(from);
       const recipient = few(to);
       const phrase = few(subject.map((value) => `"${value}"`));
-      const name = folder.name;
+      const active = folders.filter((folder) => !folder.missing);
+      const shown = active.length ? active : folders;
+      const selected =
+        shown.length <= 3
+          ? list.format(shown.map((folder) => folder.name))
+          : few(
+              shown
+                .toSorted((a, b) => Number(!!b.kind) - Number(!!a.kind))
+                .map((folder) => folder.name),
+            );
       const parts = [
         from.length > 0 && t`from ${sender}`,
         to.length > 0 && t`to ${recipient}`,
         subject.length > 0 && t`subject has ${phrase}`,
       ].filter((part) => part !== false);
-      const text = [
-        ...(parts.length > 0 ? parts : [t`all new mail`]),
-        ...(folder.id === "INBOX" ? [] : [t`in ${name}`]),
-      ].join(", ");
-      return text.charAt(0).toLocaleUpperCase(i18n.locale) + text.slice(1);
+      return [selected, ...parts].join(", ");
     },
   };
 }
@@ -146,6 +151,8 @@ function WatchItem({
   const [failed, setFailed] = useState(false);
   const feedback = useRef<HTMLParagraphElement>(null);
   const { name, connection, filters, lastMatchAt } = watch;
+  const active = filters.folders.filter((folder) => !folder.missing);
+  const folders = active.length ? active : filters.folders;
   const icon = (
     <ProviderIcon
       provider={connection.provider}
@@ -294,7 +301,30 @@ function WatchItem({
                     {connection.account}
                   </Link>,
                 ],
-                [t`Folder`, filters.folder.name],
+                [
+                  !active.length && watch.problem !== "folder"
+                    ? t`Deleted folders`
+                    : folders.length === 1
+                      ? t`Folder`
+                      : t`Folders`,
+                  <div key="folders">
+                    {format.all(folders.map((folder) => folder.name))}
+                    {active.some((folder) => folder.kind === "trash") && (
+                      <p className="text-muted-foreground">
+                        <Trans>Includes mail deleted after delivery.</Trans>
+                      </p>
+                    )}
+                  </div>,
+                ],
+                ...row(
+                  t`Deleted folders`,
+                  watch.problem === "folder" || !active.length
+                    ? []
+                    : filters.folders
+                        .filter((folder) => folder.missing)
+                        .map((folder) => folder.name),
+                  format.all,
+                ),
                 ...row(t`From`, filters.from, format.all),
                 ...row(t`To or Cc`, filters.to, format.all),
                 ...row(t`Subject has`, filters.subject, format.quoted),
@@ -328,7 +358,7 @@ function row(
 }
 
 function WatchProblem({ watch }: { watch: WatchDto }) {
-  const folder = watch.filters.folder.name;
+  const { t, i18n } = useLingui();
   switch (watch.problem) {
     case null:
       return null;
@@ -378,12 +408,39 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
           <Trans>Paused. Read is off for this account.</Trans>
         </Attention>
       );
-    case "folder":
+    case "folder": {
+      const folders = watch.filters.folders;
+      const active = folders.filter((folder) => !folder.missing);
+      const missing = folders
+        .filter((folder) => folder.missing)
+        .map((folder) => folder.name);
+      const names = new Intl.ListFormat(i18n.locale).format(missing);
+      if (!active.length)
+        return (
+          <Attention>
+            <span className="wrap-anywhere">
+              {missing.length === 1
+                ? t`Paused. The folder ${names} was deleted.`
+                : t`Paused. All watched folders were deleted.`}
+            </span>
+          </Attention>
+        );
+      const remaining = new Intl.ListFormat(i18n.locale).format(
+        active.map((folder) => folder.name),
+      );
       return (
         <Attention>
-          <Trans>Paused. The folder {folder} was deleted.</Trans>
+          <span className="wrap-anywhere">
+            {missing.length === 1
+              ? t`Deleted folder: ${names}.`
+              : t`Deleted folders: ${names}.`}{" "}
+            {active.length === 1
+              ? t`${remaining} is active.`
+              : t`Other folders are still active.`}
+          </span>
         </Attention>
       );
+    }
   }
 }
 

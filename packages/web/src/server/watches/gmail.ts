@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import type { WatchFolder } from "@/definitions/watch.defn";
 import {
   ClientError,
   type ProviderRequest,
@@ -14,9 +15,10 @@ import {
   type WatchStep,
 } from "@/server/watches/provider";
 
-const EXCLUDED_LABELS = ["DRAFT", "SENT", "SPAM", "TRASH"];
+const EXCLUDED_LABELS = ["DRAFT", "SENT", "OUTBOX"];
+const SPECIAL_LABELS = ["SPAM", "TRASH"];
 const PAGE_SIZE = 100;
-export const INBOX = { id: "INBOX", name: "Inbox" };
+const INBOX = { id: "INBOX", name: "Inbox" };
 
 const historyId = z.string().regex(/^\d+$/u);
 const Profile = z.object({ historyId });
@@ -56,6 +58,7 @@ const History = z.object({
     .default([]),
 });
 const Metadata = z.object({
+  historyId,
   id: z.string(),
   internalDate: z.coerce.number(),
   snippet: z.string().default(""),
@@ -90,98 +93,188 @@ function summary(raw: z.output<typeof Metadata>): MailSummary {
   };
 }
 
-function appearances(history: z.output<typeof History>["history"]) {
-  const found = new Map<
-    string,
-    {
-      labels: Set<string>;
-      removed: Set<string>;
-      unknown: boolean;
-      position: string;
-    }
-  >();
-  for (const record of history) {
-    const entry = (id: string) => {
-      const current = found.get(id) ?? {
-        labels: new Set<string>(),
-        removed: new Set<string>(),
-        unknown: false,
-        position: record.id,
-      };
-      found.set(id, current);
-      return current;
+const observation = z.object({
+  id: z.string(),
+  position: historyId,
+  arrival: z.boolean(),
+  through: historyId.optional(),
+  labels: z.array(z.string()),
+  removed: z.array(z.string()),
+  present: z.array(z.string()).optional(),
+});
+type Observation = z.output<typeof observation>;
+const Checkpoint = z.object({
+  start: historyId,
+  deferred: z.array(observation),
+});
+
+function observations(record: z.output<typeof History>["history"][number]) {
+  const found = new Map<string, Observation>();
+  const entry = (message: z.output<typeof change>["message"]) => {
+    const item: Observation = found.get(message.id) ?? {
+      id: message.id,
+      position: record.id,
+      arrival: false,
+      labels: [],
+      removed: [],
     };
-    for (const { message } of record.messagesAdded) {
-      const arrival = entry(message.id);
-      if (message.labelIds === undefined) arrival.unknown = true;
-      else for (const label of message.labelIds) arrival.labels.add(label);
-    }
-    for (const { message, labelIds } of record.labelsAdded)
-      for (const label of labelIds) entry(message.id).labels.add(label);
-    for (const { message, labelIds } of record.labelsRemoved)
-      for (const label of labelIds) entry(message.id).removed.add(label);
+    if (message.labelIds) item.present = message.labelIds;
+    found.set(message.id, item);
+    return item;
+  };
+  for (const { message } of record.messagesAdded) entry(message).arrival = true;
+  for (const { message, labelIds } of record.labelsAdded)
+    entry(message).labels.push(...labelIds);
+  for (const { message, labelIds } of record.labelsRemoved)
+    entry(message).removed.push(...labelIds);
+  return [...found.values()];
+}
+
+function reconcile(items: Observation[], current: string[]) {
+  let labels = new Set(current);
+  for (const item of items.toReversed()) {
+    if (item.present) labels = new Set(item.present);
+    for (const added of item.labels) labels.add(added);
+    if (item.arrival) for (const removed of item.removed) labels.add(removed);
+    item.present = [...labels];
+    for (const added of item.labels) labels.delete(added);
+    for (const removed of item.removed) labels.add(removed);
   }
-  return found;
 }
 
 async function appearancesOf(
   call: Api,
-  history: z.output<typeof History>["history"],
+  items: Observation[],
   watches: readonly ActiveWatch[],
-  final: boolean,
-): Promise<WatchStep["appearances"]> {
-  const seen: WatchStep["appearances"] = [];
-  if (watches.length === 0) return seen;
-  for (const [id, { labels, removed, unknown, position }] of appearances(
-    history,
-  )) {
-    const appearedIn = (
-      watch: ActiveWatch,
-      current: readonly string[] = [],
-    ) => {
-      const label = watch.filters.folder.id;
-      return (
-        labels.has(label) ||
-        (unknown && current.includes(label)) ||
-        (removed.has(label) && (unknown || watch.pending(id)))
-      );
-    };
-    if (!unknown && !watches.some((watch) => appearedIn(watch))) continue;
-    const raw = await call(`messages/${segment(id)}`, Metadata, {
+  boundary: string,
+) {
+  const seen: (WatchStep["appearances"][number] & { position: string })[] = [];
+  const deferred: Observation[] = [];
+  let unresolved: bigint | undefined;
+  const watched = new Set(
+    watches.flatMap((watch) =>
+      watch.filters.folders.map((folder) => folder.id),
+    ),
+  );
+  if (!watched.size) return { seen, deferred };
+  for (const [key, events] of Map.groupBy(items, (item) => item.id)) {
+    const first = events[0];
+    if (unresolved !== undefined) {
+      deferred.push(...events);
+      continue;
+    }
+    if (first?.through && BigInt(first.through) > BigInt(boundary)) {
+      unresolved = BigInt(first.position);
+      deferred.push(...events);
+      continue;
+    }
+    const outgoing = events.some((item) =>
+      EXCLUDED_LABELS.some(
+        (label) =>
+          item.present?.includes(label) ||
+          item.labels.includes(label) ||
+          item.removed.includes(label),
+      ),
+    );
+    const relevant = events.some(
+      (item) =>
+        (item.arrival &&
+          (!item.present ||
+            item.present.some((label) => watched.has(label)) ||
+            item.removed.some((label) => watched.has(label)))) ||
+        item.labels.some((label) => watched.has(label)) ||
+        (item.removed.some((label) => watched.has(label)) &&
+          watches.some((watch) => watch.pending(key))),
+    );
+    if (!relevant && !outgoing) continue;
+    const raw = await call(`messages/${segment(key)}`, Metadata, {
       query: { format: "metadata" },
     }).catch((error: unknown) => {
       if (error instanceof ClientError && error.status === 404) return null;
       throw error;
     });
-    if (raw === null) continue;
-    const excluded = EXCLUDED_LABELS.some(
-      (label) => labels.has(label) || raw.labelIds.includes(label),
+    if (!raw) continue;
+    if (
+      first &&
+      BigInt(raw.historyId) > BigInt(boundary) &&
+      (outgoing || events.some((item) => !item.present))
+    ) {
+      first.through = raw.historyId;
+      unresolved = BigInt(first.position);
+      deferred.push(...events);
+      continue;
+    }
+    const stripped = events.find((item) =>
+      item.removed.some((label) => EXCLUDED_LABELS.includes(label)),
     );
+    if (!relevant && !stripped) continue;
+    reconcile(events, raw.labelIds);
     const mail = summary(raw);
     const senders = addresses(mail.from);
     for (const watch of watches) {
       if (
-        BigInt(position) <= BigInt(watch.startPosition) ||
-        raw.internalDate < watch.since.getTime()
+        raw.internalDate < watch.since.getTime() ||
+        !watch.readAt(raw.internalDate)
       )
         continue;
-      const pending = !appearedIn(watch, raw.labelIds);
-      if (pending && (!unknown || final)) continue;
-      seen.push({
-        watchId: watch.id,
-        key: id,
-        pending,
-        mail:
-          !pending &&
-          !excluded &&
-          !senders.includes(watch.account.toLowerCase()) &&
-          matchesMail(watch.filters, mail)
-            ? shorten(mail)
-            : null,
-      });
+      if (stripped && BigInt(stripped.position) > BigInt(watch.startPosition)) {
+        seen.push({
+          position: stripped.position,
+          watchId: watch.id,
+          key,
+          pending: false,
+          mail: null,
+        });
+        continue;
+      }
+      const { folders } = watch.filters;
+      for (const event of events) {
+        if (BigInt(event.position) <= BigInt(watch.startPosition)) continue;
+        const present = new Set(event.present);
+        const added = event.arrival ? present : new Set(event.labels);
+        if (event.removed.length && watch.pending(key))
+          for (const label of event.removed) {
+            present.add(label);
+            added.add(label);
+          }
+        const appeared = folders.find((folder) => added.has(folder.id));
+        if (!appeared) continue;
+        const required = SPECIAL_LABELS.filter((label) =>
+          present.has(label),
+        ).map((label) => folders.find((folder) => folder.id === label));
+        if (required.includes(undefined)) continue;
+        const folder = required[0] ?? appeared;
+        const excluded =
+          outgoing ||
+          EXCLUDED_LABELS.some(
+            (label) => present.has(label) || raw.labelIds.includes(label),
+          );
+        seen.push({
+          position: event.position,
+          watchId: watch.id,
+          key,
+          pending: false,
+          mail:
+            !excluded &&
+            !senders.includes(watch.account.toLowerCase()) &&
+            matchesMail(watch.filters, mail)
+              ? shorten(mail, folder)
+              : null,
+        });
+        break;
+      }
     }
   }
-  return seen;
+  seen.sort((a, b) => Number(BigInt(a.position) - BigInt(b.position)));
+  if (unresolved !== undefined) {
+    const cutoff = unresolved;
+    const later = seen.findIndex((item) => BigInt(item.position) >= cutoff);
+    if (later >= 0) {
+      const keys = new Set(seen.splice(later).map((item) => item.key));
+      deferred.unshift(...items.filter((item) => keys.has(item.id)));
+    }
+  }
+  return { seen, deferred };
 }
 
 export const gmailWatches: WatchProvider = {
@@ -189,42 +282,70 @@ export const gmailWatches: WatchProvider = {
   async position(request) {
     return (await api(request)("profile", Profile)).historyId;
   },
-  async folder(request, name) {
-    const wanted = name.trim().toLowerCase();
-    if (wanted === INBOX.name.toLowerCase()) return INBOX;
+  async folders(request, names) {
+    if (names.every((name) => name.toLowerCase() === "inbox")) return [INBOX];
     const { labels } = await api(request)("labels", Labels);
-    const label =
-      labels.find((item) => item.id === name.trim()) ??
-      labels.find((item) => item.name.toLowerCase() === wanted);
-    if (!label)
-      throw new ClientError(
-        `There is no label named "${name}". Use mail_search with labels to list them.`,
-      );
-    if (EXCLUDED_LABELS.includes(label.id))
-      throw new ClientError(
-        "Watches never match drafts, sent mail, spam or trash. Choose another label.",
-      );
-    return { id: label.id, name: label.name };
+    return names.map((name): WatchFolder => {
+      const wanted = name.toLowerCase();
+      if (wanted === "inbox") return INBOX;
+      const exact = labels.find((item) => item.id === name);
+      const matches = exact
+        ? [exact]
+        : labels.filter((item) => item.name.toLowerCase() === wanted);
+      const label = matches[0];
+      if (!label || matches.length !== 1)
+        throw new ClientError(
+          `There is no label uniquely named "${name}". Use mail_search with labels to get its ID.`,
+        );
+      if (EXCLUDED_LABELS.includes(label.id))
+        throw new ClientError(
+          "Watches never match drafts, sent mail or the outbox. Choose another label.",
+        );
+      if (label.id === "SPAM")
+        return { id: label.id, name: "Spam", kind: "spam" };
+      if (label.id === "TRASH")
+        return { id: label.id, name: "Trash", kind: "trash" };
+      return { id: label.id, name: label.name };
+    });
   },
   async *changes(request, position, watches) {
     const call = api(request);
     let active = watches;
-    let missingFolder: string[] = [];
-    if (watches.some((watch) => watch.filters.folder.id !== INBOX.id)) {
+    let missingFolders: string[] = [];
+    const ids = new Set(
+      watches.flatMap((watch) =>
+        watch.filters.folders.map((folder) => folder.id),
+      ),
+    );
+    ids.delete(INBOX.id);
+    if (ids.size) {
       const { labels } = await call("labels", Labels);
-      const known = new Set([INBOX.id, ...labels.map((label) => label.id)]);
-      active = watches.filter((watch) => known.has(watch.filters.folder.id));
-      missingFolder = watches
-        .filter((watch) => !known.has(watch.filters.folder.id))
-        .map((watch) => watch.id);
+      for (const label of labels) ids.delete(label.id);
+      missingFolders = [...ids];
+      active = watches.flatMap((watch) => {
+        const folders = watch.filters.folders.filter(
+          (folder) => !ids.has(folder.id),
+        );
+        return folders.length
+          ? [{ ...watch, filters: { ...watch.filters, folders } }]
+          : [];
+      });
     }
+    const checkpoint = position.startsWith("{")
+      ? Checkpoint.parse(JSON.parse(position))
+      : { start: position, deferred: [] };
+    let pending = checkpoint.deferred;
     let pageToken: string | undefined;
     do {
       const page: z.output<typeof History> = await call(
         `history?historyTypes=messageAdded&historyTypes=labelAdded&historyTypes=labelRemoved`,
         History,
         {
-          query: { startHistoryId: position, maxResults: PAGE_SIZE, pageToken },
+          query: {
+            startHistoryId: checkpoint.start,
+            maxResults: PAGE_SIZE,
+            pageToken,
+          },
         },
       ).catch((error: unknown) => {
         if (error instanceof ClientError && error.status === 404)
@@ -235,13 +356,23 @@ export const gmailWatches: WatchProvider = {
       const final = pageToken === undefined;
       const last = page.history.at(-1)?.id;
       if (final || last !== undefined) {
+        const start = final ? page.historyId : (last ?? page.historyId);
+        const { seen, deferred } = await appearancesOf(
+          call,
+          [...pending, ...page.history.flatMap(observations)],
+          active,
+          start,
+        );
+        pending = deferred;
         yield {
           final,
-          position: final ? page.historyId : (last ?? page.historyId),
-          appearances: await appearancesOf(call, page.history, active, final),
-          missingFolder,
+          position: deferred.length
+            ? JSON.stringify({ start, deferred })
+            : start,
+          appearances: seen,
+          missingFolders,
         };
-        missingFolder = [];
+        missingFolders = [];
       }
     } while (pageToken !== undefined);
   },

@@ -272,7 +272,10 @@ export class WatchCheckService {
       .filter((watch) => !watch.folderMissing)
       .map((watch) => ({
         id: watch.id,
-        filters: watch.filters,
+        filters: {
+          ...watch.filters,
+          folders: watch.filters.folders.filter((folder) => !folder.missing),
+        },
         startPosition: watch.startPosition,
         account,
         readAt: (time: number) => readAt(source, time),
@@ -472,12 +475,27 @@ export class WatchCheckService {
             .where(eq(watchTable.id, watchId))
             .run();
       }
-      for (const watchId of step.missingFolder)
-        database
-          .update(watchTable)
-          .set({ folderMissing: true })
-          .where(eq(watchTable.id, watchId))
-          .run();
+      if (step.missingFolders.length) {
+        const missing = new Set(step.missingFolders);
+        for (const { id, filters } of watchesOf(
+          database,
+          source.integrationId,
+        )) {
+          if (!filters.folders.some((folder) => missing.has(folder.id)))
+            continue;
+          const folders = filters.folders.map((folder) =>
+            missing.has(folder.id) ? { ...folder, missing: true } : folder,
+          );
+          database
+            .update(watchTable)
+            .set({
+              filters: { ...filters, folders },
+              folderMissing: folders.every((folder) => folder.missing),
+            })
+            .where(eq(watchTable.id, id))
+            .run();
+        }
+      }
       return true;
     });
     if (

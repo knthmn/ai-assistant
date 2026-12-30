@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import type { WatchFolder } from "@/definitions/watch.defn";
 import {
   ClientError,
   type ProviderRequest,
@@ -47,41 +48,54 @@ const Cursor = z.object({
   token: z.string(),
   more: z.boolean(),
   since: z.number().optional(),
+  resetAt: z.number().optional(),
 });
 const messageFromMe = 0x20;
-const excluded = ["drafts", "deleteditems", "junkemail", "sentitems", "outbox"];
-const invalidFolder =
-  "Watches never match drafts, sent mail, spam or trash. Choose another folder.";
-
-async function folder(request: ProviderRequest, name: string) {
+async function folders(
+  request: ProviderRequest,
+  names: string[],
+): Promise<WatchFolder[]> {
   const call = outlookApi(request);
   const load = (key: string) =>
     call(`/mailFolders/${segment(key)}`, Folder, {
       query: { $select: "id,displayName" },
     });
-  const wanted = name.trim();
-  if (wanted.toLowerCase() === "inbox") {
-    const inbox = await load("inbox");
-    return { id: inbox.id, name: inbox.displayName };
-  }
+  const inbox = names.some((name) => name.toLowerCase() === "inbox")
+    ? await load("inbox")
+    : undefined;
+  if (inbox && names.every((name) => name.toLowerCase() === "inbox"))
+    return [{ id: inbox.id, name: inbox.displayName }];
   const { labels = [] } = await outlookMailbox(request).search({
     labels: true,
   });
-  const specific = labels.find((item) => item.id === wanted);
-  const choices = specific
-    ? [specific]
-    : labels.filter((item) => item.name.toLowerCase() === wanted.toLowerCase());
-  const choice = choices[0];
-  if (!choice || choices.length !== 1)
-    throw new ClientError(
-      "Choose one Outlook folder. Use mail_search with labels to get its folder:<id>.",
-    );
-  const id = choice.id.slice("folder:".length);
-  for (const key of excluded) {
-    const system = await load(key);
-    if (id === system.id) throw new ClientError(invalidFolder);
-  }
-  return { id, name: choice.name };
+  const blocked = new Set<string>();
+  for (const key of ["drafts", "sentitems", "outbox"])
+    blocked.add((await load(key)).id);
+  const junk = await load("junkemail");
+  const trash = await load("deleteditems");
+  return names.map((name): WatchFolder => {
+    if (name.toLowerCase() === "inbox" && inbox)
+      return { id: inbox.id, name: inbox.displayName };
+    const specific = labels.find((item) => item.id === name);
+    const choices = specific
+      ? [specific]
+      : labels.filter((item) => item.name.toLowerCase() === name.toLowerCase());
+    const choice = choices[0];
+    if (!choice || choices.length !== 1)
+      throw new ClientError(
+        `Cannot identify Outlook folder "${name}". Use mail_search with labels to get its folder:<id>.`,
+      );
+    const id = choice.id.slice("folder:".length);
+    if (blocked.has(id))
+      throw new ClientError(
+        "Watches never match drafts, sent mail or the outbox. Choose another folder.",
+      );
+    return {
+      id,
+      name: choice.name,
+      kind: id === junk.id ? "spam" : id === trash.id ? "trash" : undefined,
+    };
+  });
 }
 
 function recipients(items: z.output<typeof Address>[] | null | undefined) {
@@ -152,6 +166,8 @@ async function appearances(
     for (const watch of watches) {
       if (receivedAt < watch.since.getTime() || !watch.readAt(receivedAt))
         continue;
+      const folder = watch.filters.folders.find((item) => item.id === folderId);
+      if (!folder) continue;
       const own = [mail.from, sender].some(
         (value) =>
           value !== "" && value.toLowerCase() === watch.account.toLowerCase(),
@@ -164,7 +180,7 @@ async function appearances(
         watchId: watch.id,
         key: raw.id,
         pending: false,
-        mail: match && received.get(raw.id) ? shorten(mail) : null,
+        mail: match && received.get(raw.id) ? shorten(mail, folder) : null,
       });
     }
   }
@@ -212,10 +228,16 @@ async function readPage(
 
 export const outlookWatches: WatchProvider = {
   service: "mail",
-  folder,
+  folders,
   position: () => Promise.resolve("[]"),
   async *changes(request, position, watches) {
-    const groups = Map.groupBy(watches, (watch) => watch.filters.folder.id);
+    const groups = new Map<string, ActiveWatch[]>();
+    for (const watch of watches)
+      for (const folder of watch.filters.folders) {
+        const group = groups.get(folder.id);
+        if (group) group.push(watch);
+        else groups.set(folder.id, [watch]);
+      }
     const cursors = new Map(
       z
         .array(Cursor)
@@ -228,9 +250,13 @@ export const outlookWatches: WatchProvider = {
     for (const [id, group] of groups) {
       let operation = "delta";
       try {
+        const initial = cursors.get(id);
+        const reset =
+          initial?.resetAt ??
+          (initial?.token === "" ? initial.since : undefined);
         const since = new Date(
           Math.max(
-            cursors.get(id)?.since ?? 0,
+            reset ?? 0,
             Math.min(...group.map((watch) => watch.since.getTime())),
           ),
         );
@@ -261,17 +287,19 @@ export const outlookWatches: WatchProvider = {
                 page.value,
                 id,
                 group.map((watch) =>
-                  watch.since >= since ? watch : { ...watch, since },
+                  reset === undefined || watch.since >= since
+                    ? watch
+                    : { ...watch, since },
                 ),
               )
             : [];
-          if (next) cursors.set(id, { ...next, since: since.getTime() });
+          if (next) cursors.set(id, { ...next, resetAt: reset });
           else cursors.delete(id);
           yield {
             position: JSON.stringify([...cursors.values()]),
             final: !next?.more,
             appearances: items,
-            missingFolder: page ? [] : group.map((w) => w.id),
+            missingFolders: page ? [] : [id],
           };
           if (!next?.more) break;
         }
@@ -282,7 +310,7 @@ export const outlookWatches: WatchProvider = {
             folder: id,
             more: false,
             token: "",
-            since: missedUntil.getTime(),
+            resetAt: missedUntil.getTime(),
           });
           continue;
         }
@@ -295,7 +323,7 @@ export const outlookWatches: WatchProvider = {
         position: JSON.stringify([...cursors.values()]),
         final: true,
         appearances: [],
-        missingFolder: [],
+        missingFolders: [],
         missedUntil,
       };
     }

@@ -16,7 +16,10 @@ import {
   oauthIntegrationTable,
   oauthAccountTable,
 } from "@/server/database/oauth.schema";
-import { outlookSubscriptionTable } from "@/server/database/watch.schema";
+import {
+  outlookSubscriptionTable,
+  watchSourceTable,
+} from "@/server/database/watch.schema";
 import {
   oauthJsonResponse,
   parseOAuthRequestBody,
@@ -101,6 +104,8 @@ class Graph {
       return oauthJsonResponse({
         value: [
           { id: "travel", displayName: "Travel", childFolderCount: 0 },
+          { id: "sentitems", displayName: "Sent Items", childFolderCount: 0 },
+          { id: "junkemail", displayName: "Junk Email", childFolderCount: 0 },
           { id: "deleteditems", displayName: "Bin", childFolderCount: 0 },
         ],
       });
@@ -291,7 +296,7 @@ describe("Outlook watches", () => {
   });
   it("keeps a page for retry if a flag lookup fails even when a second folder succeeds", async () => {
     await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     graph.messages = [incoming("retry")];
     graph.intercept = (url) =>
       url.pathname.endsWith("/retry") ? oauthJsonResponse({}, 503) : undefined;
@@ -341,7 +346,7 @@ describe("Outlook watches", () => {
   });
   it("reports only failing folders after consecutive failures, without logging mail", async () => {
     const inbox = await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     const warning = vi.spyOn(deps().logger, "warn");
     const inboxProblem = () =>
       deps()
@@ -409,7 +414,7 @@ describe("Outlook watches", () => {
     const first = await create();
     const second = await create();
     expect(graph.revision).toBe(1);
-    await create({ folder: "folder:travel" });
+    await create({ folders: ["folder:travel"] });
     expect(graph.revision).toBe(2);
     expect(deps().watch.list().sources).toEqual([]);
     const change = (watchCount: number) =>
@@ -436,14 +441,110 @@ describe("Outlook watches", () => {
       deps().database.select().from(outlookSubscriptionTable).all(),
     ).toEqual([]);
   });
+  it("uses each watch's creation cutoff and folder name with a shared cursor", async () => {
+    const a = await create();
+    const mail = { ...incoming("earlier"), parentFolderId: "travel" };
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const old = await create({ name: "Old folder name", folders: ["Travel"] });
+    const position = watchSource(deps().database, id)?.position;
+    if (!position) throw new Error("Missing cursor");
+    const cursors = JSON.parse(position) as {
+      folder: string;
+      since?: number;
+    }[];
+    for (const cursor of cursors)
+      if (cursor.folder === "travel") cursor.since = old.createdAt.getTime();
+    deps()
+      .database.update(watchSourceTable)
+      .set({ position: JSON.stringify(cursors) })
+      .where(eq(watchSourceTable.integrationId, id))
+      .run();
+    graph.intercept = (url) =>
+      url.pathname.endsWith("/mailFolders")
+        ? oauthJsonResponse({
+            value: [
+              { id: "travel", displayName: "Trips", childFolderCount: 0 },
+            ],
+          })
+        : undefined;
+    (await deps().watch.update(a.id, { folders: ["Trips"] }))._unsafeUnwrap();
+    await settle();
+    graph.messages = [mail, { ...incoming("later"), parentFolderId: "travel" }];
+    await check();
+    expect(wakes()).toHaveLength(3);
+    expect(
+      wakes().filter((item) => item.includes("folder: Trips")),
+    ).toHaveLength(2);
+    expect(
+      wakes().filter((item) => item.includes("folder: Travel")),
+    ).toHaveLength(1);
+  });
+
+  it("shares Outlook folders and deduplicates moves and deletion by immutable message ID", async () => {
+    const watch = await create({
+      folders: ["Inbox", "Junk Email", "Bin", "folder:deleteditems"],
+    });
+    expect(watch.filters.folders).toHaveLength(3);
+    await create({ name: "Bin only", folders: ["Bin"] });
+    expect(graph.revision).toBe(3);
+    const mail = incoming("move");
+    graph.messages = [{ ...mail, parentFolderId: "junkemail" }];
+    await check();
+    graph.messages = [mail];
+    await check();
+    graph.fromMe.add("sent");
+    graph.messages = [
+      { ...mail, parentFolderId: "deleteditems" },
+      { ...mail, id: "sent", parentFolderId: "deleteditems" },
+      { ...mail, id: "draft", isDraft: true, parentFolderId: "deleteditems" },
+    ];
+    await check();
+    await check();
+    expect(wakes()).toHaveLength(2);
+    expect(wakes()[0]).toContain("folder: Junk Email");
+    expect(wakes()[0]).toContain("sender may be forged");
+    expect(wakes()[1]).toContain('watch "Bin only"');
+    expect(wakes()[1]).toContain("folder: Bin");
+    expect(wakes()[1]).not.toContain("sender may be forged");
+    await deps().watch.delete(watch.id);
+    await settle();
+    expect(
+      deps().database.select().from(outlookSubscriptionTable).all(),
+    ).toMatchObject([{ folder: "deleteditems" }]);
+  });
+
+  it("keeps polling healthy folders after failures and deletions on the same watch", async () => {
+    await create({ folders: ["Travel", "Inbox", "Bin"] });
+    graph.intercept = (url) =>
+      url.pathname.includes("/travel") ? oauthJsonResponse({}, 503) : undefined;
+    graph.messages = [incoming("a")];
+    await check();
+    await check();
+    expect(deps().watch.list().watches[0]?.problem).toBe("check");
+    graph.intercept = (url) =>
+      url.pathname.includes("/travel") || url.pathname.includes("/deleteditems")
+        ? oauthJsonResponse({}, 404)
+        : undefined;
+    await check();
+    graph.messages = [incoming("b")];
+    await check();
+    expect(wakes()).toHaveLength(2);
+    expect(deps().watch.list().watches[0]).toMatchObject({
+      problem: "folder",
+      filters: {
+        folders: [{ missing: true }, { name: "Inbox" }, { missing: true }],
+      },
+    });
+  });
+
   it("rejects excluded folders and handles a deleted one", async () => {
     const bad = await deps().watch.create(ref, {
       name: "Bin",
       instruction: "Say so.",
-      folder: "Bin",
+      folders: ["Sent Items"],
     });
     expect(bad.isErr()).toBe(true);
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     graph.gone = true;
     await check();
     expect(deps().watch.list().watches[0]?.problem).toBe("folder");
@@ -521,7 +622,7 @@ describe("Outlook watches", () => {
   });
   it("continues to check the other folder after a lost position", async () => {
     await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     const message = { ...incoming("other"), parentFolderId: "travel" };
     graph.messages = [message];
     graph.intercept = (url) =>
@@ -539,7 +640,7 @@ describe("Outlook watches", () => {
   });
   it("keeps mail received after a folder's reset while another folder is being checked", async () => {
     await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     vi.useFakeTimers({ toFake: ["Date"] });
     const reset = Date.now();
     graph.intercept = (url) => {
@@ -561,7 +662,7 @@ describe("Outlook watches", () => {
   });
   it("keeps the expired cursor until its warning is saved even between pages of another folder", async () => {
     await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     let between: string | undefined | null;
     graph.intercept = (url) => {
       if (url.pathname.includes("/in/messages/delta"))
@@ -584,7 +685,7 @@ describe("Outlook watches", () => {
   });
   it("reports a single missed period when another folder expires on retry", async () => {
     await create();
-    await create({ folder: "Travel" });
+    await create({ folders: ["Travel"] });
     graph.intercept = (url) =>
       oauthJsonResponse(
         {},
@@ -613,7 +714,7 @@ describe("Outlook watches", () => {
       }
       return graph.handler(request);
     };
-    const saved = create({ folder: "Travel" });
+    const saved = create({ folders: ["Travel"] });
     try {
       await reached.promise;
       expect(

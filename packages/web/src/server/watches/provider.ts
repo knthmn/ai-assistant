@@ -1,5 +1,5 @@
 import type { ApiService } from "@/definitions/connection.defn";
-import type { MailFilters } from "@/definitions/watch.defn";
+import type { MailFilters, WatchFolder } from "@/definitions/watch.defn";
 import type { ProviderRequest } from "@/server/connections/clients/contracts";
 import type { MailSummary } from "@/server/database/watch.schema";
 
@@ -22,17 +22,14 @@ export type WatchStep = {
     pending: boolean;
     mail: MailSummary | null;
   }[];
-  missingFolder: string[];
+  missingFolders: string[];
 };
 export class PositionExpiredError extends Error {}
 
 export type WatchProvider = {
   service: ApiService;
   position(request: ProviderRequest): Promise<string>;
-  folder(
-    request: ProviderRequest,
-    name: string,
-  ): Promise<{ id: string; name: string }>;
+  folders(request: ProviderRequest, names: string[]): Promise<WatchFolder[]>;
   changes(
     request: ProviderRequest,
     position: string,

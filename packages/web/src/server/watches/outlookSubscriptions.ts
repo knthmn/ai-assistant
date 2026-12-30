@@ -90,7 +90,11 @@ export async function syncOutlookSubscriptions(
 ) {
   const endpoint = new URL(`/api/webhooks/outlook/${integrationId}`, appOrigin);
   const wanted = new Set(
-    watches.filter((w) => !w.folderMissing).map((w) => w.filters.folder.id),
+    watches.flatMap((w) =>
+      w.filters.folders
+        .filter((folder) => !folder.missing)
+        .map((folder) => folder.id),
+    ),
   );
   const current = database
     .select()

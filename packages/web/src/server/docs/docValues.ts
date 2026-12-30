@@ -37,6 +37,7 @@ import { TIMER_NOTE_MAX_LENGTH } from "@/definitions/timer.defn";
 import {
   WATCH_CHECK_INTERVAL_MS,
   WATCH_FILTER_VALUES_MAX,
+  WATCH_FOLDERS_MAX,
   WATCH_INSTRUCTION_MAX_LENGTH,
   WATCHES_MAX,
 } from "@/definitions/watch.defn";
@@ -176,6 +177,7 @@ export const docValues: Readonly<Record<string, string>> = {
   "watches.max": formatCount(WATCHES_MAX),
   "watches.interval": formatDuration(WATCH_CHECK_INTERVAL_MS),
   "watches.instructionMaxLength": formatCount(WATCH_INSTRUCTION_MAX_LENGTH),
+  "watches.foldersMax": formatCount(WATCH_FOLDERS_MAX),
   "watches.filterValuesMax": formatCount(WATCH_FILTER_VALUES_MAX),
   "connections.files": formatBytes(maxAttachmentBytes),
   "files.maxSize": formatBytes(FILE_MAX_BYTES),
