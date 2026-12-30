@@ -252,8 +252,7 @@ export const outlookWatches: WatchProvider = {
       try {
         const initial = cursors.get(id);
         const reset =
-          initial?.resetAt ??
-          (initial?.token === "" ? initial.since : undefined);
+          initial?.resetAt ?? (initial?.token ? undefined : initial?.since);
         const since = new Date(
           Math.max(
             reset ?? 0,
