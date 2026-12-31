@@ -9,6 +9,8 @@ import {
   attachments,
   cancelReply,
   clearChatSession,
+  moveDraftToMain,
+  swapDraft,
   onSignedOutElsewhere,
   scrollPositions,
   setDraft,
@@ -29,6 +31,33 @@ describe("chat session", () => {
     clearChatSession();
     window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("restores both ordinary drafts after moving text into an occupied Main chat", () => {
+    setDraft("main", "Before");
+    setDraft("gone", "Moved");
+    moveDraftToMain("gone");
+    const stored = Object.entries(window.localStorage);
+    clearChatSession();
+    for (const [key, value] of stored)
+      window.localStorage.setItem(key, String(value));
+    const draft = renderHook(() => useDraft("main"));
+    expect(draft.result.current).toBe("Moved");
+    act(() => {
+      swapDraft("main");
+    });
+    expect(draft.result.current).toBe("Before");
+  });
+
+  it("keeps ordinary text moved from an unavailable thread across reloads", () => {
+    setDraft("gone", "Unsent");
+    moveDraftToMain("gone");
+    expect(window.localStorage.getItem("chat-draft:gone")).toBeNull();
+    expect(window.localStorage.getItem("chat-draft:main")).toBe("Unsent");
+    setDraft("main", "Unsent in Main");
+    expect(window.localStorage.getItem("chat-draft:main")).toBe(
+      "Unsent in Main",
+    );
   });
 
   it("keeps a message selection per chat and clears it on sign-out", () => {

@@ -58,6 +58,7 @@ export function AttachButton({ attachments }: { attachments: Attachments }) {
     type: "button",
     variant: "secondary",
     size: "icon-lg",
+    className: "pointer-coarse:size-11",
     "aria-label": t`Attach files`,
     children: <PaperclipIcon className="size-[1.125rem]" />,
   } as const;

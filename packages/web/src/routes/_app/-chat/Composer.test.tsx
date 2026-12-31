@@ -88,7 +88,13 @@ type OnSend = (
   replyTo: MessageQuoteDto | null,
 ) => void;
 
-function Harness({ onSend }: { onSend: OnSend }) {
+function Harness({
+  onSend,
+  canSend = true,
+}: {
+  onSend: OnSend;
+  canSend?: boolean;
+}) {
   const attachments = useAttachments("test");
   return (
     <FileDropZone onFiles={attachments.add}>
@@ -96,7 +102,7 @@ function Harness({ onSend }: { onSend: OnSend }) {
         ref={createRef()}
         chatKey="test"
         onSend={onSend}
-        canSend
+        canSend={canSend}
         attachments={attachments}
       />
     </FileDropZone>
@@ -287,6 +293,14 @@ describe("Composer attachments", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the total for multiple files and hides it when one is left", () => {
+    const { input } = renderComposer();
+    choose(input, [file("a.txt"), file("b.txt")]);
+    expect(screen.getByText("2 of 10 files, 2 bytes")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.txt" }));
+    expect(screen.queryByText(/of 10 files/)).toBeNull();
+  });
+
   it("removes an attached file", () => {
     const { input } = renderComposer();
 
@@ -312,11 +326,7 @@ describe("Composer attachments", () => {
     choose(input, [file("movie.mov", { size: FILE_MAX_BYTES + 1 })]);
     fireEvent.change(textarea, { target: { value: "x".repeat(20_001) } });
 
-    expect(
-      screen.getByText(
-        "The message is 1 characters too long. Shorten it to send it.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("1 character too long")).toBeInTheDocument();
     expect(
       screen.getAllByText(
         "movie.mov is larger than 100 MB. Choose a smaller file.",
@@ -328,6 +338,36 @@ describe("Composer attachments", () => {
 describe("Composer draft", () => {
   afterEach(() => {
     clearChatSession();
+  });
+
+  it("keeps the length error separate from the file count and returns focus after a blocked send", () => {
+    const { input, textarea, onSend } = renderComposer();
+    choose(input, [file("a.txt"), file("b.txt")]);
+    fireEvent.change(textarea, { target: { value: "x".repeat(20_001) } });
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(textarea).toHaveAccessibleDescription("1 character too long");
+    expect(send).toHaveAccessibleDescription("1 character too long");
+    expect(screen.getByText("2 of 10 files, 2 bytes")).toBeVisible();
+    fireEvent.click(send);
+    expect(textarea).toHaveFocus();
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.change(textarea, { target: { value: "x".repeat(20_000) } });
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it("keeps accepting input without a duplicate loading or error notice", () => {
+    const onSend = vi.fn<OnSend>();
+    const { container } = render(<Harness onSend={onSend} canSend={false} />, {
+      wrapper: ComponentTestingProvider,
+    });
+    const field = screen.getByRole("textbox");
+    fireEvent.change(field, { target: { value: "Still writing" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(field).toHaveValue("Still writing");
+    expect(container.textContent).not.toMatch(/load|failed/i);
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("keeps the draft when the composer mounts again", () => {

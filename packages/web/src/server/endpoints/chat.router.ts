@@ -13,6 +13,8 @@ import {
   ChatSummaryDto,
   MESSAGE_EDIT_WINDOW_MS,
   MessageCreateInput,
+  MessageDeliveryQuery,
+  MessageSendDto,
   MessageDto,
   MessagePageDto,
   MessageQuery,
@@ -80,10 +82,17 @@ export const chatRouter = {
     .input(MessageQuery)
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
+  delivery: authedProcedure
+    .input(MessageDeliveryQuery)
+    .output(MessageDto.nullable())
+    .handler(
+      ({ context, input }) =>
+        context.cradle.message.findByClientKey(input.clientKey) ?? null,
+    ),
   send: authedProcedure
     .errors({ FILE_TOO_LARGE, THREAD_NOT_FOUND, MESSAGE_NOT_FOUND })
     .input(MessageCreateInput)
-    .output(MessageDto)
+    .output(MessageSendDto)
     .handler(async ({ context, input, errors }) => {
       const { upload, message: messages, assistant, thread } = context.cradle;
       if (
@@ -122,6 +131,9 @@ export const chatRouter = {
         throw error;
       }
       void assistant.replyTo(message);
+      if (files.length > 0 && files[0]?.id !== message.files[0]?.id) {
+        return { ...message, filesReplayed: true as const };
+      }
       return message;
     }),
   threads: authedProcedure

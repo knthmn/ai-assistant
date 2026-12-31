@@ -34,8 +34,8 @@ test.describe("Files in the chat", () => {
       },
     ]);
     const attached = page.getByRole("list", { name: "Attached files" });
-    await expect(attached.getByText(imageName)).toBeVisible();
-    await expect(attached.getByText(fileName)).toBeVisible();
+    await expect(attached.getByTitle(imageName)).toBeVisible();
+    await expect(attached.getByTitle(fileName)).toBeVisible();
     await page.getByRole("textbox", { name: "Message" }).fill(`Files ${tag}`);
     await page.getByRole("button", { name: "Send" }).click();
 

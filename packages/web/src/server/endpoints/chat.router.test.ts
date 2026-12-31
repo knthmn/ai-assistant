@@ -58,6 +58,37 @@ describe("chatRouter", () => {
     });
   });
 
+  it("checks delivery by client key across threads without sending again", async () => {
+    const clientKey = v4();
+    await expect(
+      call(chatRouter.delivery, { clientKey }, context()),
+    ).resolves.toBeNull();
+    const sent = await call(
+      chatRouter.send,
+      { text: "Hello", clientKey, thread: { new: {} } },
+      context(),
+    );
+    await expect(
+      call(
+        chatRouter.delivery,
+        { clientKey: clientKey.toUpperCase() },
+        context(),
+      ),
+    ).resolves.toEqual(sent);
+    await expect(
+      call(chatRouter.delivery, { clientKey: v4() }, context()),
+    ).resolves.toBeNull();
+    await expect(
+      call(
+        chatRouter.delivery,
+        { clientKey },
+        {
+          context: { headers: new Headers(), cradle: getContainer().cradle },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("submits a sent message to the agent", async () => {
     const message = await call(
       chatRouter.send,
@@ -200,6 +231,20 @@ describe("chatRouter", () => {
     );
 
     expect(page.messages).toEqual([first]);
+  });
+
+  it("distinguishes a replay from a stored replacement file with the same name and size", async () => {
+    const clientKey = v4();
+    const send = (value: string) =>
+      call(
+        chatRouter.send,
+        { text: "File", clientKey, files: [new File([value], "notes.txt")] },
+        context(),
+      );
+    const first = await send("a");
+    expect(first.filesReplayed).toBeUndefined();
+    const second = await send("b");
+    expect(second).toEqual({ ...first, filesReplayed: true });
   });
 
   it("stores a resent message with the same client key once", async () => {

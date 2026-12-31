@@ -310,6 +310,10 @@ export class MessageService {
     );
   }
 
+  public findByClientKey(clientKey: string): MessageDto | undefined {
+    return this.findBySourceId(`${CLIENT_SOURCE_PREFIX}${clientKey}`);
+  }
+
   public findBySourceId(sourceId: string): MessageDto | undefined {
     const row = this.deps.database
       .select(messageColumns)

@@ -34,7 +34,10 @@ export function QuoteContent({ quote }: { quote: MessageQuoteDto }) {
           {user ? t`In reply to you:` : t`In reply to the assistant:`}
         </span>{" "}
         {quote.excerpt !== "" ? (
-          <span className="line-clamp-2 break-words text-muted-foreground">
+          <span
+            title={quote.excerpt}
+            className="line-clamp-2 break-words text-muted-foreground"
+          >
             {quote.excerpt}
           </span>
         ) : file !== null ? (
@@ -64,22 +67,5 @@ export function MessageQuote({ quote }: { quote: MessageQuoteDto }) {
     >
       <QuoteContent quote={quote} />
     </Link>
-  );
-}
-
-export function QuoteBar({
-  quote,
-  id,
-}: {
-  quote: MessageQuoteDto;
-  id: string;
-}) {
-  return (
-    <div
-      id={id}
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border-s-2 border-primary bg-muted/60 py-1.5 ps-2.5 pe-3 text-sm"
-    >
-      <QuoteContent quote={quote} />
-    </div>
   );
 }

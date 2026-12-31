@@ -409,7 +409,11 @@ test.describe("App frame keeps the chat state", () => {
     const text = `Offline ${randomUUID()}`;
     await page.getByRole("textbox", { name: "Message" }).fill(text);
     await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByText("Your message was not sent.")).toBeVisible();
+    await expect(
+      page.getByText(
+        "Could not confirm that this was sent. Retry never sends it twice.",
+      ),
+    ).toBeVisible();
 
     await openNavigation(page);
     await page.getByRole("link", { name: "Settings", exact: true }).click();
@@ -419,7 +423,11 @@ test.describe("App frame keeps the chat state", () => {
 
     await expect(page.getByText(text, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Retry" }).click();
-    await expect(page.getByText("Your message was not sent.")).toBeHidden();
+    await expect(
+      page.getByText(
+        "Could not confirm that this was sent. Retry never sends it twice.",
+      ),
+    ).toBeHidden();
     await expect(page.getByText(text, { exact: true })).toBeVisible();
   });
 

@@ -3,8 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { textLinkClass } from "@/components/ui/text-link";
+import { buttonVariants } from "@/components/ui/button";
 import { modelStatusQueryKey } from "@/lib/modelSettings";
 import { client } from "@/lib/orpc";
 
@@ -18,20 +17,26 @@ export function ModelNotice() {
 
   return (
     <div className="px-3 pt-2 md:px-6">
-      <div className="pointer-events-auto mx-auto max-w-4xl rounded-lg bg-background">
-        <Alert role="note" variant="warning">
-          <TriangleAlertIcon aria-hidden />
-          <AlertDescription>
-            <p className="text-pretty">
-              <Trans>
-                The assistant cannot answer until a model is set up.{" "}
-                <Link to="/settings/models" className={textLinkClass}>
-                  Choose a model in Settings
-                </Link>
-              </Trans>
-            </p>
-          </AlertDescription>
-        </Alert>
+      <div
+        role="note"
+        className="pointer-events-auto mx-auto flex max-w-4xl items-center gap-3 rounded-lg border bg-background px-3 py-2 text-sm"
+      >
+        <TriangleAlertIcon
+          aria-hidden
+          className="size-4 shrink-0 text-warning-foreground"
+        />
+        <p className="min-w-0 flex-1 text-pretty">
+          <Trans>The assistant cannot answer until you choose a model.</Trans>
+        </p>
+        <Link
+          to="/settings/models"
+          className={buttonVariants({
+            variant: "outline",
+            className: "pointer-coarse:h-11",
+          })}
+        >
+          <Trans>Choose model</Trans>
+        </Link>
       </div>
     </div>
   );
