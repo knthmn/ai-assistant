@@ -159,6 +159,9 @@ export function useTestDependencies(
       (
         container as AwilixContainer<Cradle> | undefined
       )?.cradle.browserReminder.stop();
+      const cradle = (container as AwilixContainer<Cradle> | undefined)?.cradle;
+      await cradle?.watchCheck.stop();
+      await cradle?.watchDelivery.stop();
       await timerScheduler?.close();
       await agent?.close();
       database?.$client.close();
@@ -232,6 +235,7 @@ export function agentStateStub(initial: Partial<AgentState> = {}) {
     state: () => current,
     liveStatuses: () => Promise.resolve([]),
     watchWork: () => () => undefined,
+    withdraw: () => Promise.resolve(),
     placedChatMessageIds: () => placed,
     setPlaced: (ids: string[]) => {
       placed = ids;

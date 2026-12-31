@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -20,6 +20,7 @@ import { SettingsList, SettingsSection, SettingsRow } from "./SettingsList";
 import {
   type Removal,
   RemovalStatus,
+  useNow,
   useRemovalStatus,
 } from "./settingsShared";
 
@@ -34,15 +35,7 @@ export function TimersSection() {
     refetchOnMount: "always",
   });
   const removal = useRemovalStatus();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNow(Date.now());
-    }, 60000);
-    return () => {
-      window.clearInterval(id);
-    };
-  }, []);
+  const now = useNow();
   const zone = timers.data?.[0]?.timeZone;
 
   return (

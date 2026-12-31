@@ -16,6 +16,8 @@ import {
   needsValue,
   secretsQuery,
   servicesQuery,
+  pushNeedsSetup,
+  watchesQuery,
   webhooksQuery,
 } from "./-settings/settingsQueries";
 
@@ -45,9 +47,12 @@ function SettingsLayout() {
   const secrets = useQuery(secretsQuery);
   const services = useQuery(servicesQuery);
   const webhooks = useQuery(webhooksQuery);
+  const watches = useQuery(watchesQuery);
   const connections = useQuery(connectionsQuery);
   const attention =
-    connections.data?.connections.some(connectionProblem) ||
+    connections.data?.connections.some(
+      (c) => connectionProblem(c) || pushNeedsSetup(c, watches.data),
+    ) ||
     secrets.data?.some((s) => s.pending !== null || needsValue(s)) ||
     services.data?.integrations.some(
       (s) => s.pendingConfiguration !== null || needsSetup(s),
@@ -69,7 +74,10 @@ function SettingsLayout() {
           </PageTab>
           <PageTab to="/settings/triggers">
             <Trans>Triggers</Trans>
-            {webhooks.data?.some(needsSignature) && <AttentionDot />}
+            {(webhooks.data?.some(needsSignature) ||
+              watches.data?.watches.some((w) => w.problem !== null)) && (
+              <AttentionDot />
+            )}
           </PageTab>
           <PageTab to="/settings/general">
             <Trans>General</Trans>

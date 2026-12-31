@@ -54,6 +54,7 @@ import { createSkillsExtension } from "@/server/agent/skillsExtension";
 import { THREAD_NOT_FOUND_TEXT, threadLabel } from "@/server/agent/threadLabel";
 import { createThreadsExtension } from "@/server/agent/threadsExtension";
 import { createTimersExtension } from "@/server/agent/timersExtension";
+import { createWatchExtension } from "@/server/agent/watchExtension";
 import { createWebExtension } from "@/server/agent/webExtension";
 import { createWebhookExtension } from "@/server/agent/webhookExtension";
 import type { Cradle } from "@/server/cradle";
@@ -103,6 +104,8 @@ export class AssistantService {
         this.deps.timerScheduler.start(this.deps.timer);
         this.#isStarted = true;
         this.deps.webhookDelivery.start();
+        this.deps.watchDelivery.notify();
+        this.deps.watchCheck.start();
         this.deps.browserReminder.start();
       })
       .catch((error: unknown) => {
@@ -228,6 +231,7 @@ export class AssistantService {
         message: this.deps.message,
       }),
       createTimersExtension({ timer: this.deps.timer }),
+      createWatchExtension({ watch: this.deps.watch }),
       createWebhookExtension({ webhook: this.deps.webhook }),
       createSkillsExtension({ skill: this.deps.skill }),
       createKeepAwakeExtension({
@@ -357,6 +361,7 @@ export class AssistantService {
       }
     }
     if (state.working === this.#working) return;
+    if (this.#working && !state.working) this.deps.watchDelivery.notify();
     this.#working = state.working;
     this.#publishStatus();
   }

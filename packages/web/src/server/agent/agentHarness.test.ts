@@ -110,6 +110,51 @@ describe("createAgentHarness", () => {
     expect(opens).toBe(2);
   });
 
+  it("withdraws matching queued inputs and keeps the others", async () => {
+    const faux = fauxProvider();
+    const harness = setup(() => Promise.resolve(new MemoryStorage()), faux);
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const later = Promise.withResolvers<string>();
+    faux.setResponses([
+      async () => {
+        started.resolve(undefined);
+        await gate.promise;
+        return fauxAssistantMessage("first");
+      },
+      (context) => {
+        later.resolve(JSON.stringify(context.messages));
+        return fauxAssistantMessage("second");
+      },
+    ]);
+    await harness.start([extension]);
+    const reply = harness.submit({
+      type: "input",
+      content: "hello",
+      requestId: "one",
+    });
+    await started.promise;
+    for (const name of ["drop", "keep"])
+      await harness.enqueue({
+        type: "input",
+        content: `${name} me`,
+        requestId: name,
+        whenBusy: "followUp",
+        entry: { kind: "test.wake", data: { name } },
+      });
+
+    await harness.withdraw(
+      ({ data }) => JSON.stringify(data) === '{"name":"drop"}',
+    );
+    gate.resolve(undefined);
+    await reply;
+
+    const messages = await later.promise;
+    expect(messages).toContain("keep me");
+    expect(messages).not.toContain("drop me");
+    await harness.close();
+  });
+
   it("enqueues an input without waiting, and runs it after the current turn", async () => {
     const faux = fauxProvider();
     const harness = setup(() => Promise.resolve(new MemoryStorage()), faux);

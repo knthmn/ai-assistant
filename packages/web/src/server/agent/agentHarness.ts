@@ -10,6 +10,7 @@ import {
   type Extension,
   Harness,
   InboxDoc,
+  type InputEntry,
   type InputSubmissionDraft,
   type Storage,
   type SubmissionId,
@@ -60,6 +61,7 @@ export type AgentHarness = {
   ): Promise<void>;
   submit(draft: InputSubmissionDraft): Promise<AgentReply>;
   enqueue(draft: InputSubmissionDraft): Promise<void>;
+  withdraw(matches: (entry: InputEntry) => boolean): Promise<void>;
   state(): AgentState;
   watch(listener: (state: AgentState) => void): () => void;
   liveStatuses(): Promise<AgentLiveStatusDto[]>;
@@ -408,6 +410,8 @@ export function createAgentHarness(options: {
     await root.submit(failedReplyNotice(failed), context);
   }
 
+  const withdrawn = new Set<SubmissionId>();
+
   return {
     async start(extensions, startOptions) {
       for (const extension of extensions) {
@@ -440,7 +444,8 @@ export function createAgentHarness(options: {
       void submission
         .wait(context)
         .then(async (settled) => {
-          if (settled.status === "done") return;
+          if (settled.status === "done" || withdrawn.delete(submission.id))
+            return;
           options.logger.warn(
             {
               requestId: draft.requestId,
@@ -460,6 +465,24 @@ export function createAgentHarness(options: {
             "Could not follow the input to the agent",
           );
         });
+    },
+    async withdraw(matches) {
+      if (opened === undefined) return;
+      const { harness, root } = await opened;
+      const inbox = await harness.snapshot(InboxDoc, root.id, context);
+      for (const item of inbox?.items ?? []) {
+        if (
+          item.mode === "write" ||
+          item.entry === undefined ||
+          !matches(item.entry)
+        )
+          continue;
+        const submission = await harness.submission(item.id, context);
+        if (submission === undefined) continue;
+        withdrawn.add(item.id);
+        if ((await submission.abort(context)) !== "aborted")
+          withdrawn.delete(item.id);
+      }
     },
     state() {
       return active?.state() ?? IDLE_AGENT_STATE;

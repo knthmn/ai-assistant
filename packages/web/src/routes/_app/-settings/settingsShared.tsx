@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 export type Removal = "deleted" | "missing";
@@ -58,4 +64,17 @@ export function useFormatNumber() {
   const { i18n } = useLingui();
   const format = new Intl.NumberFormat(i18n.locale);
   return (value: number) => format.format(value);
+}
+
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, []);
+  return now;
 }

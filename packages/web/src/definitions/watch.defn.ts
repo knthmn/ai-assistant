@@ -1,0 +1,94 @@
+import * as z from "zod";
+
+import {
+  connectionProviders,
+  type ConnectionProvider,
+} from "./connection.defn.ts";
+
+export const watchableProviders: readonly ConnectionProvider[] = [
+  "google",
+  "outlook",
+];
+export const WATCH_CHECK_MINUTES = 5;
+export const WATCH_CHECK_INTERVAL_MS = WATCH_CHECK_MINUTES * 60 * 1000;
+export const WATCHES_MAX = 100;
+export const WATCH_NAME_MAX_LENGTH = 80;
+export const WATCH_INSTRUCTION_MAX_LENGTH = 4000;
+export const WATCH_FILTER_VALUES_MAX = 50;
+export const WATCH_FILTER_VALUE_MAX_LENGTH = 254;
+
+export const watchEvents = ["mail.new"] as const;
+export const watchProblems = [
+  "signin",
+  "client",
+  "read",
+  "folder",
+  "expired",
+  "approval",
+  "check",
+] as const;
+export const pushProblems = ["topic", "account"] as const;
+
+const filterValues = z
+  .array(z.string().max(WATCH_FILTER_VALUE_MAX_LENGTH))
+  .max(WATCH_FILTER_VALUES_MAX);
+export const MailFilters = z.object({
+  folder: z.object({ id: z.string(), name: z.string() }),
+  from: filterValues,
+  to: filterValues,
+  subject: filterValues,
+});
+export type MailFilters = z.infer<typeof MailFilters>;
+
+export const WatchDto = z.object({
+  id: z.string(),
+  name: z.string(),
+  event: z.enum(watchEvents),
+  connection: z.object({
+    id: z.string(),
+    ref: z.string(),
+    provider: z.enum(connectionProviders),
+    account: z.string(),
+  }),
+  filters: MailFilters,
+  instruction: z.string(),
+  problem: z.enum(watchProblems).nullable(),
+  lastMatchAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+export type WatchDto = z.infer<typeof WatchDto>;
+
+export const PushSetup = z.object({
+  topic: z
+    .string()
+    .trim()
+    .max(512)
+    .regex(/^projects\/[a-z][a-z\d.:-]+\/topics\/[A-Za-z][\w.~+%-]{2,254}$/u),
+  serviceAccount: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+});
+export type PushSetup = z.infer<typeof PushSetup>;
+
+export const WatchSourceDto = z.object({
+  connectionId: z.string(),
+  endpoint: z.string(),
+  push: z
+    .object({
+      topic: z.string(),
+      serviceAccount: z.string(),
+      problem: z.enum(pushProblems).nullable(),
+    })
+    .nullable(),
+});
+export type WatchSourceDto = z.infer<typeof WatchSourceDto>;
+
+export const WatchListDto = z.object({
+  watches: z.array(WatchDto),
+  sources: z.array(WatchSourceDto),
+  delayedOutlook: z.array(z.string()).optional(),
+});
+export type WatchListDto = z.infer<typeof WatchListDto>;
+
+export const WatchIdInput = z.object({ id: z.string().min(1) });
+export const ConnectionIdInput = z.object({ connectionId: z.string().min(1) });
+export const PushSetupInput = PushSetup.extend(ConnectionIdInput.shape);
+export type PushSetupInput = z.infer<typeof PushSetupInput>;

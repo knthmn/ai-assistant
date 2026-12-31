@@ -21,6 +21,7 @@ import {
   defaultAccess,
   type ConnectionDto,
 } from "@/definitions/connection.defn";
+import type { WatchSourceDto } from "@/definitions/watch.defn";
 
 import { ConnectionsSection } from "./ConnectionsSection";
 
@@ -40,7 +41,12 @@ const mocks = vi.hoisted(() => ({
   changeConnection: vi.fn(),
   native: vi.fn(() => false),
 }));
-vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks } }));
+const watch = vi.hoisted(() => ({
+  list: vi.fn(),
+  setPush: vi.fn(),
+  removePush: vi.fn(),
+}));
+vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks, watch } }));
 vi.mock("@/lib/nativeApp", () => ({ useIsNativeApp: mocks.native }));
 const example: ConnectionDto = {
   id: "1",
@@ -66,6 +72,15 @@ const outlook: ConnectionDto = {
   account: "workshop@example.com",
   clientId: "outlook-example",
 };
+const push = {
+  topic: "projects/example-project/topics/gmail",
+  serviceAccount: "push@example-project.iam.gserviceaccount.com",
+};
+const source = (value: WatchSourceDto["push"]): WatchSourceDto => ({
+  connectionId: "1",
+  endpoint: "https://example.com/api/webhooks/gmail/1",
+  push: value,
+});
 function show(items: ConnectionDto[], connectedId?: string) {
   mocks.connections.mockResolvedValue({
     redirectUri: "https://example.com/oauth/callback",
@@ -96,6 +111,149 @@ describe("Connections", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.changeConnection.mockResolvedValue({});
+    watch.list.mockResolvedValue({ watches: [], sources: [source(null)] });
+  });
+  it("sets up faster delivery and shows a rejected topic at its field", async () => {
+    show([example]);
+    const dialog = await open();
+    expect(await dialog.findByText("Checked every 5 minutes.")).toBeVisible();
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Set up faster delivery" }),
+    );
+    const topic = await screen.findByLabelText("Topic name");
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(screen.getByText(source(null).endpoint)).toBeVisible();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(topic).toBeInvalid();
+    expect(topic).toHaveFocus();
+    fireEvent.change(topic, { target: { value: "gmail" } });
+    fireEvent.change(screen.getByLabelText("Service account email"), {
+      target: { value: push.serviceAccount },
+    });
+    fireEvent.click(save);
+    expect(await screen.findByText(/Enter the full name/)).toBeVisible();
+    expect(watch.setPush).not.toHaveBeenCalled();
+
+    watch.setPush.mockRejectedValueOnce(new ORPCError("PUSH_TOPIC_REJECTED"));
+    fireEvent.change(topic, { target: { value: push.topic } });
+    fireEvent.click(save);
+    expect(await screen.findByText(/cannot publish/)).toBeVisible();
+    expect(topic).toBeInvalid();
+    expect(topic).toHaveFocus();
+
+    watch.setPush.mockResolvedValueOnce(undefined);
+    await waitFor(() => {
+      expect(save).toBeEnabled();
+    });
+    fireEvent.click(save);
+    expect(await screen.findByText("Faster delivery is on.")).toBeVisible();
+    expect(watch.setPush).toHaveBeenLastCalledWith({
+      connectionId: "1",
+      ...push,
+    });
+  });
+  it("opens the setup of stopped delivery from the list and turns it off", async () => {
+    watch.list.mockResolvedValue({
+      watches: [],
+      sources: [source({ ...push, problem: "account" })],
+    });
+    show([example]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit setup: Example" }),
+    );
+    expect(await screen.findByText(/another service account/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => {
+      expect(watch.removePush).toHaveBeenCalledWith({ connectionId: "1" });
+    });
+  });
+  it("says what happens to watches when Read is off or the account disconnects", async () => {
+    watch.list.mockResolvedValue({
+      watches: [{ connection: { id: "1" }, problem: null }],
+      sources: [source(null)],
+    });
+    show([example]);
+    const dialog = await open();
+    await dialog.findByText("Checked every 5 minutes.");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Read" }));
+    expect(dialog.getByText(/1 watch pauses while Read is off/)).toBeVisible();
+    expect(
+      dialog.getByRole("checkbox", { name: "Read" }),
+    ).toHaveAccessibleDescription(/1 watch pauses/);
+    expect(
+      dialog.getByRole("button", { name: "Set up faster delivery" }),
+    ).toBeDisabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Example" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Disconnect" }),
+    );
+    expect(await screen.findByText("Its 1 watch is deleted.")).toBeVisible();
+  });
+  it("does not discard unsaved switches after setting up faster delivery", async () => {
+    show([{ ...example, access: { ...defaultAccess, send: true } }]);
+    const dialog = await open();
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Send" }));
+    fireEvent.click(
+      await dialog.findByRole("button", { name: "Set up faster delivery" }),
+    );
+    fireEvent.change(await screen.findByLabelText("Topic name"), {
+      target: { value: push.topic },
+    });
+    fireEvent.change(screen.getByLabelText("Service account email"), {
+      target: { value: push.serviceAccount },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByRole("checkbox", { name: "Send" }),
+    ).not.toBeChecked();
+    expect(mocks.changeConnection).not.toHaveBeenCalled();
+  });
+  it("can revoke Read even if watch lookup stalls", async () => {
+    watch.list.mockReturnValue(Promise.withResolvers<unknown>().promise);
+    show([example]);
+    const dialog = await open();
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Read" }));
+    expect(dialog.getByText(/Watches pause/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(mocks.changeConnection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "access",
+          access: { ...defaultAccess, read: false },
+        }),
+      );
+    });
+  });
+  it("waits for the watch count before disconnecting", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    watch.list.mockReturnValue(pending.promise);
+    show([example]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Example" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Disconnect" }),
+    );
+    const disconnect = await screen.findByRole("button", {
+      name: "Disconnect",
+    });
+    expect(disconnect).toBeDisabled();
+    pending.resolve({
+      watches: [{ connection: { id: "1" } }],
+      sources: [source(null)],
+    });
+    expect(await screen.findByText("Its 1 watch is deleted.")).toBeVisible();
+    expect(disconnect).toBeEnabled();
+    fireEvent.click(disconnect);
+    await waitFor(() => {
+      expect(mocks.changeConnection).toHaveBeenCalledWith(
+        expect.objectContaining({ watchCount: 1 }),
+      );
+    });
   });
   it("requires both client fields, defaults to Read alone and sends the chosen permissions together", async () => {
     show([]);
@@ -222,13 +380,40 @@ describe("Connections", () => {
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Disconnect" }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    const disconnect = await screen.findByRole("button", {
+      name: "Disconnect",
+    });
+    await waitFor(() => {
+      expect(disconnect).toBeEnabled();
+    });
+    fireEvent.click(disconnect);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Google did not confirm",
     );
     expect(
       screen.getByRole("link", { name: "your Google Account" }),
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
+  });
+  it("can disconnect an account without watch support while the list is unavailable", async () => {
+    watch.list.mockReturnValue(Promise.withResolvers<unknown>().promise);
+    show([notion]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Actions for Recipes" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Disconnect" }),
+    );
+    const disconnect = await screen.findByRole("button", {
+      name: "Disconnect",
+    });
+    expect(disconnect).toBeEnabled();
+    fireEvent.click(disconnect);
+    expect(mocks.changeConnection).toHaveBeenCalledWith({
+      action: "disconnect",
+      id: notion.id,
+      revision: notion.revision,
+      watchCount: 0,
+    });
   });
   it("connects Notion on Android, where Google and Outlook are blocked", async () => {
     mocks.native.mockReturnValue(true);
@@ -546,7 +731,29 @@ describe("Connections", () => {
         dialog.getByRole("button", { name: "Save and sign in" }),
       ).toBeEnabled();
     });
+    it("shows Outlook polling when Microsoft cannot deliver notifications", async () => {
+      watch.list.mockResolvedValue({
+        watches: [],
+        sources: [],
+        delayedOutlook: [outlook.id],
+      });
+      show([outlook]);
+      await screen.findByText(
+        /Faster delivery is unavailable. Mail is checked every 5 minutes/,
+      );
+      expect(screen.queryByRole("button", { name: /Edit setup/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: outlook.name }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(/Faster delivery is unavailable/)).toBeVisible();
+      expect(
+        dialog.queryByRole("button", { name: /Set up faster/ }),
+      ).toBeNull();
+    });
     it("links to personal consent management when disconnecting a personal account", async () => {
+      watch.list.mockResolvedValue({
+        watches: [{ connection: { id: outlook.id } }],
+        sources: [],
+      });
       show([{ ...outlook, personal: true }]);
       fireEvent.click(
         await screen.findByRole("button", { name: "Actions for Workshop" }),
@@ -559,9 +766,11 @@ describe("Connections", () => {
       expect(
         dialog.getByRole("link", { name: "Open your Microsoft account" }),
       ).toHaveAttribute("href", "https://account.live.com/consent/Manage");
+      await dialog.findByText("Its 1 watch is deleted.");
       fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
       expect(mocks.changeConnection).toHaveBeenCalledWith({
         action: "disconnect",
+        watchCount: 1,
         id: outlook.id,
         revision: outlook.revision,
       });

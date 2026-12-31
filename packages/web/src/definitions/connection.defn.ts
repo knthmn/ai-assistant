@@ -82,7 +82,10 @@ export const ConnectionActionInput = z.discriminatedUnion("action", [
     access: ConnectionAccess,
     signIn: z.boolean(),
   }),
-  OAuthRevisionInput.extend({ action: z.literal("disconnect") }),
+  OAuthRevisionInput.extend({
+    action: z.literal("disconnect"),
+    watchCount: z.number().int().nonnegative().optional(),
+  }),
   OAuthRenameInput.extend({ action: z.literal("rename") }),
   OAuthClientInput.extend({
     action: z.literal("client"),

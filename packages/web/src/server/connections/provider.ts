@@ -60,5 +60,6 @@ export type Provider = {
     context: RequestContext,
     attempt: number,
   ): number | undefined;
+  errorCode?(body: unknown): string | undefined;
   failure(response: OAuthHttpResponse, context: RequestContext): ClientError;
 };

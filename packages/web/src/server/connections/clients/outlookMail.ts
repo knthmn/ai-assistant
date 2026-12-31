@@ -4,6 +4,7 @@ import {
   ClientError,
   type CreateClient,
   type MailClient,
+  type ProviderRequest,
   type Message,
 } from "./contracts";
 import {
@@ -190,7 +191,10 @@ function changes(add: string[], remove: string[]) {
   return { destination, isRead, categories };
 }
 
-export const createOutlookMail: CreateClient<MailClient> = (request) => {
+export const createOutlookMail: CreateClient<MailClient> = (request) =>
+  outlookMailbox(request);
+
+export const outlookMailbox = (request: ProviderRequest): MailClient => {
   const call = outlookApi(request);
 
   async function collect<T>(

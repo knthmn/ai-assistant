@@ -124,6 +124,7 @@ export function providerRequest(
       });
     }
     let rejected: number | undefined;
+    let rejection: ClientError | undefined;
     let rechecked = false;
     let attempt = 0;
     let waited = 0;
@@ -132,17 +133,31 @@ export function providerRequest(
     );
     for (;;) {
       abort?.throwIfAborted();
-      const initial = check();
-      const refreshed = await oauthRuntime.prepareConnection(
-        initial.row.id,
-        initial.account.id,
-        rejected,
-      );
-      const { provider, account, encrypted } = check();
-      if (refreshed.isErr())
-        throw new ClientError(
-          "Could not refresh the credential. Try again later.",
+      let ready: ReturnType<typeof check>;
+      try {
+        const initial = check();
+        const refreshed = await oauthRuntime.prepareConnection(
+          initial.row.id,
+          initial.account.id,
+          rejected,
         );
+        ready = check();
+        if (refreshed.isErr())
+          throw new ClientError(
+            "Could not refresh the credential. Try again later.",
+          );
+      } catch (error) {
+        if (!rejection) throw error;
+        if (!(error instanceof ClientError)) throw rejection;
+        throw new ClientError(
+          error.message,
+          error.untrusted,
+          rejection.status,
+          rejection.providerCode,
+        );
+      }
+      rejection = undefined;
+      const { provider, account, encrypted } = ready;
       const token = secretCipher.decrypt(
         encrypted,
         tokenIdentity(account.id, "access"),
@@ -182,6 +197,13 @@ export function providerRequest(
         continue;
       }
       if (response.status === 401) {
+        if (service === "mail")
+          rejection = new ClientError(
+            provider.messages.rejected,
+            undefined,
+            response.status,
+            provider.errorCode?.(response.body),
+          );
         if (rejected !== undefined || provider.credential.type === "token") {
           if (
             authorize(deps, ref, service, []).account.tokenGeneration !==
@@ -189,11 +211,11 @@ export function providerRequest(
           )
             throw changed;
           oauthRuntime.expireConnection(account);
-          throw new ClientError(provider.messages.rejected);
+          throw rejection ?? new ClientError(provider.messages.rejected);
         }
         if (provider.retryRejectedWrites === false && input.method !== "GET") {
           await oauthRuntime.prepareConnection(
-            initial.row.id,
+            account.integrationId,
             account.id,
             account.tokenGeneration,
           );

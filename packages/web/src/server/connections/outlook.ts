@@ -85,7 +85,17 @@ function tokenHttp(http: OAuthHttp): OAuthHttp {
     return response;
   };
 }
+const graphError = z.object({
+  error: z.object({
+    code: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/u),
+  }),
+});
+function errorCode(body: unknown) {
+  return graphError.safeParse(body).data?.error.code;
+}
+
 export const outlookProvider: Provider = {
+  errorCode,
   label: "Outlook",
   permissions: toolPermissions,
   hosts: { mail: host, calendar: host },
@@ -119,10 +129,11 @@ export const outlookProvider: Provider = {
     reconnect: "Sign in again in Settings.",
     rejected: "Outlook rejected the credential. Sign in again in Settings.",
   },
-  failure({ status, headers }, { service }) {
+  failure({ status, headers, body }, { service }) {
     const error = (message: string) =>
-      new ClientError(message, undefined, status);
-    if (status === 429) return outlookThrottle([headers.get("retry-after")]);
+      new ClientError(message, undefined, status, errorCode(body));
+    if (status === 429)
+      return error(outlookThrottle([headers.get("retry-after")]).message);
     if (status === 403)
       return error(
         `Access denied. Check ${service} permissions or ask your Microsoft administrator.`,

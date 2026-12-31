@@ -6,7 +6,7 @@ order: 16
 
 # Connections
 
-Connect Google, Outlook or Notion in Settings for use in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). A connection does not wake the assistant or start watching for changes.
+Connect Google, Outlook or Notion in Settings for use in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). Signing in does not start watching your mail. To act on new mail, ask the assistant for a [watch](watches.md).
 
 ## Connect Google
 
@@ -45,7 +45,7 @@ For Google and Outlook, Android can save changes that need no sign-in.
 
 ### Google
 
-- **Read:** Search mail, read messages and threads, download attachments, list calendars and events, and check availability.
+- **Read:** Watch for new mail, search mail, read messages and threads, download attachments, list calendars and events, and check availability.
 - **Change:** Create, replace and delete drafts, update labels, and create, edit or delete events without guests.
 - **Send:** Send new mail without confirmation. Replies also need Read to find the recipient. Sending an existing draft needs Change because it removes the draft.
 - **Change and Send:** Answer invitations or change events with guests, even to remove the last guest. The assistant asks Google to notify all guests. Rooms and your account do not count as guests.
@@ -57,7 +57,7 @@ Turning off access blocks the next tool request. With commands enabled, **Save o
 
 ### Outlook
 
-- **Read:** Search and read mail, download attachments, list calendars and events, and check availability.
+- **Read:** Watch for new mail, search and read mail, download attachments, list calendars and events, and check availability.
 - **Change:** Manage drafts, move and categorize messages, mark them read or unread, and manage events without guests.
 - **Send:** Send mail without confirmation. Replies also need Read. Sending a saved draft or more than {{connections.directFiles}} of attachments also needs Change.
 - **Change and Send:** Create, edit or delete events with guests, even to remove the last guest. Microsoft emails guests when you create a meeting and may email them on changes or cancellations. Answering invitations also needs both switches.
@@ -126,14 +126,14 @@ The tools cannot delete pages or databases, create databases, change their colum
 
 - **Sign in again:** Use the original Google account. If access is incomplete, grant the missing permissions.
 - **Check client:** Edit the client in Settings. A new secret applies immediately. Changing the client ID requires a new sign-in.
-- **Disconnect:** Use the connection menu. The app deletes its saved credentials and asks Google to revoke access. If Google does not confirm, remove the app in [your Google Account](https://myaccount.google.com/connections). Disconnecting does not delete mail or calendar events.
+- **Disconnect:** Use the connection menu. The app deletes its saved credentials and asks Google to revoke access. If Google does not confirm, remove the app in [your Google Account](https://myaccount.google.com/connections). Its [watches](watches.md) are deleted. Disconnecting does not delete mail or calendar events.
 
 ### Outlook
 
 - **Replace secret:** Create a new secret in Entra and paste its value. Leave the date blank to clear it. The date only controls warnings. Without it, Settings reports expiry when Microsoft rejects the secret. Replacing a secret does not require another sign-in.
 - **Edit client:** Check the client ID and secret. Changing the client ID requires another sign-in.
 - **Sign in again:** Use the original account. A sign-in can lapse after 90 days without use.
-- **Disconnect:** The app deletes its credentials. To remove Microsoft's permissions too, use [your personal account](https://account.live.com/consent/Manage) or [My Apps for work](https://myapplications.microsoft.com/).
+- **Disconnect:** The app deletes its credentials and [watches](watches.md). To remove Microsoft's permissions too, use [your personal account](https://account.live.com/consent/Manage) or [My Apps for work](https://myapplications.microsoft.com/).
 
 ### Notion
 

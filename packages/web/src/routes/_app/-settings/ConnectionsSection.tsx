@@ -1,5 +1,5 @@
 import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
@@ -22,6 +22,7 @@ import {
   type ConnectionProvider,
   type ConnectionActionInput,
 } from "@/definitions/connection.defn";
+import { watchableProviders } from "@/definitions/watch.defn";
 import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
@@ -42,6 +43,7 @@ import {
   TokenField,
   type TokenProblem,
 } from "./NotionFields";
+import { PushDialog, PushPart, OutlookDelay } from "./PushSetup";
 import { SettingsDialog, Attention, Facts, Part } from "./SettingsDialog";
 import {
   SettingsList,
@@ -54,6 +56,8 @@ import {
   type ConnectionFix,
   connectionsQuery,
   connectionProblem as problem,
+  pushNeedsSetup,
+  watchesQuery,
 } from "./settingsQueries";
 const providerIcon = (provider: ConnectionProvider) => (
   <ProviderIcon
@@ -73,7 +77,7 @@ const fixes = {
 type Panel =
   | { kind: "create"; provider: ConnectionProvider; token?: string }
   | {
-      kind: ConnectionFix | "rename" | "disconnect";
+      kind: ConnectionFix | "rename" | "disconnect" | "push";
       connection: ConnectionDto;
     };
 function expiryDate(value: string, locale: string) {
@@ -159,8 +163,11 @@ export function ConnectionsSection({
   >(() => (connectedId ? { kind: "pending", id: connectedId } : null));
   const [status, setStatus] = useState("");
   const query = useQuery(connectionsQuery);
+  const watches = useQuery(watchesQuery);
+  const pushProblem = (c: ConnectionDto) => pushNeedsSetup(c, watches.data);
+  const attention = (c: ConnectionDto) => problem(c) || pushProblem(c);
   const items = query.data?.connections.toSorted(
-    (a, b) => Number(problem(b)) - Number(problem(a)),
+    (a, b) => Number(attention(b)) - Number(attention(a)),
   );
   const connected = items?.find(
     (x) => selected?.kind === "pending" && x.id === selected.id,
@@ -218,7 +225,7 @@ export function ConnectionsSection({
             items={items}
             find={t`Find a connection`}
             text={(c) => `${c.name} ${c.account} ${c.ref}`}
-            filter={{ label: t`With problems`, matches: problem }}
+            filter={{ label: t`With problems`, matches: attention }}
           >
             {(connection) => {
               const { name, account, access, provider } = connection;
@@ -249,7 +256,7 @@ export function ConnectionsSection({
                     },
                   ]}
                   action={
-                    fix && (
+                    fix ? (
                       <Button
                         variant="outline"
                         aria-label={t`${label}: ${name}`}
@@ -264,6 +271,18 @@ export function ConnectionsSection({
                       >
                         {label}
                       </Button>
+                    ) : (
+                      provider === "google" &&
+                      pushProblem(connection) && (
+                        <Button
+                          variant="outline"
+                          aria-label={t`Edit setup: ${name}`}
+                          className="pointer-coarse:h-11"
+                          onClick={() => {
+                            open({ kind: "push", connection });
+                          }}
+                        >{t`Edit setup`}</Button>
+                      )
                     )
                   }
                 >
@@ -272,6 +291,12 @@ export function ConnectionsSection({
                   )}
                   <Enabled access={access} />
                   {fix && <Status item={connection} fix={fix} />}
+                  {pushProblem(connection) &&
+                    (provider === "outlook" ? (
+                      <OutlookDelay />
+                    ) : (
+                      <Attention>{t`Faster delivery stopped.`}</Attention>
+                    ))}
                 </SettingsRow>
               );
             }}
@@ -377,6 +402,15 @@ function ConnectionDialog({
   const [tokenFilled, setTokenFilled] = useState(pasted !== "");
   const [access, setAccess] = useState(connection?.access ?? defaultAccess);
   const [clientId, setClientId] = useState(connection?.clientId ?? "");
+  const watches = useQuery(watchesQuery);
+  const source = watches.data?.sources.find(
+    (item) => item.connectionId === connection?.id,
+  );
+  const watchCount =
+    watches.data?.watches.filter(
+      (watch) => watch.connection.id === connection?.id,
+    ).length ?? 0;
+  const [pushOpen, setPushOpen] = useState(false);
   const [entered, setEntered] = useState(false);
   const [name, setName] = useState(connection?.name ?? "");
   const [busy, setBusy] = useState(false);
@@ -417,8 +451,13 @@ function ConnectionDialog({
   const editingToken = usesToken && (kind === "create" || kind === "token");
   const editingClient =
     !usesToken && (kind === "create" || kind === "client" || kind === "secret");
+  const pendingCount =
+    kind === "disconnect" &&
+    watchableProviders.includes(provider) &&
+    (!watches.isSuccess || watches.isFetching);
   const disabled =
     busy ||
+    pendingCount ||
     (editingClient && (!entered || !clientId.trim())) ||
     (editingToken && !tokenFilled) ||
     (kind === "rename" && (!name.trim() || name.trim() === connection?.name)) ||
@@ -434,13 +473,15 @@ function ConnectionDialog({
           ? t`Disconnect ${name}?`
           : kind === "access"
             ? name
-            : i18n._(fixes[kind]);
+            : kind === "push"
+              ? t`Faster delivery`
+              : i18n._(fixes[kind]);
   function rejectToken(problem: TokenProblem) {
     setTokenProblem(problem);
     tokenInput.current?.focus();
   }
   async function submit(auth: boolean) {
-    if (saving.current || (native && auth)) return;
+    if (pendingCount || saving.current || (native && auth)) return;
     const credentials = () => ({
       clientId,
       clientSecret: secretInput.current?.value ?? "",
@@ -487,8 +528,10 @@ function ConnectionDialog({
           input = { action: "token", ...target, token: token.data ?? "" };
           break;
         case "disconnect":
-          input = { action: "disconnect", ...target };
+          input = { action: "disconnect", ...target, watchCount };
           break;
+        case "push":
+          return;
       }
     }
     saving.current = true;
@@ -545,6 +588,7 @@ function ConnectionDialog({
         setRedirecting(false);
       }
       void cache.invalidateQueries({ queryKey: connectionsQuery.queryKey });
+      void cache.invalidateQueries({ queryKey: watchesQuery.queryKey });
     }
   }
   const close = () => {
@@ -597,6 +641,16 @@ function ConnectionDialog({
       </Button>
     );
   }
+  if (source && (pushOpen || kind === "push"))
+    return (
+      <PushDialog
+        source={source}
+        onClose={(message) => {
+          if (kind === "push" || (message && !dirty)) onClose(message);
+          else setPushOpen(false);
+        }}
+      />
+    );
   return (
     <SettingsDialog
       title={title}
@@ -649,6 +703,15 @@ function ConnectionDialog({
           if (!disabled) void submit(signIn);
         }}
       >
+        {pendingCount && (
+          <LoadState
+            failed={watches.isError}
+            retrying={watches.isFetching}
+            onRetry={() => void watches.refetch()}
+            loading={<Trans>Loading watches…</Trans>}
+            error={<Trans>Could not load the watches. Try again.</Trans>}
+          />
+        )}
         {kind === "disconnect" && (
           <div className="flex flex-col gap-3 text-sm">
             {outlook && connection && connection.account !== name && (
@@ -657,6 +720,15 @@ function ConnectionDialog({
               </p>
             )}
             <p>{text.disconnect}</p>
+            {!pendingCount && watchCount > 0 && (
+              <p>
+                <Plural
+                  value={watchCount}
+                  one="Its # watch is deleted."
+                  other="Its # watches are deleted."
+                />
+              </p>
+            )}
             <p>{text.kept}</p>
             {outlook && connection && (
               <>
@@ -755,6 +827,25 @@ function ConnectionDialog({
             set={setAccess}
             retained={retained ? connection : undefined}
             saved={!dirty}
+            watches={
+              kind === "access" && !usesToken && !watches.isSuccess
+                ? null
+                : watchCount
+            }
+          />
+        )}
+        {kind === "access" &&
+          outlook &&
+          connection &&
+          access.read &&
+          pushNeedsSetup(connection, watches.data) && <OutlookDelay />}
+        {kind === "access" && source && (
+          <PushPart
+            source={source}
+            readOff={!access.read}
+            onOpen={() => {
+              setPushOpen(true);
+            }}
           />
         )}
         {kind === "access" && connection && (
