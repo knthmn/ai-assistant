@@ -40,6 +40,7 @@ import {
   type OAuthIntegrationRow,
 } from "@/server/oauth/store";
 import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
+import { restartNotionWatches } from "@/server/watches/notionStore";
 import {
   bold,
   deleteSource,
@@ -201,6 +202,13 @@ export class ConnectionService {
               "This token belongs to another connection.",
             );
           database.transaction(() => {
+            const latest = database
+              .select({ status: accounts.status })
+              .from(accounts)
+              .where(eq(accounts.id, account.id))
+              .get();
+            if (latest?.status !== "connected")
+              restartNotionWatches(database, row.id);
             saveAccount({
               name: checked.account,
               encryptedAccessToken: secretCipher.encrypt(
@@ -265,8 +273,11 @@ export class ConnectionService {
             saveAccount({ lastError: null, retryAt: null, lastErrorAt: null });
           if (info.access.commands && !access.commands)
             saveAccount({ placeholder: newSecretPlaceholder() });
-          if (info.access.read !== access.read)
-            changeRead(database, row.id, access.read);
+          if (info.access.read !== access.read) {
+            if (info.provider === "notion")
+              restartNotionWatches(database, row.id);
+            else changeRead(database, row.id, access.read);
+          }
           return update({
             connection: {
               ...info,

@@ -484,7 +484,7 @@ describe("Outlook watches", () => {
     const watch = await create({
       folders: ["Inbox", "Junk Email", "Bin", "folder:deleteditems"],
     });
-    expect(watch.filters.folders).toHaveLength(3);
+    expect(watch.filters).toHaveProperty("folders.length", 3);
     await create({ name: "Bin only", folders: ["Bin"] });
     expect(graph.revision).toBe(3);
     const mail = incoming("move");

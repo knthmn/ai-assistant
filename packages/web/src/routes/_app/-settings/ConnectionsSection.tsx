@@ -43,6 +43,7 @@ import {
   TokenField,
   type TokenProblem,
 } from "./NotionFields";
+import { useNotionWatchSetup } from "./NotionWatchSetup";
 import { PushDialog, PushPart, OutlookDelay } from "./PushSetup";
 import { SettingsDialog, Attention, Facts, Part } from "./SettingsDialog";
 import {
@@ -413,7 +414,7 @@ function ConnectionDialog({
   const [pushOpen, setPushOpen] = useState(false);
   const [entered, setEntered] = useState(false);
   const [name, setName] = useState(connection?.name ?? "");
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const saving = useRef(false);
   const [error, setError] = useState("");
@@ -421,7 +422,7 @@ function ConnectionDialog({
     function restore(event: PageTransitionEvent) {
       if (event.persisted) {
         saving.current = false;
-        setBusy(false);
+        setSubmitting(false);
         setRedirecting(false);
         void cache.invalidateQueries({ queryKey: connectionsQuery.queryKey });
       }
@@ -451,10 +452,27 @@ function ConnectionDialog({
   const editingToken = usesToken && (kind === "create" || kind === "token");
   const editingClient =
     !usesToken && (kind === "create" || kind === "client" || kind === "secret");
-  const pendingCount =
-    kind === "disconnect" &&
+  const loadingCount =
     watchableProviders.includes(provider) &&
     (!watches.isSuccess || watches.isFetching);
+  const pendingCount = kind === "disconnect" && loadingCount;
+  const countStatus = loadingCount && (
+    <LoadState
+      failed={watches.isError}
+      retrying={watches.isFetching}
+      onRetry={() => void watches.refetch()}
+      loading={<Trans>Loading watches…</Trans>}
+      error={<Trans>Could not load the watches. Try again.</Trans>}
+    />
+  );
+  const notionSetup = useNotionWatchSetup({
+    connection:
+      kind === "access" && provider === "notion" ? connection : undefined,
+    watchCount,
+    countStatus,
+    disabled: submitting,
+  });
+  const busy = submitting || notionSetup.busy;
   const disabled =
     busy ||
     pendingCount ||
@@ -481,7 +499,8 @@ function ConnectionDialog({
     tokenInput.current?.focus();
   }
   async function submit(auth: boolean) {
-    if (pendingCount || saving.current || (native && auth)) return;
+    if (pendingCount || notionSetup.busy || saving.current || (native && auth))
+      return;
     const credentials = () => ({
       clientId,
       clientSecret: secretInput.current?.value ?? "",
@@ -535,7 +554,7 @@ function ConnectionDialog({
       }
     }
     saving.current = true;
-    setBusy(true);
+    setSubmitting(true);
     setError("");
     setTokenProblem(null);
     let redirect = false;
@@ -584,7 +603,7 @@ function ConnectionDialog({
     } finally {
       if (!redirect) {
         saving.current = false;
-        setBusy(false);
+        setSubmitting(false);
         setRedirecting(false);
       }
       void cache.invalidateQueries({ queryKey: connectionsQuery.queryKey });
@@ -641,6 +660,7 @@ function ConnectionDialog({
       </Button>
     );
   }
+  if (notionSetup.dialog) return notionSetup.dialog;
   if (source && (pushOpen || kind === "push"))
     return (
       <PushDialog
@@ -678,7 +698,7 @@ function ConnectionDialog({
             variant={kind === "disconnect" ? "destructive" : "default"}
             className={kind === "access" ? "min-w-34" : ""}
           >
-            {busy
+            {submitting
               ? kind === "create" && usesToken
                 ? t`Connecting…`
                 : t`Saving…`
@@ -703,15 +723,7 @@ function ConnectionDialog({
           if (!disabled) void submit(signIn);
         }}
       >
-        {pendingCount && (
-          <LoadState
-            failed={watches.isError}
-            retrying={watches.isFetching}
-            onRetry={() => void watches.refetch()}
-            loading={<Trans>Loading watches…</Trans>}
-            error={<Trans>Could not load the watches. Try again.</Trans>}
-          />
-        )}
+        {kind === "disconnect" && countStatus}
         {kind === "disconnect" && (
           <div className="flex flex-col gap-3 text-sm">
             {outlook && connection && connection.account !== name && (
@@ -720,7 +732,17 @@ function ConnectionDialog({
               </p>
             )}
             <p>{text.disconnect}</p>
-            {!pendingCount && watchCount > 0 && (
+            {!pendingCount && provider === "notion" && (
+              <p className="font-medium">
+                <Plural
+                  value={watchCount}
+                  _0="Remove any watch subscription in Notion too."
+                  one="This deletes # watch and stops delivery here. Remove the subscription in Notion too."
+                  other="This deletes # watches and stops delivery here. Remove the subscription in Notion too."
+                />
+              </p>
+            )}
+            {!pendingCount && provider !== "notion" && watchCount > 0 && (
               <p>
                 <Plural
                   value={watchCount}
@@ -828,9 +850,7 @@ function ConnectionDialog({
             retained={retained ? connection : undefined}
             saved={!dirty}
             watches={
-              kind === "access" && !usesToken && !watches.isSuccess
-                ? null
-                : watchCount
+              kind === "access" && !watches.isSuccess ? null : watchCount
             }
           />
         )}
@@ -908,6 +928,7 @@ function ConnectionDialog({
                 )}
           </Part>
         )}
+        {notionSetup.part}
       </form>
       {native && signIn && (
         <Attention>{t`Open Settings in a browser to sign in.`}</Attention>

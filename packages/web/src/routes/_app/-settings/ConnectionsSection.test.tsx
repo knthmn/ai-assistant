@@ -21,7 +21,7 @@ import {
   defaultAccess,
   type ConnectionDto,
 } from "@/definitions/connection.defn";
-import type { WatchSourceDto } from "@/definitions/watch.defn";
+import type { NotionSetupDto, WatchSourceDto } from "@/definitions/watch.defn";
 
 import { ConnectionsSection } from "./ConnectionsSection";
 
@@ -45,6 +45,9 @@ const watch = vi.hoisted(() => ({
   list: vi.fn(),
   setPush: vi.fn(),
   removePush: vi.fn(),
+  notionSetup: vi.fn(),
+  changeNotionSetup: vi.fn(),
+  copyNotionToken: vi.fn(),
 }));
 vi.mock("@/lib/orpc", () => ({ client: { oauth: mocks, watch } }));
 vi.mock("@/lib/nativeApp", () => ({ useIsNativeApp: mocks.native }));
@@ -81,18 +84,39 @@ const source = (value: WatchSourceDto["push"]): WatchSourceDto => ({
   endpoint: "https://example.com/api/webhooks/gmail/1",
   push: value,
 });
+const noSetup: NotionSetupDto = {
+  state: "none",
+  revision: "",
+  endpoint: null,
+  expiresAt: null,
+  lastNotificationAt: null,
+};
+const enabledSetup: NotionSetupDto = {
+  ...noSetup,
+  state: "enabled",
+  revision: "active",
+};
+const waitingSetup = () => ({
+  ...noSetup,
+  state: "waiting",
+  revision: "waiting",
+  endpoint: "https://example.com/api/webhooks/notion/example-address",
+  expiresAt: new Date(Date.now() + 12 * 60_000),
+});
 function show(items: ConnectionDto[], connectedId?: string) {
+  const cache = new QueryClient();
   mocks.connections.mockResolvedValue({
     redirectUri: "https://example.com/oauth/callback",
     connections: items,
   });
   render(
     <ComponentTestingProvider>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={cache}>
         <ConnectionsSection connectedId={connectedId} />
       </QueryClientProvider>
     </ComponentTestingProvider>,
   );
+  return cache;
 }
 async function open(name = "Example") {
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -112,6 +136,7 @@ describe("Connections", () => {
     vi.resetAllMocks();
     mocks.changeConnection.mockResolvedValue({});
     watch.list.mockResolvedValue({ watches: [], sources: [source(null)] });
+    watch.notionSetup.mockResolvedValue(noSetup);
   });
   it("sets up faster delivery and shows a rejected topic at its field", async () => {
     show([example]);
@@ -394,7 +419,7 @@ describe("Connections", () => {
       screen.getByRole("link", { name: "your Google Account" }),
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
   });
-  it("can disconnect an account without watch support while the list is unavailable", async () => {
+  it("waits for the watch count before disconnecting Notion", async () => {
     watch.list.mockReturnValue(Promise.withResolvers<unknown>().promise);
     show([notion]);
     fireEvent.click(
@@ -406,14 +431,8 @@ describe("Connections", () => {
     const disconnect = await screen.findByRole("button", {
       name: "Disconnect",
     });
-    expect(disconnect).toBeEnabled();
-    fireEvent.click(disconnect);
-    expect(mocks.changeConnection).toHaveBeenCalledWith({
-      action: "disconnect",
-      id: notion.id,
-      revision: notion.revision,
-      watchCount: 0,
-    });
+    expect(disconnect).toBeDisabled();
+    expect(mocks.changeConnection).not.toHaveBeenCalled();
   });
   it("connects Notion on Android, where Google and Outlook are blocked", async () => {
     mocks.native.mockReturnValue(true);
@@ -503,6 +522,257 @@ describe("Connections", () => {
     const connect = within(await screen.findByRole("dialog"));
     expect(connect.getByLabelText("API token")).toHaveValue("other-token");
     expect(connect.getByRole("button", { name: "Connect" })).toBeEnabled();
+  });
+
+  describe("Notion watches", () => {
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    it("only fetches setup when a Notion connection is open", async () => {
+      show([example, notion]);
+      const account = await open();
+      await account.findByText("Checked every 5 minutes.");
+      expect(watch.notionSetup).not.toHaveBeenCalled();
+      fireEvent.click(account.getByRole("button", { name: "Cancel" }));
+      const details = await open(notion.name);
+      expect(
+        await details.findByText("Requires a public HTTPS address."),
+      ).toBeVisible();
+      expect(watch.notionSetup).toHaveBeenCalledWith({
+        connectionId: notion.id,
+      });
+      expect(details.queryByText("Checked every 5 minutes.")).toBeNull();
+    });
+
+    it("starts setup, polls for verification, copies only on request and enables on confirmation", async () => {
+      const pending = waitingSetup();
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true,
+      });
+      const cache = show([notion], notion.id);
+      const start = await screen.findByRole("button", {
+        name: "Set up watches",
+      });
+      await waitFor(() => {
+        expect(start).toBeEnabled();
+      });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Change" }));
+      watch.changeNotionSetup
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce(enabledSetup);
+      watch.notionSetup.mockResolvedValue({
+        ...pending,
+        state: "received",
+        revision: "received",
+      });
+      fireEvent.click(start);
+      expect(await screen.findByText(pending.endpoint)).toBeVisible();
+      expect(watch.changeNotionSetup).toHaveBeenCalledWith({
+        connectionId: notion.id,
+        action: "start",
+        revision: "",
+        watchCount: 0,
+      });
+      expect(screen.getByText(/Waiting for a token/)).toBeVisible();
+      const copyAddress = screen.getByRole("button", { name: "Copy address" });
+      copyAddress.focus();
+      expect(
+        screen.getByRole("button", { name: "Copy verification token" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Enable watches" }),
+      ).toBeDisabled();
+      await screen.findByText(
+        /Paste the verification token/,
+        {},
+        { timeout: 4000 },
+      );
+      expect(copyAddress).toHaveFocus();
+      expect(watch.copyNotionToken).not.toHaveBeenCalled();
+      expect(watch.changeNotionSetup).toHaveBeenCalledTimes(1);
+      const secret = "example-verification-value";
+      watch.copyNotionToken.mockResolvedValue({ token: secret });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy verification token" }),
+      );
+      await screen.findByText("Copied");
+      expect(watch.copyNotionToken).toHaveBeenCalledWith({
+        connectionId: notion.id,
+        revision: "received",
+      });
+      expect(writeText).toHaveBeenCalledWith(secret);
+      expect(document.body).not.toHaveTextContent(secret);
+      expect(JSON.stringify(cache.getQueriesData({}))).not.toContain(secret);
+      expect(
+        screen.getByText(/Enable watches only after Notion accepts/),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Enable watches" }));
+      expect(await screen.findByText("No notifications yet.")).toBeVisible();
+      expect(watch.changeNotionSetup).toHaveBeenLastCalledWith({
+        connectionId: notion.id,
+        action: "enable",
+        revision: "received",
+        watchCount: 0,
+      });
+      expect(screen.queryByText(pending.endpoint)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Copy verification token" }),
+      ).toBeNull();
+      expect(screen.getByRole("checkbox", { name: "Change" })).toBeChecked();
+      expect(mocks.changeConnection).not.toHaveBeenCalled();
+    });
+
+    it("resumes setup and refreshes an expired verification before starting again", async () => {
+      const pending = waitingSetup();
+      watch.notionSetup
+        .mockResolvedValueOnce({ ...pending, state: "received" })
+        .mockResolvedValue({
+          ...noSetup,
+          revision: "expired",
+          state: "expired",
+        });
+      watch.copyNotionToken.mockRejectedValueOnce(
+        new ORPCError("SETUP_CHANGED"),
+      );
+      show([notion]);
+      const dialog = await open(notion.name);
+      fireEvent.click(
+        await dialog.findByRole("button", { name: "Continue setup" }),
+      );
+      expect(await screen.findByText(pending.endpoint)).toBeVisible();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy verification token" }),
+      );
+      expect(
+        await screen.findByText(/Setup expired. Start again/),
+      ).toBeVisible();
+      expect(screen.queryByText(pending.endpoint)).toBeNull();
+      const endpoint = "https://example.com/api/webhooks/notion/new-address";
+      watch.changeNotionSetup.mockResolvedValueOnce({
+        ...pending,
+        endpoint,
+        revision: "new",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+      expect(await screen.findByText(endpoint)).toBeVisible();
+      expect(watch.changeNotionSetup).toHaveBeenCalledWith({
+        connectionId: notion.id,
+        revision: "expired",
+        action: "start",
+        watchCount: 0,
+      });
+    });
+
+    it("recovers from a failed setup lookup and explains the HTTPS requirement", async () => {
+      watch.notionSetup.mockRejectedValueOnce(new Error("offline"));
+      show([notion], notion.id);
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      watch.changeNotionSetup.mockRejectedValueOnce(
+        new ORPCError("HTTPS_REQUIRED"),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Set up watches" }),
+      );
+      expect(await screen.findByText(/Configure HTTPS/)).toBeVisible();
+      await waitFor(() => {
+        expect(watch.notionSetup).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    it("confirms a reset, refreshes a changed count and pauses only this connection's watches", async () => {
+      const first = { connection: { id: notion.id } };
+      watch.list.mockResolvedValue({
+        watches: [first, { connection: { id: example.id } }],
+        sources: [],
+      });
+      watch.notionSetup.mockResolvedValue({
+        ...enabledSetup,
+        lastNotificationAt: new Date(Date.now() - 6 * 60_000),
+      });
+      show([notion], notion.id);
+      expect(
+        await screen.findByText("Last notification 6 minutes ago"),
+      ).toHaveAttribute("title");
+      expect(
+        screen.getByRole("link", { name: "Check subscription" }),
+      ).toHaveAttribute(
+        "href",
+        "https://app.notion.com/developers/connections",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Reset setup" }));
+      expect(await screen.findByText(/pauses 1 watch/)).toBeVisible();
+      expect(
+        screen.getByRole("alertdialog", { name: "Reset watch setup?" }),
+      ).toBeVisible();
+      expect(watch.changeNotionSetup).not.toHaveBeenCalled();
+      watch.list.mockResolvedValue({ watches: [first, first], sources: [] });
+      watch.changeNotionSetup
+        .mockRejectedValueOnce(new ORPCError("SETUP_CHANGED"))
+        .mockResolvedValueOnce(noSetup);
+      fireEvent.click(screen.getByRole("button", { name: "Reset setup" }));
+      expect(
+        await screen.findByText(/setup or watch count changed/),
+      ).toBeVisible();
+      expect(await screen.findByText(/pauses 2 watches/)).toBeVisible();
+      expect(watch.changeNotionSetup).toHaveBeenCalledWith({
+        connectionId: notion.id,
+        revision: "active",
+        action: "reset",
+        watchCount: 1,
+      });
+      const reset = screen.getByRole("button", { name: "Reset setup" });
+      await waitFor(() => {
+        expect(reset).not.toHaveAttribute("aria-busy", "true");
+      });
+      fireEvent.click(reset);
+      expect(
+        await screen.findByRole("button", { name: "Set up watches" }),
+      ).toBeVisible();
+      expect(watch.changeNotionSetup).toHaveBeenLastCalledWith({
+        connectionId: notion.id,
+        revision: "active",
+        action: "reset",
+        watchCount: 2,
+      });
+    });
+
+    it("warns about losing pending matches and disconnecting without deleting the subscription in Notion", async () => {
+      watch.list.mockResolvedValue({
+        watches: [{ connection: { id: notion.id } }],
+        sources: [],
+      });
+      show([notion]);
+      const dialog = await open(notion.name);
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Read" }));
+      expect(
+        await dialog.findByText(
+          /1 watch pauses while Read is off. Pending matches are lost/,
+        ),
+      ).toBeVisible();
+      expect(dialog.queryByText(/Mail from that time/)).toBeNull();
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Actions for Recipes" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Disconnect" }),
+      );
+      expect(
+        await screen.findByText(
+          /This deletes 1 watch and stops delivery here. Remove the subscription in Notion too/,
+        ),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        id: notion.id,
+        revision: notion.revision,
+        action: "disconnect",
+        watchCount: 1,
+      });
+    });
   });
 
   describe("Outlook", () => {

@@ -4,6 +4,7 @@ import { v7 } from "uuid";
 
 import {
   type MailFilters,
+  type NotionWatchEvent,
   PushSetup,
   type PushSetupInput,
   WATCH_FILTER_VALUE_MAX_LENGTH,
@@ -29,6 +30,8 @@ import { watchSourceTable, watchTable } from "@/server/database/watch.schema";
 import { gmailPush } from "@/server/watches/gmail";
 import { gmailPushEndpoint } from "@/server/watches/gmailPushEndpoint";
 import { normalizePhrase, normalizeSender } from "@/server/watches/mailFilters";
+import { checkNotionPage } from "@/server/watches/notionEvent";
+import { dropPending, subscription } from "@/server/watches/notionStore";
 import type { WatchProvider } from "@/server/watches/provider";
 import { watchProviders } from "@/server/watches/providers";
 import {
@@ -46,6 +49,8 @@ import {
 } from "@/server/watches/store";
 
 export type WatchChanges = {
+  event?: WatchDto["event"] | undefined;
+  page?: string | undefined;
   name?: string | undefined;
   instruction?: string | undefined;
   folders?: string[] | undefined;
@@ -122,6 +127,18 @@ export class WatchService {
       instruction: input.instruction ?? "",
     });
     if (text.isErr()) return err(text.error);
+    if (input.event === "notion.comment" || input.event === "notion.edit") {
+      return this.#saveNotion(
+        ref,
+        input.event,
+        input,
+        text.value,
+        undefined,
+        signal,
+      );
+    }
+    if (input.page !== undefined)
+      return invalid("A page requires event notion.comment or notion.edit.");
     const filters = validateFilters(input);
     if (filters.isErr()) return err(filters.error);
     return this.#save(async () => {
@@ -135,10 +152,7 @@ export class WatchService {
       const position = await provider.position(request);
       return database.transaction((): Result<WatchDto, WatchError> => {
         authorize(this.deps, ref, "mail", ["read"]);
-        const total =
-          database.select({ total: count() }).from(watchTable).get()?.total ??
-          0;
-        if (total >= WATCHES_MAX) return err({ type: "TOO_MANY_WATCHES" });
+        if (this.#full()) return err({ type: "TOO_MANY_WATCHES" });
         const now = new Date();
         const created = database
           .insert(watchTable)
@@ -185,11 +199,24 @@ export class WatchService {
     const { database } = this.deps;
     const text = validateText(input);
     if (text.isErr()) return err(text.error);
-    const filters = validateFilters(input);
-    if (filters.isErr()) return err(filters.error);
     const before = this.#row(id);
     if (before === undefined) return err({ type: "WATCH_NOT_FOUND" });
+    if (input.event !== undefined)
+      return invalid("The event of a watch cannot change. Create a new watch.");
     const { ref } = this.#connection(before.integrationId);
+    if (before.event !== "mail.new")
+      return this.#saveNotion(
+        ref,
+        before.event,
+        input,
+        text.value,
+        before,
+        signal,
+      );
+    if (input.page !== undefined)
+      return invalid("Mail watches have no page filter.");
+    const filters = validateFilters(input);
+    if (filters.isErr()) return err(filters.error);
     return this.#save(async () => {
       authorize(this.deps, ref, "mail", ["read"]);
       const { provider, request } = this.#client(ref, signal);
@@ -225,6 +252,132 @@ export class WatchService {
     });
   }
 
+  #full() {
+    return (
+      (this.deps.database.select({ total: count() }).from(watchTable).get()
+        ?.total ?? 0) >= WATCHES_MAX
+    );
+  }
+
+  #saveNotion(
+    ref: string,
+    event: NotionWatchEvent,
+    input: WatchChanges,
+    text: WatchText,
+    before: WatchRow | undefined,
+    signal?: AbortSignal,
+  ): Promise<Result<WatchDto, WatchError>> {
+    const { database } = this.deps;
+    return this.#save(async () => {
+      if (
+        input.folders !== undefined ||
+        input.from !== undefined ||
+        input.to !== undefined ||
+        input.subject !== undefined
+      )
+        return invalid("A Notion watch takes one page and no mail filters.");
+      const target =
+        input.page ??
+        (before && "page" in before.filters
+          ? before.filters.page.id
+          : undefined);
+      if (!target) return invalid("Give one page link or ID.");
+      const { row } = authorize(this.deps, ref, "notion", ["read"]);
+      const setup = subscription(database, row.id);
+      if (!setup?.enabledAt)
+        return invalid(
+          "Ask the user to set up watches on this connection in Settings > Account and Secrets.",
+        );
+      const page = await checkNotionPage(
+        providerRequest(this.deps, ref, "notion", ["read"], signal),
+        target,
+        event,
+      );
+      return database.transaction((): Result<WatchDto, WatchError> => {
+        authorize(this.deps, ref, "notion", ["read"]);
+        if (subscription(database, row.id)?.revision !== setup.revision)
+          return invalid(
+            "Watch setup changed. Check the connection and try again.",
+          );
+        const connection = this.#connection(row.id);
+        const now = new Date();
+        const startPosition = String(now.getTime());
+        if (!before) {
+          if (this.#full()) return err({ type: "TOO_MANY_WATCHES" });
+          if (!text.name || !text.instruction)
+            return invalid("Give a name and instruction.");
+          const created = database
+            .insert(watchTable)
+            .values({
+              id: v7(),
+              integrationId: row.id,
+              startPosition,
+              event,
+              name: text.name,
+              instruction: text.instruction,
+              filters: { page },
+              folderMissing: false,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning()
+            .get();
+          this.#log(
+            `Created the watch ${bold(created.name)} on ${escapeMarkdown(connection.account)}.`,
+          );
+          return ok(watchDto(created, connection));
+        }
+        const current = this.#row(before.id);
+        if (!current) return err({ type: "WATCH_NOT_FOUND" });
+        if (
+          !("page" in current.filters) ||
+          !("page" in before.filters) ||
+          current.filters.page.id !== before.filters.page.id
+        )
+          return invalid("The watch changed. List watches and try again.");
+        const moved = page.id !== current.filters.page.id;
+        const paused =
+          current.notionProblem === "page" ||
+          current.notionProblem === "comments";
+        if (moved || paused) dropPending(database, current.id);
+        const changed = database
+          .update(watchTable)
+          .set({
+            ...text,
+            filters: { page },
+            updatedAt: now,
+            ...(moved || paused ? { startPosition, notionProblem: null } : {}),
+            ...(moved ? { lastMatchAt: null } : {}),
+          })
+          .where(eq(watchTable.id, current.id))
+          .returning()
+          .get();
+        this.#log(`Edited the watch ${bold(changed.name)}.`);
+        return ok(watchDto(changed, connection));
+      });
+    });
+  }
+
+  public async retryNotion(id: string): Promise<Result<void, WatchError>> {
+    const before = this.#row(id);
+    if (!before || before.event === "mail.new")
+      return err({ type: "WATCH_NOT_FOUND" });
+    if (before.notionProblem !== "page" && before.notionProblem !== "comments")
+      return invalid("Watch is not paused.");
+    const result = await this.update(id, {});
+    return result.map(() => undefined);
+  }
+
+  public dismissNotion(id: string): void {
+    const { database } = this.deps;
+    if (this.#row(id)?.notionProblem === "missed")
+      database
+        .update(watchTable)
+        .set({ notionProblem: null })
+        .where(eq(watchTable.id, id))
+        .run();
+  }
+
   public async delete(
     id: string,
   ): Promise<Result<{ name: string }, { type: "WATCH_NOT_FOUND" }>> {
@@ -236,12 +389,14 @@ export class WatchService {
         .returning()
         .get();
       if (row === undefined) return undefined;
-      const last = forgetWithoutWatches(database, row.integrationId);
+      const last =
+        row.event === "mail.new" &&
+        forgetWithoutWatches(database, row.integrationId);
       this.#log(`Deleted the watch ${bold(row.name)}.`);
       return { ...row, last };
     });
     if (deleted === undefined) return err({ type: "WATCH_NOT_FOUND" });
-    watchCheck.request(deleted.integrationId);
+    if (deleted.event === "mail.new") watchCheck.request(deleted.integrationId);
     await watchDelivery.withdraw(
       deleted.last ? { connectionId: deleted.integrationId } : { watchId: id },
     );
@@ -302,7 +457,8 @@ export class WatchService {
   ): Promise<Result<WatchDto, WatchError>> {
     try {
       const saved = await work();
-      if (saved.isOk()) this.deps.watchCheck.request(saved.value.connection.id);
+      if (saved.isOk() && saved.value.event === "mail.new")
+        this.deps.watchCheck.request(saved.value.connection.id);
       return saved;
     } catch (error) {
       if (error instanceof ClientError) return invalid(error.message);
@@ -337,7 +493,7 @@ export class WatchService {
   }
 
   #connection(id: string): WatchConnection {
-    const connection = watchConnections(this.deps.database).get(id);
+    const connection = watchConnections(this.deps.database, id).get(id);
     if (connection === undefined) throw new Error("Missing watch connection");
     return connection;
   }

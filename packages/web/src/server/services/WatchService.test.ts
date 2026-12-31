@@ -381,7 +381,7 @@ describe("watches", () => {
       filters: watch.filters,
     });
     (await cradle.watch.update(watch.id, { folders: [] }))._unsafeUnwrap();
-    expect(cradle.watch.list().watches[0]?.filters.folders).toEqual([
+    expect(cradle.watch.list().watches[0]?.filters).toHaveProperty("folders", [
       { name: "Inbox" },
     ]);
     await settle();
@@ -440,6 +440,8 @@ describe("watches", () => {
     await check();
     const position = watchSource(cradle.database, id)?.position;
     for (const item of [watch, paused]) {
+      if (!("folders" in item.filters))
+        throw new Error("Expected mail filters");
       const { folders, ...filters } = item.filters;
       cradle.database.$client
         .prepare("update watch set filters=?, folder_missing=? where id=?")

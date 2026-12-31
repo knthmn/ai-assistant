@@ -327,7 +327,22 @@ export function AccessFields({
             set({ ...value, read });
           }}
           warning={
-            value.read || watches === 0 ? null : watches === null ? (
+            value.read || watches === 0 ? null : provider === "notion" ? (
+              <Attention>
+                {watches === null ? (
+                  <Trans>
+                    Watches pause while Read is off. Pending matches are lost
+                    and new changes are skipped.
+                  </Trans>
+                ) : (
+                  <Plural
+                    value={watches}
+                    one="# watch pauses while Read is off. Pending matches are lost and new changes are skipped."
+                    other="# watches pause while Read is off. Pending matches are lost and new changes are skipped."
+                  />
+                )}
+              </Attention>
+            ) : watches === null ? (
               <Attention>
                 <Trans>
                   Watches pause while Read is off. Mail from that time is

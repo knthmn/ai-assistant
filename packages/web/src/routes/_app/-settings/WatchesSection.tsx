@@ -18,7 +18,8 @@ import { formatRelative } from "@/lib/formatRelative";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ProviderIcon } from "./connectionProviders";
+import { OutsideLink, ProviderIcon } from "./connectionProviders";
+import { notionPortal } from "./NotionFields";
 import { Attention, Facts, Part, SettingsDialog } from "./SettingsDialog";
 import {
   RowText,
@@ -37,6 +38,7 @@ import {
 export function WatchesSection() {
   const { t } = useLingui();
   const query = useQuery(watchesQuery);
+  const format = useSummary();
   const removal = useRemovalStatus();
   const now = useNow();
   return (
@@ -47,7 +49,7 @@ export function WatchesSection() {
         deleted={<Trans>Watch deleted.</Trans>}
         missing={<Trans>This watch was deleted in the meantime.</Trans>}
       />
-      {query.data === undefined ? (
+      {(query.data === undefined || query.isError) && (
         <LoadState
           failed={query.isError}
           retrying={query.isFetching}
@@ -55,11 +57,12 @@ export function WatchesSection() {
           loading={<Trans>Loading watches…</Trans>}
           error={<Trans>Could not load the watches. Try again.</Trans>}
         />
-      ) : query.data.watches.length === 0 ? (
+      )}
+      {query.data === undefined ? null : query.data.watches.length === 0 ? (
         <EmptyState>
           <Trans>
-            There are no watches. Ask the assistant to act on certain new mail,
-            such as invoices or booking changes.
+            Ask the assistant to watch for new mail, Notion comments or page
+            edits.
           </Trans>
         </EmptyState>
       ) : (
@@ -68,17 +71,23 @@ export function WatchesSection() {
             (a, b) => Number(b.problem !== null) - Number(a.problem !== null),
           )}
           find={t`Find a watch`}
-          text={(watch) =>
-            [
-              watch.name,
-              watch.connection.account,
-              ...watch.filters.folders.map((folder) => folder.name),
-              watch.instruction,
-              ...watch.filters.from,
-              ...watch.filters.to,
-              ...watch.filters.subject,
-            ].join(" ")
-          }
+          text={(watch) => {
+            const { name, connection, filters, instruction } = watch;
+            return [
+              name,
+              connection.account,
+              connection.name,
+              instruction,
+              ...("page" in filters
+                ? [t`Notion`, format.summary(watch)]
+                : [
+                    ...filters.folders.map((folder) => folder.name),
+                    ...filters.from,
+                    ...filters.to,
+                    ...filters.subject,
+                  ]),
+            ].join(" ");
+          }}
           filter={{
             label: t`With problems`,
             matches: (watch) => watch.problem !== null,
@@ -110,7 +119,14 @@ function useSummary() {
   return {
     all: (values: string[]) => list.format(values),
     quoted: (values: string[]) => list.format(values.map((v) => `"${v}"`)),
-    summary({ from, to, subject, folders }: WatchDto["filters"]) {
+    summary({ event, filters }: WatchDto) {
+      if ("page" in filters) {
+        const page = filters.page.name;
+        return event === "notion.comment"
+          ? t`New comments on ${page}`
+          : t`Page edits on ${page}`;
+      }
+      const { from, to, subject, folders } = filters;
       const sender = few(from);
       const recipient = few(to);
       const phrase = few(subject.map((value) => `"${value}"`));
@@ -134,6 +150,18 @@ function useSummary() {
   };
 }
 
+function connectionLink(connection: WatchDto["connection"]) {
+  return {
+    to: "/settings/accounts",
+    search: { oauth: "connected" },
+    hash: `connection-${connection.id}`,
+  } as const;
+}
+
+function pageLink(id: string) {
+  return `https://app.notion.com/p/${id.replaceAll("-", "")}`;
+}
+
 function WatchItem({
   watch,
   now,
@@ -151,8 +179,15 @@ function WatchItem({
   const [failed, setFailed] = useState(false);
   const feedback = useRef<HTMLParagraphElement>(null);
   const { name, connection, filters, lastMatchAt } = watch;
-  const active = filters.folders.filter((folder) => !folder.missing);
-  const folders = active.length ? active : filters.folders;
+  const notion = "page" in filters;
+  const comments = watch.event === "notion.comment";
+  const account = notion
+    ? (connection.name ?? connection.account)
+    : connection.account;
+  const active = notion
+    ? []
+    : filters.folders.filter((folder) => !folder.missing);
+  const folders = notion ? [] : active.length ? active : filters.folders;
   const icon = (
     <ProviderIcon
       provider={connection.provider}
@@ -163,6 +198,17 @@ function WatchItem({
     mutationFn: () => client.watch.delete({ id: watch.id }),
   });
 
+  const repair = useMutation({
+    mutationFn: (problem: "missed" | "comments" | "page") =>
+      problem === "missed"
+        ? client.watch.dismissNotion({ id: watch.id })
+        : client.watch.retryNotion({ id: watch.id }),
+    onSettled: async (_, error) => {
+      await cache.invalidateQueries({ queryKey: watchesQuery.queryKey });
+      if (error instanceof ORPCError && error.code === "WATCH_NOT_FOUND")
+        onRemoved("missing");
+    },
+  });
   async function deleteWatch() {
     if (remove.isPending) return;
     setFailed(false);
@@ -221,6 +267,32 @@ function WatchItem({
     </StatusMessage>
   );
   const problem = watch.problem && <WatchProblem watch={watch} />;
+  const issue = watch.problem;
+  const fix =
+    issue === "comments" || issue === "page" || issue === "missed" ? (
+      <Button
+        variant="outline"
+        className={cn("pointer-coarse:h-11", issue !== "missed" && "min-w-20")}
+        isPending={repair.isPending}
+        onClick={() => {
+          if (!repair.isPending) repair.mutate(issue);
+        }}
+      >
+        {issue === "missed" ? t`Dismiss` : t`Retry`}
+      </Button>
+    ) : (
+      <Fix watch={watch} />
+    );
+  const repairError = repair.isError && repair.variables === issue && (
+    <StatusMessage tone="error">
+      {issue === "missed"
+        ? t`Could not dismiss the warning. Try again.`
+        : repair.error instanceof ORPCError &&
+            repair.error.code === "INVALID_WATCH"
+          ? t`Could not resume the watch. Check access in Notion and retry.`
+          : t`Could not check the watch. Try again.`}
+    </StatusMessage>
+  );
   return (
     <SettingsRow
       name={name}
@@ -228,20 +300,31 @@ function WatchItem({
       onOpen={() => {
         setOpen(true);
       }}
-      action={watch.problem && <Fix watch={watch} className="max-sm:hidden" />}
+      action={
+        !notion &&
+        watch.problem && <Fix watch={watch} className="max-sm:hidden" />
+      }
       menuItems={[
         { label: t`Delete watch`, destructive: true, onClick: confirm },
       ]}
     >
-      <RowText>{format.summary(filters)}</RowText>
+      <RowText>{format.summary(watch)}</RowText>
       <span className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
-        <span className="max-w-full truncate" title={connection.account}>
-          {connection.account}
+        <span className="max-w-full truncate" title={account}>
+          {account}
         </span>
         {lastMatch}
       </span>
-      {problem}
-      {watch.problem && (
+      {notion && problem ? (
+        <div className="relative mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {problem}
+          {fix}
+          {!open && repairError}
+        </div>
+      ) : (
+        problem
+      )}
+      {!notion && watch.problem && (
         <Fix watch={watch} className="relative mt-1.5 self-start sm:hidden" />
       )}
       {!open && failure}
@@ -282,55 +365,83 @@ function WatchItem({
           {problem && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               {problem}
-              <Fix watch={watch} />
+              {fix}
+              {repairError}
             </div>
           )}
           <Part title={t`Instruction for the assistant`}>
             <p className="text-sm whitespace-pre-wrap">{watch.instruction}</p>
           </Part>
-          <Part title={t`New mail that matches`}>
-            <Facts
-              rows={[
-                [
-                  t`Account`,
+          {notion ? (
+            <Part title={comments ? t`New comments` : t`Page edits`}>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-2 [&_svg]:shrink-0">
+                <dt className="text-muted-foreground">{t`Page`}</dt>
+                <dd>
+                  <OutsideLink href={pageLink(filters.page.id)}>
+                    {filters.page.name}
+                  </OutsideLink>
+                </dd>
+                <dt className="text-muted-foreground">{t`Connection`}</dt>
+                <dd>
                   <Link
-                    key="account"
-                    to="/settings/accounts"
-                    className={textLinkClass}
+                    {...connectionLink(connection)}
+                    className={cn(textLinkClass, "pointer-coarse:min-h-11")}
                   >
-                    {connection.account}
-                  </Link>,
-                ],
-                [
-                  !active.length && watch.problem !== "folder"
-                    ? t`Deleted folders`
-                    : folders.length === 1
-                      ? t`Folder`
-                      : t`Folders`,
-                  <div key="folders">
-                    {format.all(folders.map((folder) => folder.name))}
-                    {active.some((folder) => folder.kind === "trash") && (
-                      <p className="text-muted-foreground">
-                        <Trans>Includes mail deleted after delivery.</Trans>
-                      </p>
-                    )}
-                  </div>,
-                ],
-                ...row(
-                  t`Deleted folders`,
-                  watch.problem === "folder" || !active.length
-                    ? []
-                    : filters.folders
-                        .filter((folder) => folder.missing)
-                        .map((folder) => folder.name),
-                  format.all,
-                ),
-                ...row(t`From`, filters.from, format.all),
-                ...row(t`To or Cc`, filters.to, format.all),
-                ...row(t`Subject has`, filters.subject, format.quoted),
-              ]}
-            />
-          </Part>
+                    {account}
+                  </Link>
+                </dd>
+              </dl>
+              <p className="text-sm text-muted-foreground">
+                {comments
+                  ? t`Includes replies and inline comments by people. Subpages are excluded.`
+                  : t`Content and property changes by people. Subpages are excluded.`}
+              </p>
+            </Part>
+          ) : (
+            <Part title={t`New mail that matches`}>
+              <Facts
+                rows={[
+                  [
+                    t`Account`,
+                    <Link
+                      key="account"
+                      {...connectionLink(connection)}
+                      className={textLinkClass}
+                    >
+                      {connection.account}
+                    </Link>,
+                  ],
+                  [
+                    !active.length && watch.problem !== "folder"
+                      ? t`Deleted folders`
+                      : folders.length === 1
+                        ? t`Folder`
+                        : t`Folders`,
+                    <div key="folders">
+                      {format.all(folders.map((folder) => folder.name))}
+                      {active.some((folder) => folder.kind === "trash") && (
+                        <p className="text-muted-foreground">
+                          <Trans>Includes mail deleted after delivery.</Trans>
+                        </p>
+                      )}
+                    </div>,
+                  ],
+                  ...row(
+                    t`Deleted folders`,
+                    watch.problem === "folder" || !active.length
+                      ? []
+                      : filters.folders
+                          .filter((folder) => folder.missing)
+                          .map((folder) => folder.name),
+                    format.all,
+                  ),
+                  ...row(t`From`, filters.from, format.all),
+                  ...row(t`To or Cc`, filters.to, format.all),
+                  ...row(t`Subject has`, filters.subject, format.quoted),
+                ]}
+              />
+            </Part>
+          )}
           <span className="text-sm text-muted-foreground">{lastMatch}</span>
           {failure}
         </SettingsDialog>
@@ -343,7 +454,13 @@ function WatchItem({
         onConfirm={() => void deleteWatch()}
       >
         <span className="block font-medium">{name}</span>
-        <Trans>Mail in the account is not changed.</Trans>
+        {notion ? (
+          <Trans>
+            Pending matches are lost. The page and subscription stay in Notion.
+          </Trans>
+        ) : (
+          <Trans>Mail in the account is not changed.</Trans>
+        )}
       </ConfirmDialog>
     </SettingsRow>
   );
@@ -357,11 +474,65 @@ function row(
   return values.length === 0 ? [] : [[label, format(values)]];
 }
 
+function WarningLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      className="text-foreground underline underline-offset-2 pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {children}
+    </a>
+  );
+}
+
 function WatchProblem({ watch }: { watch: WatchDto }) {
   const { t, i18n } = useLingui();
+  const { filters } = watch;
+  const page = "page" in filters ? pageLink(filters.page.id) : null;
   switch (watch.problem) {
     case null:
       return null;
+    case "page":
+      return (
+        page && (
+          <Attention>
+            <Trans>
+              Paused. Check{" "}
+              <WarningLink href={page}>page sharing in Notion</WarningLink>.
+            </Trans>
+          </Attention>
+        )
+      );
+    case "comments":
+      return (
+        <Attention>
+          <Trans>
+            Paused. Turn on Read comments in{" "}
+            <WarningLink href={notionPortal}>Notion</WarningLink>.
+          </Trans>
+        </Attention>
+      );
+    case "setup":
+      return <Attention>{t`Paused. Set up watches again.`}</Attention>;
+    case "missed":
+      return (
+        page && (
+          <Attention>
+            <Trans>
+              Could not read a change.{" "}
+              <WarningLink href={page}>Check the page</WarningLink>.
+            </Trans>
+          </Attention>
+        )
+      );
     case "check":
       return (
         <Attention>
@@ -373,7 +544,9 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
     case "signin":
       return (
         <Attention>
-          <Trans>Paused. Sign in to the account again.</Trans>
+          {page
+            ? t`Paused. Replace the Notion token.`
+            : t`Paused. Sign in to the account again.`}
         </Attention>
       );
     case "expired":
@@ -405,11 +578,14 @@ function WatchProblem({ watch }: { watch: WatchDto }) {
     case "read":
       return (
         <Attention>
-          <Trans>Paused. Read is off for this account.</Trans>
+          {page
+            ? t`Paused. Read is off.`
+            : t`Paused. Read is off for this account.`}
         </Attention>
       );
     case "folder": {
-      const folders = watch.filters.folders;
+      if (!("folders" in filters)) return null;
+      const folders = filters.folders;
       const active = folders.filter((folder) => !folder.missing);
       const missing = folders
         .filter((folder) => folder.missing)
@@ -452,7 +628,13 @@ function Fix({ watch, className }: { watch: WatchDto; className?: string }) {
       variant="outline"
       className={cn("pointer-coarse:h-11", className)}
       nativeButton={false}
-      render={<Link to={folder ? "/" : "/settings/accounts"} />}
+      render={
+        folder ? (
+          <Link to="/" />
+        ) : (
+          <Link {...connectionLink(watch.connection)} />
+        )
+      }
     >
       {folder ? (
         <Trans>Talk to the assistant</Trans>

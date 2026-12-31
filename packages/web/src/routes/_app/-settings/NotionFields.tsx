@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { OutsideLink } from "./connectionProviders";
 import { Attention } from "./SettingsDialog";
 
-const portal = "https://app.notion.com/developers/connections";
+export const notionPortal = "https://app.notion.com/developers/connections";
 export type TokenProblem =
   | "rejected"
   | "personal"
@@ -17,7 +17,7 @@ export type TokenProblem =
   | { existing: string; open: () => void };
 
 export function NotionPortalLink({ children }: { children: ReactNode }) {
-  return <OutsideLink href={portal}>{children}</OutsideLink>;
+  return <OutsideLink href={notionPortal}>{children}</OutsideLink>;
 }
 export function NotionSteps() {
   const { t } = useLingui();

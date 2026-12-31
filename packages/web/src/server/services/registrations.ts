@@ -15,6 +15,7 @@ import { MediaService } from "@/server/services/MediaService";
 import { MemoryService } from "@/server/services/MemoryService";
 import { MessageService } from "@/server/services/MessageService";
 import { ModelSettingsService } from "@/server/services/ModelSettingsService";
+import { NotionPushService } from "@/server/services/NotionPushService";
 import { OAuthService } from "@/server/services/OAuthService";
 import { PushService } from "@/server/services/PushService";
 import { SandboxBrowserService } from "@/server/services/SandboxBrowserService";
@@ -45,6 +46,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   webhook: asClass(WebhookService).singleton(),
   webhookDelivery: asClass(WebhookDeliveryService).singleton(),
   gmailPush: asClass(GmailPushService).singleton(),
+  notionPush: asClass(NotionPushService).singleton(),
   watchCheck: asFunction(
     (cradle: Cradle) => getSharedWatchServices(cradle).watchCheck,
   ).singleton(),

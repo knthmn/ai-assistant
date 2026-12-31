@@ -9,9 +9,12 @@ import {
 
 import {
   type MailFilters,
+  type NotionFilters,
+  notionProblems,
   pushProblems,
   watchEvents,
 } from "../../definitions/watch.defn.ts";
+import type { NotionEvent } from "../watches/notionEvent";
 import { oauthIntegrationTable } from "./oauth.schema";
 
 export type MailSummary = {
@@ -27,6 +30,13 @@ export type MailSummary = {
 };
 export type WatchEventData =
   | { type: "mail"; mail: MailSummary; name: string; instruction: string }
+  | {
+      type: "notion";
+      event: NotionEvent;
+      name: string;
+      instruction: string;
+      failedAt?: number;
+    }
   | { type: "gap"; from: number; to: number };
 
 export const watchTable = snakeCase.table(
@@ -39,9 +49,12 @@ export const watchTable = snakeCase.table(
     startPosition: text().notNull(),
     event: text({ enum: watchEvents }).notNull(),
     name: text().notNull(),
-    filters: text({ mode: "json" }).$type<MailFilters>().notNull(),
+    filters: text({ mode: "json" })
+      .$type<MailFilters | NotionFilters>()
+      .notNull(),
     instruction: text().notNull(),
     checkFailures: integer().notNull().default(0),
+    notionProblem: text({ enum: notionProblems }),
     folderMissing: integer({ mode: "boolean" }).notNull(),
     lastMatchAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull(),
@@ -92,11 +105,13 @@ export const watchEventTable = snakeCase.table(
     watchId: text().references(() => watchTable.id, { onDelete: "cascade" }),
     key: text().notNull(),
     data: text({ mode: "json" }).$type<WatchEventData>(),
+    retryAt: integer({ mode: "timestamp_ms" }),
     deliveredAt: integer({ mode: "timestamp_ms" }),
     createdAt: integer({ mode: "timestamp_ms" }).notNull(),
   },
   (table) => [
     uniqueIndex("watch_event_key").on(table.watchId, table.key),
+    index("watch_event_retry").on(table.deliveredAt, table.retryAt),
     index("watch_event_delivered_at").on(table.deliveredAt, table.id),
   ],
 );
@@ -124,3 +139,16 @@ export const outlookSubscriptionTable = snakeCase.table(
     ),
   ],
 );
+export const notionSubscriptionTable = snakeCase.table("notion_subscription", {
+  integrationId: text()
+    .primaryKey()
+    .references(() => oauthIntegrationTable.id),
+  revision: text().notNull(),
+  addressHash: text().notNull().unique(),
+  encryptedAddress: text(),
+  encryptedToken: text(),
+  expiresAt: integer({ mode: "timestamp_ms" }).notNull(),
+  enabledAt: integer({ mode: "timestamp_ms" }),
+  retryAt: integer({ mode: "timestamp_ms" }),
+  lastNotificationAt: integer({ mode: "timestamp_ms" }),
+});

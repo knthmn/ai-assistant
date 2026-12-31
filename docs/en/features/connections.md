@@ -6,7 +6,7 @@ order: 16
 
 # Connections
 
-Connect Google, Outlook or Notion in Settings for use in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). Signing in does not start watching your mail. To act on new mail, ask the assistant for a [watch](watches.md).
+Connect Google, Outlook or Notion in Settings for use in chat and background tasks. You do not need to declare a [custom OAuth integration](oauth.md). Connecting does not start a watch. To act on new mail, Notion comments or page edits, ask the assistant for a [watch](watches.md).
 
 ## Connect Google
 
@@ -67,7 +67,7 @@ Turning off access blocks the next tool request. With commands enabled, **Save o
 
 ### Notion
 
-- **Read:** Search, read and query pages, databases and comments.
+- **Read:** Search, read and query pages, databases and comments. To watch for page edits or comments, [set up watches](watches.md#notion).
 - **Change:** Create and edit pages, and comment. Notion can notify people about edits and comments. To replace text on a page, the assistant also needs Read. With Read off, the assistant gets only IDs, links and the outcome of a change.
 - **Use in commands:** Scripts can do anything the token can, even when Read and Change are off.
 
@@ -138,4 +138,4 @@ The tools cannot delete pages or databases, create databases, change their colum
 ### Notion
 
 - **Replace token:** Notion rejects a token that was replaced, expired or deleted. Copy the current token of the same Notion connection into Settings. The name, reference and switches stay. The app does not renew tokens, so replace one before it expires.
-- **Disconnect:** The app deletes its copy of the token. The token stays valid until you delete the connection in Notion. Disconnecting deletes nothing in Notion.
+- **Disconnect:** The app deletes its copy of the token and the connection’s watches. Remove the subscription in Notion. The token stays valid until you delete the connection in Notion. Disconnecting deletes nothing in Notion.

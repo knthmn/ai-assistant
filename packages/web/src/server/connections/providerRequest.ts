@@ -67,6 +67,10 @@ export function providerRequest(
   service: ApiService,
   permissions: Permission[],
   signal?: AbortSignal,
+  policy?: {
+    beforeSend: () => void;
+    deferRetry: (delay: number, status: number) => never;
+  },
 ): ProviderRequest {
   const check = () => authorize(deps, ref, service, permissions);
   const { oauthRuntime, oauthHttp, secretCipher } = deps;
@@ -133,6 +137,7 @@ export function providerRequest(
     );
     for (;;) {
       abort?.throwIfAborted();
+      policy?.beforeSend();
       let ready: ReturnType<typeof check>;
       try {
         const initial = check();
@@ -177,6 +182,7 @@ export function providerRequest(
           : { responseLimit: 36 * 1024 * 1024 }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         beforeSend: () => {
+          policy?.beforeSend();
           if (check().account.tokenGeneration !== account.tokenGeneration)
             throw changed;
         },
@@ -239,6 +245,7 @@ export function providerRequest(
           url,
         };
         const delay = provider.retryDelay?.(response, context, attempt);
+        if (delay !== undefined) policy?.deferRetry(delay, response.status);
         if (delay === undefined || waited + delay > maxWaitMs)
           throw provider.failure(response, context);
         attempt += 1;
