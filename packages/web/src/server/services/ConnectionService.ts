@@ -244,16 +244,16 @@ export class ConnectionService {
             credential.type === "oauth" &&
             (action.signIn || needsSignIn(current, requested)));
         const access = { ...requested };
-      for (const key of info.declined ?? []) access[key] = false;
+        for (const key of info.declined ?? []) access[key] = false;
         if (signIn) {
           access.commands &&= info.access.commands;
-        for (const key of toolPermissions) access[key] &&= !!info.access[key];
+          for (const key of toolPermissions) access[key] &&= !!info.access[key];
         }
         const revoke =
           newClient ||
           (info.provider !== "outlook" &&
             signIn &&
-          removedGrant(current, requested));
+            removedGrant(current, requested));
         const changed = database.transaction(() => {
           if (revoke)
             saveAccount({
@@ -282,9 +282,9 @@ export class ConnectionService {
               ...info,
               access,
               requested,
-            ...(action.action === "access" && info.declined
-              ? { declined: info.declined.filter((key) => requested[key]) }
-              : {}),
+              ...(action.action === "access" && info.declined
+                ? { declined: info.declined.filter((key) => requested[key]) }
+                : {}),
               ...(action.action === "client" &&
               action.clientSecret &&
               info.provider === "outlook"
