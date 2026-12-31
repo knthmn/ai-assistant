@@ -333,7 +333,7 @@ export function createSecretBashTool(
           {
             maxProperties: BINDINGS_MAX,
             description:
-              'Environment variables from secret keys or OAuth account refs. Strings use the approved secret mode or OAuth inject. For approved OAuth reveal use {"VARIABLE":{"oauth":"oauth:mail/1","mode":"reveal"}}.',
+              'Environment variables from secret keys, connection:google/1 or OAuth account refs. Strings use the approved secret mode or OAuth inject. For approved OAuth reveal use {"VARIABLE":{"oauth":"oauth:mail/1","mode":"reveal"}}.',
           },
         ),
       ),

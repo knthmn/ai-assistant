@@ -186,6 +186,11 @@ function checkRequest(
   for (const placeholder of findPlaceholders(injectableRequestTexts(request))) {
     const secret = state.byPlaceholder.get(placeholder);
     if (secret?.oauth === undefined) continue;
+    if (
+      secret.key.startsWith("connection:") &&
+      (url.protocol !== "https:" || url.port !== "")
+    )
+      throw new sdk.HttpRequestBlockedError("Connections require HTTPS");
     if (!secret.hosts.some((host) => matchesSecretHost(url.hostname, host))) {
       throw new sdk.HttpRequestBlockedError(
         "the OAuth account is not approved for this host",

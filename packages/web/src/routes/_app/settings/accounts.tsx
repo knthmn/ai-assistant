@@ -6,6 +6,7 @@ import * as z from "zod";
 import { getI18n } from "@/lib/lingui";
 
 import { ApprovalList, type Review } from "../-settings/ApprovalList";
+import { ConnectionsSection } from "../-settings/ConnectionsSection";
 import { OAuthSection } from "../-settings/OAuthSection";
 import { SecretsSection } from "../-settings/SecretsSection";
 
@@ -42,6 +43,14 @@ function AccountsSettings() {
   return (
     <>
       <ApprovalList review={review} onReview={setReview} />
+      <ConnectionsSection
+        connectedId={
+          oauth === "connected" && hash.startsWith("connection-")
+            ? hash.slice("connection-".length)
+            : undefined
+        }
+        onConnectedShown={onConnectedShown}
+      />
       <SecretsSection onReview={setReview} />
       <OAuthSection
         onReview={setReview}

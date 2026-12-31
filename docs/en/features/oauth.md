@@ -10,7 +10,7 @@ OAuth integrations link your accounts at other services, such as an email or cal
 
 ## How to use it
 
-1. Ask the assistant to set up access, for example "Set up access to my Gmail."
+1. Ask the assistant to set up access. For Gmail and Calendar, use [Google connections](connections.md) instead.
 2. Register an OAuth app (a client) at the service. The assistant can tell you how.
 3. Open Settings > Account and Secrets. Review and approve the configuration, then open the service under OAuth services.
 4. Register the redirect URI that Settings shows with the service. Select Edit client and enter the client ID and, if the service needs one, the client secret.

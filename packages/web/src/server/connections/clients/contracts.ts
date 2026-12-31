@@ -1,0 +1,138 @@
+export type ProviderRequest = (request: {
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  url: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+}) => Promise<Response>;
+export type CreateClient<Client> = (request: ProviderRequest) => Client;
+export class ClientError extends Error {}
+export type FileData = { name: string; data: Uint8Array };
+export type Attachment = { id: string; name: string; size: number };
+export type Message = {
+  id: string;
+  threadId: string;
+  from: string;
+  to: string;
+  subject: string;
+  date: string;
+  snippet: string;
+  labels: string[];
+  text?: string;
+  attachments?: Attachment[];
+};
+export type Page = { pageToken?: string; limit?: number };
+export type MailInput = {
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  body: string;
+  replyTo?: string;
+  files?: FileData[];
+};
+export interface MailClient {
+  search(input: Page & { query?: string; labels?: boolean }): Promise<{
+    messages?: Message[];
+    labels?: { name: string; id: string }[];
+    next?: string;
+  }>;
+  read(input: { messageId: string; thread?: boolean }): Promise<Message[]>;
+  download(input: {
+    messageId: string;
+    attachmentId: string;
+  }): Promise<FileData>;
+  draft(input: {
+    draftId?: string;
+    message?: MailInput;
+  }): Promise<{ id: string }>;
+  organize(input: {
+    messageId: string;
+    add?: string[];
+    remove?: string[];
+  }): Promise<{ id: string }>;
+  send(input: MailInput | { draftId: string }): Promise<{ id: string }>;
+}
+export type CalendarTarget = {
+  calendar: string;
+  eventId: string;
+  series?: boolean;
+};
+export type CalendarEvent = {
+  id: string;
+  title?: string;
+  description?: string;
+  location?: string;
+  start?: string;
+  end?: string;
+  attendees?: string[];
+  rooms?: string[];
+  organizer?: string;
+  recurring?: boolean;
+  cancelled?: boolean;
+  seriesId?: string;
+  link?: string;
+};
+export type Changes = {
+  title?: string;
+  description?: string;
+  location?: string;
+  start?: string;
+  end?: string;
+  guests?: string[];
+};
+export type CheckedEvent = {
+  id: string;
+  etag: string;
+  guests: string[];
+  self?: string;
+  organizer?: string;
+  attendees?: {
+    email: string;
+    resource?: boolean | undefined;
+    optional?: boolean | undefined;
+    responseStatus?: string | undefined;
+  }[];
+};
+export type EventResult = { id: string; notified: string[] };
+export interface CalendarClient {
+  list(
+    input: Page & {
+      calendar?: string;
+      eventId?: string;
+      start?: string;
+      end?: string;
+      query?: string;
+    },
+  ): Promise<{
+    calendars?: { id: string; name: string }[];
+    events?: CalendarEvent[];
+    next?: string;
+  }>;
+  availability(input: {
+    calendars: string[];
+    start: string;
+    end: string;
+  }): Promise<
+    Record<
+      string,
+      { busy: { start: string; end: string }[]; unavailable: boolean }
+    >
+  >;
+  check(
+    target: CalendarTarget,
+    account: string,
+    action: "respond" | "change",
+  ): Promise<CheckedEvent>;
+  save(
+    calendar: string,
+    changes: Changes,
+    previous?: CheckedEvent,
+  ): Promise<EventResult>;
+  delete(calendar: string, previous: CheckedEvent): Promise<EventResult>;
+  respond(
+    calendar: string,
+    previous: CheckedEvent,
+    response: "accepted" | "declined" | "tentative",
+  ): Promise<EventResult>;
+}

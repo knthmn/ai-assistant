@@ -27,6 +27,7 @@ import {
   type ReplyError,
 } from "@/server/agent/assistantExtension";
 import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
+import { createConnectionExtension } from "@/server/agent/connectionExtension";
 import { createCoreExtension } from "@/server/agent/coreExtension";
 import { createDocsExtension } from "@/server/agent/docsExtension";
 import { stageEnvFiles } from "@/server/agent/envFiles";
@@ -221,6 +222,7 @@ export class AssistantService {
         redactor,
       }),
       createOAuthExtension({ oauth: this.deps.oauth }),
+      createConnectionExtension(this.deps),
       createMemoryExtension({
         memory: this.deps.memory,
         message: this.deps.message,

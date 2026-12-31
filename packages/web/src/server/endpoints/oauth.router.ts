@@ -1,6 +1,11 @@
 import * as z from "zod";
 
 import {
+  ConnectionListDto,
+  ConnectionActionInput,
+  ConnectionResultDto,
+} from "@/definitions/connection.defn";
+import {
   OAuthAccountDto,
   OAuthClientInput,
   OAuthCompleteInput,
@@ -59,6 +64,11 @@ const oauthErrors = {
     message: "The OAuth service could not complete the request",
     data,
   },
+  OAUTH_DUPLICATE: {
+    status: 409,
+    message: "This account is already connected",
+    data,
+  },
   OAUTH_IDENTITY_MISMATCH: {
     status: 409,
     message: "The OAuth account identity does not match",
@@ -77,6 +87,18 @@ const procedure = authedProcedure
   });
 
 export const oauthRouter = {
+  connections: procedure
+    .output(ConnectionListDto)
+    .handler(({ context }) => context.cradle.connections.list()),
+  changeConnection: procedure
+    .input(ConnectionActionInput)
+    .output(ConnectionResultDto)
+    .handler(async ({ context, input, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.connections.change(input, context.session.token),
+        errors,
+      ),
+    ),
   list: procedure
     .output(OAuthListDto)
     .handler(({ context }) => context.cradle.oauth.list()),

@@ -39,6 +39,7 @@ function replyTo(body: ChatRequest): string {
 
 function startStub() {
   const authorizations: (string | undefined)[] = [];
+  let summaries = 0;
   const server = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
     if (request.method === "GET" && request.url === "/v1/models") {
@@ -58,6 +59,7 @@ function startStub() {
       const answered = body.messages.at(-1)?.role === "tool";
       response.setHeader("content-type", "text/event-stream");
       const summary = !body.tools?.length;
+      if (summary) summaries++;
       if (answered || summary) {
         response.write(
           chunk({
@@ -92,7 +94,13 @@ function startStub() {
       response.end("data: [DONE]\n\n");
     });
   });
-  return { server, authorizations };
+  return {
+    server,
+    authorizations,
+    get summaries() {
+      return summaries;
+    },
+  };
 }
 
 test.describe("OpenAI-compatible endpoints", () => {
@@ -130,7 +138,7 @@ test.describe("OpenAI-compatible endpoints", () => {
     await resetModels(page);
   });
 
-  test("adds an endpoint, uses its model and gets a reply", async ({
+  test("adds an endpoint and gets a reply after context compaction", async ({
     page,
   }, testInfo) => {
     const { port } = server.address() as AddressInfo;
@@ -167,6 +175,18 @@ test.describe("OpenAI-compatible endpoints", () => {
     await primary.getByRole("button", { name: "Save" }).click();
     await expect(primary).toBeHidden();
 
+    await page.goto("/");
+    await waitForHydration(page);
+    for (let index = 0; index < 2; index++) {
+      const history = `Hello stub ${randomUUID()}`;
+      await postChatMessage(
+        page,
+        `${history} ${"synthetic history ".repeat(1024)}`,
+      );
+      await expect(
+        page.getByRole("article").getByText(`Stub saw ${history}`),
+      ).toBeVisible();
+    }
     const greeting = `Hello stub ${randomUUID()}`;
     await postChatMessage(page, greeting);
     await page.goto("/");
@@ -176,6 +196,7 @@ test.describe("OpenAI-compatible endpoints", () => {
     ).toBeVisible({
       timeout: 30_000,
     });
+    expect(stub.summaries).toBeGreaterThan(0);
     expect(stub.authorizations).toContain("Bearer unused");
   });
 });

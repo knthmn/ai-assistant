@@ -23,6 +23,7 @@ import type { ActivityService } from "@/server/services/ActivityService";
 import type { AgentLiveStatusService } from "@/server/services/AgentLiveStatusService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
+import type { ConnectionService } from "@/server/services/ConnectionService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
 import type { LinkPreviewService } from "@/server/services/LinkPreviewService";
 import type { LinkService } from "@/server/services/LinkService";
@@ -108,6 +109,7 @@ export type Cradle = {
   web: WebService;
   webTransport: WebTransport;
   appOrigin: string;
+  connections: ConnectionService;
   oauth: OAuthService;
   oauthRuntime: OAuthRuntime;
   oauthHttp: OAuthHttp;
