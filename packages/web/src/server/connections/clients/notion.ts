@@ -18,6 +18,7 @@ import {
 export const notionHeaders = { "Notion-Version": "2026-12-01" };
 const root = "https://api.notion.com/v1/";
 const markdownVersion = "v2";
+const leadingHeading = /^(?:[ \t]*[\r\n])* {0,3}#(?:[ \t\r\n]|$)/u;
 
 const Properties = z.record(z.string(), z.unknown());
 const Item = z.object({
@@ -405,7 +406,18 @@ export const createNotionClient: CreateClient<NotionClient> = (
             )
           : error;
       });
-      return { id: created.id, url: created.url ?? link(created.id) };
+      const result = { id: created.id, url: created.url ?? link(created.id) };
+      if (!content || !leadingHeading.test(content)) return result;
+      return {
+        ...result,
+        warnings: [
+          {
+            code: "heading_removed",
+            message:
+              "Notion dropped the first heading from the page body and used it as the title if none was supplied. To keep it in the body too, use notion_edit to insert it at the start.",
+          },
+        ],
+      };
     },
     async edit({ page, ...edit }) {
       const { id } = notionTarget(page);

@@ -72,7 +72,7 @@ Tools accept Notion links or IDs.
 - Use `notion_search` to find pages and databases. It searches titles only, and new pages can take time to appear.
 - Use `notion_read` for a page's properties and content, a database's columns, or the open comments on a page or block. Comments on a block are listed only for that block.
 - Use `notion_query` for rows of a database. Rows show only their title unless you name `columns`. A database with several data sources needs the ID of one.
-- Use `notion_create` to add a page under a page or in a database.
+- Use `notion_create` to add a page under a page or in a database. Notion drops a leading `# Heading` from the body and uses it as the title if none was supplied. The tool warns when this happens. To restore the heading, use `notion_edit` to insert it at the start. This needs Update content.
 - Use `notion_edit` to change properties, replace or insert text, or replace the whole content. If only some replacements match, Notion applies those and the result lists the rest. Page history in Notion can restore removed content.
 - Use `notion_comment` to comment on a page or block, or to reply in a discussion.
 - For commands, bind `{"TOKEN":"connection:notion/1"}` in `bash` secrets and send a `Notion-Version` header. The server supplies the token only on HTTPS requests to `api.notion.com`. Reveal is not available.

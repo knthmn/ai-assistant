@@ -279,6 +279,47 @@ describe("notion tools", () => {
       await run("notion_comment", { page: id, block: other, text: "Hi" }),
     ).toContain("Supply one of");
   });
+  it("reports a dropped leading heading without another write or a read", async () => {
+    const { run } = await setup({ ...all, read: false });
+    http.handler = () => oauthJsonResponse({ id: other });
+    const markdown = "# Ingredients\n\nCarrots";
+    const result = await run("notion_create", {
+      page: id,
+      title: "Soup",
+      content: markdown,
+    });
+    expect(result).toContain(other);
+    expect(result).toContain(
+      "Notion dropped the first heading from the page body",
+    );
+    expect(result).toContain("notion_edit");
+    expect(result).not.toMatch(/Ingredients|Carrots/u);
+    expect(http.requests).toHaveLength(1);
+    expect(http.requests[0]?.body).toMatchObject({ markdown });
+  });
+  it("warns only for a leading level-one heading on a created row", async () => {
+    const { run } = await setup();
+    reply({ "POST pages": page });
+    const create = (text: string) =>
+      run("notion_create", { database: other, content: text });
+    const untitled = await create("\r\n# Ingredients");
+    expect(untitled).toContain("heading_removed");
+    expect(untitled).toContain("used it as the title if none was supplied");
+    for (const text of [
+      "Intro\n\n# Ingredients",
+      "## Soup",
+      "#recipe",
+      "    # code",
+    ]) {
+      const result = await create(text);
+      expect(result).toContain(id);
+      expect(result).not.toContain("warnings");
+    }
+    http.handler = missing;
+    const failed = await create("# Ingredients");
+    expect(failed).toContain("not shared");
+    expect(failed).not.toContain("heading_removed");
+  });
   it("never allows an edit to remove subpages and reports partial matches", async () => {
     const { run } = await setup();
     http.handler = () =>
