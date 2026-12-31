@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
 
 import {
   attachmentThumbnailUrl,
@@ -11,9 +10,6 @@ import { threadRefOf } from "@/definitions/thread.defn";
 
 import { threadLocation } from "./chatView";
 import { FileKindIcon } from "./FileKindIcon";
-
-const QUOTE_CLASS =
-  "flex min-w-0 items-center gap-2 rounded-lg border-s-2 border-primary bg-muted/60 py-1.5 ps-2.5 pe-3 text-sm";
 
 export function QuoteContent({ quote }: { quote: MessageQuoteDto }) {
   const { t } = useLingui();
@@ -60,21 +56,11 @@ export function QuoteContent({ quote }: { quote: MessageQuoteDto }) {
   );
 }
 
-export function MessageQuote({
-  quote,
-  className,
-}: {
-  quote: MessageQuoteDto;
-  className?: string;
-}) {
+export function MessageQuote({ quote }: { quote: MessageQuoteDto }) {
   return (
     <Link
       {...threadLocation(threadRefOf(quote.threadId), quote.id)}
-      className={cn(
-        QUOTE_CLASS,
-        "max-w-full focus-ring outline-none hover:bg-muted",
-        className,
-      )}
+      className="flex max-w-full min-w-0 items-center gap-2 border-s-2 border-primary ps-2.5 pe-3 text-sm focus-ring outline-none hover:underline"
     >
       <QuoteContent quote={quote} />
     </Link>
@@ -89,7 +75,10 @@ export function QuoteBar({
   id: string;
 }) {
   return (
-    <div id={id} className={cn(QUOTE_CLASS, "flex-1")}>
+    <div
+      id={id}
+      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border-s-2 border-primary bg-muted/60 py-1.5 ps-2.5 pe-3 text-sm"
+    >
       <QuoteContent quote={quote} />
     </div>
   );

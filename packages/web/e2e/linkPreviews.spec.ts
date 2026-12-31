@@ -42,7 +42,7 @@ test.describe("Link previews", () => {
 
     const card = thread.getByRole("link", { name: new RegExp(title, "u") });
     await expect(card).toHaveAttribute("href", url);
-    await expect(card).toContainText("Example News · example.com");
+    await expect(card).toContainText("Example News, example.com");
     await expect(card).toContainText("A short summary of the article.");
     const image = card.locator("img");
     await expect(image).toHaveAttribute(

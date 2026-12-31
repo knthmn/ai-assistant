@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import {
   type AttachmentDto,
   attachmentThumbnailUrl,
@@ -10,23 +12,41 @@ export function AttachmentImage({
 }: {
   file: AttachmentDto;
   alt: string;
-  maxHeight: number;
+  maxHeight?: number | undefined;
 }) {
-  const { width, height } = file;
-  const known = width !== null && height !== null;
   return (
     <img
       src={attachmentThumbnailUrl(file.id)}
       alt={alt}
       loading="lazy"
-      {...(known
-        ? {
-            width,
-            height,
-            style: { width: Math.min(width, (maxHeight * width) / height) },
-          }
-        : { style: { maxHeight } })}
-      className="h-auto max-w-full rounded-xl outline-1 -outline-offset-1 outline-media-edge"
+      {...(maxHeight === undefined
+        ? rowLayout(file)
+        : singleLayout(file, maxHeight))}
     />
   );
+}
+
+function rowLayout({ width, height }: AttachmentDto): ComponentProps<"img"> {
+  return {
+    ...(width !== null && height !== null ? { width, height } : {}),
+    className:
+      "h-26 w-auto max-w-full min-w-11 rounded-md object-cover outline-1 -outline-offset-1 outline-media-edge md:h-44",
+  };
+}
+
+function singleLayout(
+  { width, height }: AttachmentDto,
+  maxHeight: number,
+): ComponentProps<"img"> {
+  return {
+    ...(width !== null && height !== null
+      ? {
+          width,
+          height,
+          style: { width: Math.min(width, (maxHeight * width) / height) },
+        }
+      : { style: { maxHeight } }),
+    className:
+      "h-auto max-w-full rounded-xl outline-1 -outline-offset-1 outline-media-edge",
+  };
 }

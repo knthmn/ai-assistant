@@ -86,6 +86,44 @@ describe("MessageBubble attachments", () => {
     expect(sound).toHaveAttribute("controls");
   });
 
+  it("keeps the sent order and groups neighbours of the same kind", () => {
+    const image = (id: string, name: string) =>
+      attachment(`0198f2a0-0000-7000-8000-0000000001${id}`, name, "image/png");
+    const { container } = renderBubble([
+      archive,
+      image("01", "a.png"),
+      image("02", "b.png"),
+      audio,
+      quicktime,
+    ]);
+
+    expect(
+      [...container.querySelectorAll("a")].map(
+        (link) =>
+          link.querySelector("img")?.getAttribute("alt") ??
+          link.querySelector("[title]")?.getAttribute("title"),
+      ),
+    ).toEqual(["data.zip", "a.png", "b.png", "song.mp3", "clip.mov"]);
+    expect(
+      [...container.querySelectorAll("ul")].map((list) => list.children.length),
+    ).toEqual([1, 2, 1]);
+  });
+
+  it("shows the text before the files", () => {
+    render(
+      <MessageBubble message={{ ...message([archive]), text: "The papers" }} />,
+      { wrapper: ComponentTestingProvider },
+    );
+
+    expect(
+      screen
+        .getByText("The papers")
+        .compareDocumentPosition(
+          screen.getByRole("link", { name: /data\.zip/ }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("shows no player for media types outside the allow-list", () => {
     const { container } = renderBubble([quicktime]);
 
@@ -144,14 +182,12 @@ describe("MessageBubble link preview", () => {
       const link = screen.getByRole("link", { name: /A post.*About things/u });
       expect(link).toHaveAttribute("href", card.url);
       expect(link).toHaveAttribute("target", "_blank");
-      expect(link).toHaveTextContent("Example Blog · example.com");
+      expect(link).toHaveTextContent("Example Blog, example.com");
       const image = link.querySelector("img");
       expect(image).toHaveAttribute(
         "src",
         `/api/link-previews/${card.preview.id}/image`,
       );
-      expect(image).toHaveAttribute("width", "1200");
-      expect(image).toHaveAttribute("height", "630");
     },
   );
 
@@ -398,6 +434,31 @@ describe("MessageBubble actions", () => {
     expect(onInfo).not.toHaveBeenCalled();
   });
 
+  it("moves between the toolbar buttons with the arrow keys", () => {
+    renderActionable();
+    const toolbar = screen.getByRole("toolbar", { name: "Message actions" });
+    within(toolbar).getByRole("button", { name: "Reply" }).focus();
+
+    const visited = [
+      "ArrowRight",
+      "End",
+      "ArrowRight",
+      "ArrowLeft",
+      "Home",
+    ].map((key) => {
+      fireEvent.keyDown(document.activeElement ?? toolbar, { key });
+      return document.activeElement?.getAttribute("aria-label");
+    });
+
+    expect(visited).toEqual([
+      "Copy",
+      "More actions",
+      "Reply",
+      "More actions",
+      "Reply",
+    ]);
+  });
+
   it("opens a menu with all actions on a touch long press", async () => {
     vi.useFakeTimers();
     const { onInfo, article, shown } = renderActionable();
@@ -416,6 +477,7 @@ describe("MessageBubble actions", () => {
     vi.useRealTimers();
 
     const menu = await screen.findByRole("menu", { name: "Message actions" });
+    expect(article).toHaveClass("ring-2");
     expect(
       within(menu)
         .getAllByRole("menuitem")
@@ -467,7 +529,7 @@ describe("MessageBubble actions", () => {
 describe("MessageBubble edited tag", () => {
   const editedAt = new Date("2026-01-05T15:09:00Z");
 
-  function renderAssistant(edited: Date | null, showTime = true) {
+  function renderAssistant(edited: Date | null) {
     return render(
       <MessageBubble
         message={{
@@ -476,7 +538,6 @@ describe("MessageBubble edited tag", () => {
           text: "Fixed",
           editedAt: edited,
         }}
-        showTime={showTime}
       />,
       { wrapper: ComponentTestingProvider },
     );
@@ -491,13 +552,6 @@ describe("MessageBubble edited tag", () => {
         time.getAttribute("datetime"),
       ),
     ).toEqual([new Date(0).toISOString(), editedAt.toISOString()]);
-  });
-
-  it("shows the tag when the time of a grouped message is hidden", () => {
-    const { container } = renderAssistant(editedAt, false);
-
-    expect(screen.getByText("Edited")).toBeVisible();
-    expect(container.querySelectorAll("time")).toHaveLength(1);
   });
 
   it("shows no tag for a message that was not edited", () => {

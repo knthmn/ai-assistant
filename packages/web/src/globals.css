@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono";
+@import "./components/markdown.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

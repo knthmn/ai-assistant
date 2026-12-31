@@ -14,9 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { AttachmentImageLink } from "@/components/AttachmentImageLink";
 import { Markdown } from "@/components/Markdown";
-import { AudioPlayer, VideoPlayer } from "@/components/MediaPlayer";
 import {
   HighlightedText,
   type SearchHighlight,
@@ -28,18 +26,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  type AttachmentDto,
-  attachmentUrl,
-  isInlineImage,
-  isInlineMedia,
-} from "@/definitions/attachment.defn";
+import type { AttachmentDto } from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 import { filesOutsideText } from "@/lib/markdownImages";
 
-import { FileChip } from "./FileChip";
 import { LinkPreviewCard } from "./LinkPreviewCard";
 import { useOpenMedia } from "./mediaViewerControls";
+import { MessageFiles, PendingFiles } from "./MessageFiles";
 import { MessageQuote } from "./MessageQuote";
 import type { PendingMessage } from "./usePendingMessages";
 import { type SwipeHandlers, useSwipeReply } from "./useSwipeReply";
@@ -55,7 +48,6 @@ const SWIPE_CLASS =
 
 export function MessageBubble({
   message,
-  showTime = true,
   showRead = false,
   highlighted = false,
   searchHighlight,
@@ -68,7 +60,6 @@ export function MessageBubble({
 }: {
   onToolbarFocus?: ((messageId: string) => void) | undefined;
   message: MessageDto;
-  showTime?: boolean;
   showRead?: boolean;
   highlighted?: boolean;
   searchHighlight?: SearchHighlight | undefined;
@@ -86,21 +77,6 @@ export function MessageBubble({
       openMedia?.(file.id);
     },
     [openMedia],
-  );
-  const edited = message.editedAt !== null && (
-    <EditedTag editedAt={message.editedAt} />
-  );
-  const time = (showTime || edited !== false) && (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      {showTime && (
-        <time dateTime={message.createdAt.toISOString()}>
-          {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
-            message.createdAt,
-          )}
-        </time>
-      )}
-      {edited}
-    </span>
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
@@ -206,6 +182,34 @@ export function MessageBubble({
       </Menu>
     </>
   );
+  const details = (
+    <div className="relative flex w-fit items-center gap-1.5 text-xs text-muted-foreground">
+      <time dateTime={message.createdAt.toISOString()}>
+        {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
+          message.createdAt,
+        )}
+      </time>
+      {message.editedAt !== null && <EditedTag editedAt={message.editedAt} />}
+      {showRead && (
+        <span className="shrink-0">
+          <CircleCheckIcon aria-hidden className="size-3.5" />
+          <span className="sr-only">
+            <Trans>Read</Trans>
+          </span>
+        </span>
+      )}
+      {hasActions && (
+        <div
+          className={cn(
+            "absolute top-1/2 z-10 -translate-y-1/2",
+            message.author === "user" ? "end-full me-1" : "start-full ms-1",
+          )}
+        >
+          {toolbar}
+        </div>
+      )}
+    </div>
+  );
   const swipeIcon = swipe !== undefined && (
     <span
       ref={swipeIconRef}
@@ -229,11 +233,11 @@ export function MessageBubble({
         data-message-id={message.id}
         {...articleProps}
         className={cn(
-          "group relative flex flex-col gap-1",
+          "group relative flex flex-col gap-1.5",
           PRESS_CLASS,
           FOCUS_CLASS,
           swipe !== undefined && SWIPE_CLASS,
-          highlighted && HIGHLIGHT_CLASS,
+          (highlighted || menuOpen) && HIGHLIGHT_CLASS,
         )}
       >
         <span className="sr-only">
@@ -249,16 +253,16 @@ export function MessageBubble({
           files={message.files}
           onOpenFile={openMedia === undefined ? undefined : openFile}
           highlight={searchHighlight}
+          className="leading-[1.6] [--bleed:1rem]"
         />
         {message.linkCard !== null && (
           <LinkPreviewCard card={message.linkCard} align="start" />
         )}
-        <StoredAttachments
+        <MessageFiles
           files={filesOutsideText(message.text, message.files)}
           align="start"
         />
-        {time}
-        {toolbar}
+        {details}
       </article>
     );
   }
@@ -267,34 +271,20 @@ export function MessageBubble({
     <UserBubble
       text={message.text}
       messageId={message.id}
-      highlighted={highlighted}
+      highlighted={highlighted || menuOpen}
       searchHighlight={searchHighlight}
       swipeable={swipe !== undefined}
       before={swipeIcon}
       quote={quote}
-      attachments={<StoredAttachments files={message.files} align="end" />}
+      attachments={<MessageFiles files={message.files} align="end" />}
       card={
         message.linkCard !== null && (
           <LinkPreviewCard card={message.linkCard} align="end" />
         )
       }
-      toolbar={toolbar}
       articleProps={articleProps}
-      marker={
-        showRead && (
-          <span className="mb-1 shrink-0">
-            <CircleCheckIcon
-              aria-hidden
-              className="size-4 fill-muted-foreground stroke-background"
-            />
-            <span className="sr-only">
-              <Trans>Read</Trans>
-            </span>
-          </span>
-        )
-      }
     >
-      {time}
+      {details}
     </UserBubble>
   );
 }
@@ -339,19 +329,9 @@ export function PendingBubble({
       text={message.text}
       className={failed ? "" : "opacity-60"}
       quote={
-        message.replyTo !== null && (
-          <MessageQuote
-            quote={message.replyTo}
-            className={failed ? "" : "opacity-60"}
-          />
-        )
+        message.replyTo !== null && <MessageQuote quote={message.replyTo} />
       }
-      attachments={
-        <PendingAttachments
-          files={message.files}
-          className={failed ? "" : "opacity-60"}
-        />
-      }
+      attachments={<PendingFiles files={message.files} />}
     >
       <span className="flex items-center gap-2 text-xs">
         <span role="status" className="text-destructive">
@@ -359,10 +339,22 @@ export function PendingBubble({
         </span>
         {failed ? (
           <>
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-primary"
+              onClick={onRetry}
+            >
               <Trans>Retry</Trans>
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={onDiscard}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-me-3"
+              onClick={onDiscard}
+            >
               <Trans>Discard</Trans>
             </Button>
           </>
@@ -387,17 +379,13 @@ function UserBubble({
   quote,
   attachments,
   card,
-  toolbar,
   articleProps,
-  marker,
   children,
 }: {
   swipeable?: boolean;
   before?: React.ReactNode;
   quote?: React.ReactNode;
   card?: React.ReactNode;
-  toolbar?: React.ReactNode;
-  marker?: React.ReactNode;
   articleProps?: React.HTMLAttributes<HTMLElement> & {
     ref?: React.Ref<HTMLElement>;
   };
@@ -414,7 +402,7 @@ function UserBubble({
       data-message-id={messageId}
       {...articleProps}
       className={cn(
-        "group relative flex flex-col items-end gap-1",
+        "group relative flex flex-col items-end gap-1.5",
         PRESS_CLASS,
         FOCUS_CLASS,
         swipeable && SWIPE_CLASS,
@@ -425,24 +413,24 @@ function UserBubble({
         <Trans>You said:</Trans>
       </span>
       {before}
-      <div className="flex max-w-[85%] flex-row-reverse items-end gap-1.5">
-        <div className="relative flex min-w-0 flex-col items-end gap-1">
-          {quote}
-          {attachments}
-          {text !== "" && (
-            <p
-              className={cn(
-                "rounded-2xl rounded-br-none bg-muted px-4 py-2.5 break-words whitespace-pre-wrap text-foreground",
-                className,
-              )}
-            >
+      <div
+        className={cn(
+          "flex max-w-[min(88%,40rem)] min-w-0 flex-col items-end gap-1.5",
+          className,
+        )}
+      >
+        {text === "" ? (
+          quote
+        ) : (
+          <div className="flex max-w-full min-w-0 flex-col gap-2 rounded-xl rounded-br-sm bg-secondary px-3.5 py-2 text-foreground">
+            {quote}
+            <p className="break-words whitespace-pre-wrap">
               <HighlightedText text={text} highlight={searchHighlight} />
             </p>
-          )}
-          {card}
-          {toolbar}
-        </div>
-        {marker}
+          </div>
+        )}
+        {attachments}
+        {card}
       </div>
       {children}
     </article>
@@ -551,6 +539,24 @@ interface MessageAction {
   onSelect: () => void;
 }
 
+function siblingButton(
+  toolbar: HTMLElement,
+  key: string,
+): HTMLElement | undefined {
+  const buttons = Array.from(
+    toolbar.querySelectorAll<HTMLElement>(":scope > button"),
+  );
+  const index = buttons.findIndex(
+    (button) => button === document.activeElement,
+  );
+  if (index === -1) return undefined;
+  if (key === "ArrowRight") return buttons[(index + 1) % buttons.length];
+  if (key === "ArrowLeft") return buttons.at(index - 1);
+  if (key === "Home") return buttons[0];
+  if (key === "End") return buttons.at(-1);
+  return undefined;
+}
+
 function MessageToolbar({
   actions,
   moreActions,
@@ -571,6 +577,13 @@ function MessageToolbar({
       aria-label={t`Message actions`}
       onFocus={onFocus}
       onKeyDown={(event) => {
+        if (event.defaultPrevented) return;
+        const sibling = siblingButton(event.currentTarget, event.key);
+        if (sibling !== undefined) {
+          event.preventDefault();
+          sibling.focus();
+          return;
+        }
         const step =
           event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
         if (step === 0) return;
@@ -585,7 +598,7 @@ function MessageToolbar({
         event.preventDefault();
         button.focus();
       }}
-      className="pointer-events-none absolute end-0 -top-5 z-10 flex items-center rounded-full bg-card p-0.5 opacity-0 shadow-md transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 motion-reduce:transition-none"
+      className="pointer-events-none flex items-center opacity-0 transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 motion-reduce:transition-none pointer-coarse:not-focus-within:sr-only"
     >
       {actions.map((action, index) => (
         <Tooltip key={action.label}>
@@ -639,104 +652,5 @@ function MessageToolbar({
         </Menu>
       )}
     </div>
-  );
-}
-
-function StoredAttachments({
-  files,
-  align,
-}: {
-  files: AttachmentDto[];
-  align: "start" | "end";
-}) {
-  const openMedia = useOpenMedia();
-  if (files.length === 0) return null;
-
-  return (
-    <ul
-      className={cn(
-        "flex max-w-[85%] flex-wrap gap-2",
-        align === "end" ? "justify-end" : "justify-start",
-      )}
-    >
-      {files.map((file) => (
-        <li key={file.id} className="max-w-full min-w-0">
-          {isInlineImage(file.mediaType) ? (
-            <AttachmentImageLink
-              file={file}
-              alt={file.name}
-              variant="attachment"
-              onOpen={
-                openMedia === undefined
-                  ? undefined
-                  : () => {
-                      openMedia(file.id);
-                    }
-              }
-            />
-          ) : (
-            <div
-              className={cn(
-                "flex flex-col gap-1",
-                align === "end" ? "items-end" : "items-start",
-              )}
-            >
-              {isInlineMedia(file.mediaType) &&
-                (file.mediaType.startsWith("video/") ? (
-                  <VideoPlayer
-                    src={attachmentUrl(file.id)}
-                    label={file.name}
-                    className="aspect-video w-80 max-w-full rounded-xl bg-muted outline-1 -outline-offset-1 outline-media-edge"
-                  />
-                ) : (
-                  <AudioPlayer
-                    src={attachmentUrl(file.id)}
-                    label={file.name}
-                    className="w-72 max-w-full"
-                  />
-                ))}
-              <FileChip
-                name={file.name}
-                size={file.size}
-                mediaType={file.mediaType}
-                href={attachmentUrl(file.id)}
-                onOpen={
-                  openMedia === undefined
-                    ? undefined
-                    : () => {
-                        openMedia(file.id);
-                      }
-                }
-              />
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function PendingAttachments({
-  files,
-  className,
-}: {
-  files: File[];
-  className: string;
-}) {
-  if (files.length === 0) return null;
-
-  return (
-    <ul
-      className={cn("flex max-w-[85%] flex-wrap justify-end gap-2", className)}
-    >
-      {files.map((file, index) => (
-        <li
-          key={`${String(index)}:${file.name}`}
-          className="max-w-full min-w-0"
-        >
-          <FileChip name={file.name} size={file.size} mediaType={file.type} />
-        </li>
-      ))}
-    </ul>
   );
 }

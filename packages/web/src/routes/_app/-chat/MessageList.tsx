@@ -29,6 +29,7 @@ import { dayKey, messageGroups } from "./threadData";
 import type { PendingMessage } from "./usePendingMessages";
 
 const NEAR_BOTTOM_PX = 80;
+const BOTTOM_FADE_PX = 12;
 const HIGHLIGHT_MS = 2500;
 const UNREAD_DIVIDER_MARGIN_PX = 64;
 
@@ -441,12 +442,12 @@ export function MessageList({
         tabIndex={0}
         aria-label={label ?? t`Messages`}
         style={{
-          maskImage: `linear-gradient(to bottom, transparent, black var(--top-fade), black calc(100% - ${String(bottomInset / 2)}px), transparent), linear-gradient(black, black)`,
+          maskImage: `linear-gradient(to bottom, black calc(100% - ${String(bottomInset + BOTTOM_FADE_PX)}px), transparent calc(100% - ${String(bottomInset)}px)), linear-gradient(black, black)`,
           maskSize: "calc(100% - 1rem) 100%, 1rem 100%",
           maskPosition: "left top, right top",
           maskRepeat: "no-repeat",
         }}
-        className="relative h-full overflow-x-hidden overflow-y-auto overscroll-contain focus-ring outline-none [--top-fade:1rem] focus-visible:ring-inset"
+        className="relative h-full scroll-pt-10 overflow-x-hidden overflow-y-auto overscroll-contain focus-ring outline-none focus-visible:ring-inset"
       >
         <div
           ref={contentRef}
@@ -486,7 +487,7 @@ export function MessageList({
           {sections.map((section) => (
             <div key={section.key} className="flex flex-col">
               {section.date !== undefined && (
-                <DayPill label={dayLabel(i18n, section.date, now, timeZone)} />
+                <DayLine label={dayLabel(i18n, section.date, now, timeZone)} />
               )}
               {section.entries.map((entry, index) => {
                 const spacing =
@@ -532,7 +533,6 @@ export function MessageList({
                     >
                       <MessageBubble
                         message={message}
-                        showTime={entry.showTime}
                         showRead={
                           message.author === "user" && message.readAt !== null
                         }
@@ -550,7 +550,6 @@ export function MessageList({
                   <div key={message.id} className={spacing}>
                     <MessageBubble
                       message={message}
-                      showTime={entry.showTime}
                       showRead={
                         message.author === "user" && message.readAt !== null
                       }
@@ -574,7 +573,7 @@ export function MessageList({
           ))}
           {pending.length > 0 &&
             sections.at(-1)?.key !== dayKey(now, timeZone) && (
-              <DayPill label={dayLabel(i18n, now, now, timeZone)} />
+              <DayLine label={dayLabel(i18n, now, now, timeZone)} />
             )}
           {pending.map((message) => (
             <PendingBubble
@@ -589,7 +588,10 @@ export function MessageList({
             />
           ))}
         </div>
-        <div role="status" className="mx-auto max-w-4xl px-4 pb-6 text-sm">
+        <div
+          role="status"
+          className="mx-auto max-w-4xl px-4 pb-6 text-sm md:px-6"
+        >
           {replyFailed ? (
             <p className="text-destructive">
               <Trans>
@@ -650,7 +652,7 @@ function SelectableMessage({
     <div
       data-selectable-message={message.id}
       className={cn(
-        "-mx-2 flex items-center gap-3 rounded-lg px-2 py-1",
+        "-mx-2 flex items-start gap-3 rounded-lg px-2 py-1",
         selected && "bg-primary/5",
         className,
       )}
@@ -663,7 +665,13 @@ function SelectableMessage({
         onToggle(message.id);
       }}
     >
-      <span data-select-control="" className="relative flex shrink-0">
+      <span
+        data-select-control=""
+        className={cn(
+          "relative flex shrink-0",
+          message.author === "user" ? "mt-3" : "mt-1.5",
+        )}
+      >
         <Checkbox
           data-select-checkbox={message.id}
           checked={selected}
@@ -691,13 +699,14 @@ type TimelineEntry =
       type: "message";
       message: MessageDto;
       groupStart: boolean;
-      showTime: boolean;
     };
 
-function DayPill({ label }: { label: string }) {
+function DayLine({ label }: { label: string }) {
   return (
-    <p className="sticky top-4 z-10 self-center rounded-full bg-card px-3 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground shadow-sm [overflow-anchor:none]">
+    <p className="sticky top-0 z-20 -mx-4 flex items-center gap-3 bg-background px-4 py-2 text-xs font-medium whitespace-nowrap text-muted-foreground [overflow-anchor:none]">
+      <span aria-hidden className="h-px flex-1 bg-border" />
       {label}
+      <span aria-hidden className="h-px flex-1 bg-border" />
     </p>
   );
 }
@@ -731,7 +740,6 @@ function timelineSections(
             type: "message",
             message,
             groupStart: position === 0,
-            showTime: position === group.length - 1,
           });
         });
       }

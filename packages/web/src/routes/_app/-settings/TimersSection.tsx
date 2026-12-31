@@ -11,6 +11,7 @@ import {
 } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import type { TimerDto } from "@/definitions/timer.defn";
+import { formatRelative } from "@/lib/formatRelative";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -94,26 +95,6 @@ export function TimersSection() {
       )}
     </SettingsSection>
   );
-}
-
-const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 24 * 60 * 60],
-  ["month", 30 * 24 * 60 * 60],
-  ["week", 7 * 24 * 60 * 60],
-  ["day", 24 * 60 * 60],
-  ["hour", 60 * 60],
-  ["minute", 60],
-];
-
-function formatRelative(target: Date, now: number, locale: string): string {
-  const seconds = (target.getTime() - now) / 1000;
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
-  for (const [unit, size] of relativeUnits) {
-    if (Math.abs(seconds) >= size) {
-      return format.format(Math.round(seconds / size), unit);
-    }
-  }
-  return format.format(Math.round(seconds / 60), "minute");
 }
 
 function TimerItem({

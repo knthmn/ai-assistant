@@ -1,4 +1,5 @@
 import "katex/dist/katex.min.css";
+import { useLingui } from "@lingui/react/macro";
 import { cn } from "cn";
 import { type ComponentProps, createContext, use, useMemo } from "react";
 import ReactMarkdown, {
@@ -13,6 +14,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import { AttachmentImageLink } from "@/components/AttachmentImageLink";
+import { InlineFormulaScroller, Scroller } from "@/components/Scroller";
 import {
   type SearchHighlight,
   searchMatchClass,
@@ -23,6 +25,7 @@ import {
 } from "@/definitions/attachment.defn";
 import { findImageFile, MATH_OPTIONS } from "@/lib/markdownImages";
 import { rehypeSearchMatches } from "@/lib/rehypeSearchMatches";
+import { rehypeTableColumns } from "@/lib/rehypeTableColumns";
 
 const remarkPlugins: Options["remarkPlugins"] = [
   remarkGfm,
@@ -32,7 +35,10 @@ const katexPlugin: NonNullable<Options["rehypePlugins"]>[number] = [
   rehypeKatex,
   { throwOnError: false },
 ];
-const rehypePlugins: Options["rehypePlugins"] = [katexPlugin];
+const rehypePlugins: Options["rehypePlugins"] = [
+  katexPlugin,
+  rehypeTableColumns,
+];
 
 const urlTransform: UrlTransform = (url, key, node) =>
   node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
@@ -42,6 +48,7 @@ const FilesContext = createContext<{
   onOpenFile: ((file: AttachmentDto) => void) | undefined;
 }>({ files: [], onOpenFile: undefined });
 const InLinkContext = createContext(false);
+const InDisplayFormulaContext = createContext(false);
 
 function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
   const { files, onOpenFile } = use(FilesContext);
@@ -65,6 +72,66 @@ function MarkdownImage({ src, alt }: ComponentProps<"img"> & ExtraProps) {
       }
     />
   );
+}
+
+function MarkdownTable({
+  node: _node,
+  ...props
+}: ComponentProps<"table"> & ExtraProps) {
+  const { t } = useLingui();
+  return (
+    <Scroller label={t`Table`} className="scroller-bleed">
+      <table {...props} />
+    </Scroller>
+  );
+}
+
+function MarkdownCode({
+  node: _node,
+  ...props
+}: ComponentProps<"pre"> & ExtraProps) {
+  const { t } = useLingui();
+  return (
+    <div className="overflow-hidden rounded-lg bg-secondary">
+      <Scroller label={t`Code`} className="[--fade:0.875rem]">
+        <pre {...props} />
+      </Scroller>
+    </div>
+  );
+}
+
+function MarkdownSpan({
+  node: _node,
+  className,
+  ...props
+}: ComponentProps<"span"> & ExtraProps) {
+  const { t } = useLingui();
+  const inDisplayFormula = use(InDisplayFormulaContext);
+  if (className === "katex" && !inDisplayFormula) {
+    return (
+      <InlineFormulaScroller label={t`Formula`}>
+        <span className={className} {...props} />
+      </InlineFormulaScroller>
+    );
+  }
+  if (className !== "katex-display") {
+    return <span className={className} {...props} />;
+  }
+  return (
+    <Scroller label={t`Formula`} className="scroller-bleed">
+      <InDisplayFormulaContext value>
+        <span className="katex-display m-0! w-max min-w-full py-1" {...props} />
+      </InDisplayFormulaContext>
+    </Scroller>
+  );
+}
+
+function MarkdownCheckbox({
+  node: _node,
+  ...props
+}: ComponentProps<"input"> & ExtraProps) {
+  const { t } = useLingui();
+  return <input {...props} aria-label={t`Done`} />;
 }
 
 const headingTags = ["h2", "h3", "h4", "h5", "h6"] as const;
@@ -125,11 +192,10 @@ const baseComponents: Components = {
   a: ({ node: _node, ...props }: ComponentProps<"a"> & ExtraProps) =>
     baseLink(props),
   img: MarkdownImage,
-  table: ({ node: _node, ...props }) => (
-    <div className="overflow-x-auto">
-      <table {...props} />
-    </div>
-  ),
+  table: MarkdownTable,
+  pre: MarkdownCode,
+  span: MarkdownSpan,
+  input: MarkdownCheckbox,
 };
 
 const componentCache = new Map<string, Components>();
@@ -184,17 +250,12 @@ export function Markdown({
               { pattern, className: searchMatchClass(current) },
             ],
             katexPlugin,
+            rehypeTableColumns,
           ],
     [pattern, current],
   );
   return (
-    <div
-      data-markdown-id={id}
-      className={cn(
-        "space-y-3 break-words [&_a]:underline [&_a]:underline-offset-2 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_code]:font-mono [&_code]:text-[0.9em] [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_h4]:font-semibold [&_h5]:font-semibold [&_h6]:font-semibold [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5",
-        className,
-      )}
-    >
+    <div data-markdown-id={id} className={cn("markdown", className)}>
       <FilesContext value={filesContext}>
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
