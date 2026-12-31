@@ -39,8 +39,8 @@ test.describe("Instructions", () => {
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
     await field.fill(text);
-    await page.getByRole("button", { name: "Save instructions" }).click();
-    await expect(page.getByText("Instructions saved.")).toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText(/Saved. Applies from/)).toBeVisible();
 
     await page.reload();
     await waitForHydration(page);
@@ -55,12 +55,10 @@ test.describe("Instructions", () => {
     await field.fill(`Be brief. ${randomBytes(4).toString("hex")}`);
     const tabs = page.getByRole("navigation", { name: "Behavior sections" });
 
-    await tabs.getByRole("link", { name: "Notes" }).click();
+    await page.getByRole("link", { name: "Behavior", exact: true }).click();
     const dialog = page.getByRole("alertdialog");
-    await expect(
-      dialog.getByText("Leave without saving the instructions?"),
-    ).toBeVisible();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByText("Leave without saving?")).toBeVisible();
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL("/behavior/instructions");
     await expect(field).toBeFocused();

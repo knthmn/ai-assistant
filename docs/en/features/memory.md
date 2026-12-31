@@ -12,7 +12,9 @@ The assistant keeps notes about you that last beyond its context: preferences, p
 
 Tell the assistant what to remember, for example "Remember that my partner is called Sam." It also saves stable facts on its own. Its [agents](agents.md) save notes only for stable facts from their own work, such as an account or a setting, and name them in their report.
 
-Open Behavior > Notes to see the notes. You can edit or delete a note there. To correct a fact, you can also tell the assistant. A deleted note cannot be restored.
+Open Behavior > Notes to search the notes. The list shows ten notes per page. Rows skip repeated opening text so you can tell similar notes apart. Search shows the text around the match. Select a note to edit or delete it. To correct a fact, you can also tell the assistant.
+
+Save overwrites newer edits without warning. If saving fails, your edits stay in the dialog. Select Try again. If the note was deleted, select Copy text instead. A deleted note cannot be restored.
 
 ## How it works
 

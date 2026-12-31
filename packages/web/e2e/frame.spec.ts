@@ -166,9 +166,10 @@ test.describe("Page tabs", () => {
     await tabs.getByRole("link", { name: "Skills" }).click();
 
     await expect(page).toHaveURL("/behavior/skills");
-    await expect(
-      page.getByRole("heading", { name: "Skills", level: 2 }),
-    ).toBeVisible();
+    await expect(tabs.getByRole("link", { name: "Skills" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 });
 

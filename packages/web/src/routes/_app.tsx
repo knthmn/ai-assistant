@@ -6,7 +6,8 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
 import { registerServiceWorker } from "@/lib/push";
@@ -28,6 +29,7 @@ function AppFrame() {
   const pathname = useRouterState({
     select: (state) => state.resolvedLocation?.pathname,
   });
+  const [signedOut, setSignedOut] = useState(false);
   const previousPathname = useRef(pathname);
   const openingMessage = useRef(false);
   const navigate = useNavigate();
@@ -83,6 +85,9 @@ function AppFrame() {
   useEffect(
     () =>
       onSignedOutElsewhere(() => {
+        flushSync(() => {
+          setSignedOut(true);
+        });
         window.location.assign("/login");
       }),
     [],
@@ -97,6 +102,8 @@ function AppFrame() {
     if (sameSection(previous, pathname) || opening) return;
     visiblePageHeading()?.focus();
   }, [pathname]);
+
+  if (signedOut) return null;
 
   return (
     <div className="flex h-dvh bg-background">

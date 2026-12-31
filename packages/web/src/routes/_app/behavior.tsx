@@ -1,9 +1,11 @@
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { getI18n } from "@/lib/lingui";
 
+import { skillsQuery } from "./-behavior/skillsQuery";
 import { PageTab, PageTabs, TabbedPage } from "./-frame/PageHeader";
 
 export const Route = createFileRoute("/_app/behavior")({
@@ -15,6 +17,10 @@ export const Route = createFileRoute("/_app/behavior")({
 
 function BehaviorLayout() {
   const { t } = useLingui();
+  const problems = useQuery({
+    ...skillsQuery,
+    select: (data) => data.skills.some((skill) => skill.problem !== null),
+  });
 
   return (
     <TabbedPage
@@ -29,6 +35,13 @@ function BehaviorLayout() {
           </PageTab>
           <PageTab to="/behavior/skills">
             <Trans>Skills</Trans>
+            {problems.data ? (
+              <span
+                role="img"
+                aria-label={t`Needs attention`}
+                className="ms-1.5 size-2 rounded-full bg-warning-foreground"
+              />
+            ) : null}
           </PageTab>
         </PageTabs>
       }

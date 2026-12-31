@@ -12,7 +12,9 @@ A skill is a saved procedure for a task, for example how to add a card to Anki o
 
 Ask the assistant to save how it did a task, for example "Save this as a skill." It also writes skills on its own after it sets up an integration for you.
 
-Open Behavior > Skills to see the skills, their instructions and their other files. You can delete a skill there. To change a skill, ask the assistant. A skill with a problem shows the problem. Ask the assistant to fix it.
+Open Behavior > Skills and search by name or description. The list shows ten skills per page, with unusable skills first. Select With problems to show just those skills.
+
+Select a skill to see its description, path, instructions and other file names. Confirm Delete skill to permanently remove the whole folder. To change a skill or fix a problem, ask the assistant.
 
 ## How it works
 
