@@ -16,6 +16,8 @@ import { oauthIntegrationTable } from "./oauth.schema";
 
 export type MailSummary = {
   messageId: string;
+  folder?: string;
+  spam?: boolean;
   from: string;
   to: string;
   cc: string;

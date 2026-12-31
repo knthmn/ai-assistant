@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { Value } from "typebox/value";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createWatchExtension } from "@/server/agent/watchExtension";
@@ -40,6 +41,24 @@ describe("watch tool", () => {
     };
   }
 
+  it("rejects a singular folder instead of silently watching Inbox", () => {
+    const { watch } = getContainer().cradle;
+    const tool = createWatchExtension({ watch }).tools?.[0];
+    if (!tool) throw new Error("Missing tool");
+    const input = {
+      action: "create",
+      connection: "google/1",
+      name: "Trips",
+      instruction: "Check.",
+    };
+    expect(Value.Check(tool.parameters, { ...input, folder: "Travel" })).toBe(
+      false,
+    );
+    expect(
+      Value.Check(tool.parameters, { ...input, folders: ["Travel"] }),
+    ).toBe(true);
+  });
+
   it("creates, lists, changes and deletes a watch", async () => {
     http.handler = new FakeGmail().handler;
     const { cradle } = getContainer();
@@ -49,13 +68,24 @@ describe("watch tool", () => {
       connection: "google/1",
       name: "Trips",
       instruction: "Check my calendar.",
-      folder: "Travel",
+      folders: ["Travel", "Label_1", "Spam"],
       from: ["Airline.example"],
     });
-    expect(created.text).toContain("folder: Travel\nfrom: airline.example");
+    expect(created.text).toContain(
+      "folders: Travel or Spam\nfrom: airline.example",
+    );
     const id = cradle.watch.list().watches[0]?.id;
 
-    const changed = await run({ action: "update", id, from: [] });
+    const changed = await run({
+      action: "update",
+      id,
+      from: [],
+      folders: ["Trash"],
+    });
+    expect(changed.text).toContain("folders: Trash");
+    expect(cradle.watch.list().watches[0]?.filters.folders).toEqual([
+      { name: "Trash", kind: "trash" },
+    ]);
     expect(changed.text).not.toContain("from:");
     expect((await run({ action: "list" })).text).toContain(`id: ${String(id)}`);
     expect(await run({ action: "delete", id })).toEqual({

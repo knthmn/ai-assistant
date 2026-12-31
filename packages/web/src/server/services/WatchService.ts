@@ -8,6 +8,7 @@ import {
   type PushSetupInput,
   WATCH_FILTER_VALUE_MAX_LENGTH,
   WATCH_FILTER_VALUES_MAX,
+  WATCH_FOLDERS_MAX,
   WATCH_INSTRUCTION_MAX_LENGTH,
   WATCH_NAME_MAX_LENGTH,
   type WatchDto,
@@ -15,7 +16,10 @@ import {
   type WatchListDto,
 } from "@/definitions/watch.defn";
 import { redactErrorForLog } from "@/server/agent/redaction";
-import { ClientError } from "@/server/connections/clients/contracts";
+import {
+  ClientError,
+  type ProviderRequest,
+} from "@/server/connections/clients/contracts";
 import {
   authorize,
   providerRequest,
@@ -25,6 +29,7 @@ import { watchSourceTable, watchTable } from "@/server/database/watch.schema";
 import { gmailPush } from "@/server/watches/gmail";
 import { gmailPushEndpoint } from "@/server/watches/gmailPushEndpoint";
 import { normalizePhrase, normalizeSender } from "@/server/watches/mailFilters";
+import type { WatchProvider } from "@/server/watches/provider";
 import { watchProviders } from "@/server/watches/providers";
 import {
   bold,
@@ -43,7 +48,7 @@ import {
 export type WatchChanges = {
   name?: string | undefined;
   instruction?: string | undefined;
-  folder?: string | undefined;
+  folders?: string[] | undefined;
   from?: string[] | undefined;
   to?: string[] | undefined;
   subject?: string[] | undefined;
@@ -122,7 +127,11 @@ export class WatchService {
     return this.#save(async () => {
       const { row } = authorize(this.deps, ref, "mail", ["read"]);
       const { provider, request } = this.#client(ref, signal);
-      const folder = await provider.folder(request, input.folder ?? "Inbox");
+      const folders = await resolveFolders(
+        provider,
+        request,
+        input.folders ?? [],
+      );
       const position = await provider.position(request);
       return database.transaction((): Result<WatchDto, WatchError> => {
         authorize(this.deps, ref, "mail", ["read"]);
@@ -140,7 +149,7 @@ export class WatchService {
             event: "mail.new",
             ...text.value,
             filters: {
-              folder,
+              folders,
               from: [],
               to: [],
               subject: [],
@@ -184,10 +193,10 @@ export class WatchService {
     return this.#save(async () => {
       authorize(this.deps, ref, "mail", ["read"]);
       const { provider, request } = this.#client(ref, signal);
-      const folder =
-        input.folder === undefined
+      const folders =
+        input.folders === undefined
           ? undefined
-          : await provider.folder(request, input.folder);
+          : await resolveFolders(provider, request, input.folders);
       return database.transaction((): Result<WatchDto, WatchError> => {
         const row = this.#row(id);
         if (row === undefined) return err({ type: "WATCH_NOT_FOUND" });
@@ -199,9 +208,9 @@ export class WatchService {
             filters: {
               ...row.filters,
               ...filters.value,
-              ...(folder === undefined ? {} : { folder }),
+              ...(folders === undefined ? {} : { folders }),
             },
-            ...(folder === undefined
+            ...(folders === undefined
               ? {}
               : { folderMissing: false, checkFailures: 0 }),
             updatedAt: new Date(),
@@ -372,10 +381,26 @@ function validateText<T extends WatchText>(
   } as { [K in keyof T & keyof WatchText]: T[K] });
 }
 
+async function resolveFolders(
+  provider: WatchProvider,
+  request: ProviderRequest,
+  names: string[],
+) {
+  if (names.length > WATCH_FOLDERS_MAX || names.some((name) => !name.trim()))
+    throw new ClientError(
+      `Choose up to ${String(WATCH_FOLDERS_MAX)} folders. Use mail_search with labels to list them.`,
+    );
+  const resolved = await provider.folders(
+    request,
+    names.length ? names.map((name) => name.trim()) : ["Inbox"],
+  );
+  return [...new Map(resolved.map((folder) => [folder.id, folder])).values()];
+}
+
 function validateFilters(
   input: WatchChanges,
-): Result<Partial<Omit<MailFilters, "folder">>, WatchError> {
-  const filters: Partial<Omit<MailFilters, "folder">> = {};
+): Result<Partial<Omit<MailFilters, "folders">>, WatchError> {
+  const filters: Partial<Omit<MailFilters, "folders">> = {};
   for (const key of ["from", "to", "subject"] as const) {
     const values = input[key];
     if (values === undefined) continue;

@@ -21,7 +21,11 @@ function seedWatch(database: DatabaseSync, id: string, name: string) {
     requested: defaultAccess,
   };
   const filters = {
-    folder: { id: "INBOX", name: "Inbox" },
+    folders: [
+      { id: "INBOX", name: "Inbox" },
+      { id: "SPAM", name: "Spam", kind: "spam" },
+      { id: "TRASH", name: "Trash", kind: "trash" },
+    ],
     from: ["shop.example"],
     to: [],
     subject: [],
@@ -79,6 +83,10 @@ test("rejects unsigned Gmail pushes and lets the user delete a paused watch", as
     const watch = page.getByRole("button", { name, exact: true });
     await watch.click();
     const dialog = page.getByRole("dialog", { name });
+    await expect(dialog.getByText("Inbox, Spam, or Trash")).toBeVisible();
+    await expect(
+      dialog.getByText("Includes mail deleted after delivery."),
+    ).toBeVisible();
     await expect(dialog.getByText("Note the amount.")).toBeVisible();
     await expect(
       dialog.getByText("Paused. Sign in to the account again."),

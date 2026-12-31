@@ -14,6 +14,7 @@ export const WATCH_CHECK_INTERVAL_MS = WATCH_CHECK_MINUTES * 60 * 1000;
 export const WATCHES_MAX = 100;
 export const WATCH_NAME_MAX_LENGTH = 80;
 export const WATCH_INSTRUCTION_MAX_LENGTH = 4000;
+export const WATCH_FOLDERS_MAX = 10;
 export const WATCH_FILTER_VALUES_MAX = 50;
 export const WATCH_FILTER_VALUE_MAX_LENGTH = 254;
 
@@ -32,8 +33,15 @@ export const pushProblems = ["topic", "account"] as const;
 const filterValues = z
   .array(z.string().max(WATCH_FILTER_VALUE_MAX_LENGTH))
   .max(WATCH_FILTER_VALUES_MAX);
+const WatchFolder = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["spam", "trash"]).optional(),
+  missing: z.boolean().optional(),
+});
+export type WatchFolder = z.infer<typeof WatchFolder>;
 export const MailFilters = z.object({
-  folder: z.object({ id: z.string(), name: z.string() }),
+  folders: z.array(WatchFolder).min(1).max(WATCH_FOLDERS_MAX),
   from: filterValues,
   to: filterValues,
   subject: filterValues,
@@ -50,7 +58,12 @@ export const WatchDto = z.object({
     provider: z.enum(connectionProviders),
     account: z.string(),
   }),
-  filters: MailFilters,
+  filters: MailFilters.extend({
+    folders: z
+      .array(WatchFolder.omit({ id: true }))
+      .min(1)
+      .max(WATCH_FOLDERS_MAX),
+  }),
   instruction: z.string(),
   problem: z.enum(watchProblems).nullable(),
   lastMatchAt: z.date().nullable(),

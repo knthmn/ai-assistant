@@ -32,6 +32,7 @@ import {
 import { getSharedSecretRuntime } from "@/server/secrets/SecretRuntime";
 import { serviceRegistrations } from "@/server/services/registrations";
 import { getSharedTimerScheduler } from "@/server/timers/TimerScheduler";
+import { upgradeWatchFolders } from "@/server/watches/store";
 import { createPublicHttp } from "@/server/web/publicHttp";
 import { searchWeb } from "@/server/web/search";
 
@@ -51,6 +52,7 @@ export function openAppDatabase(
 ) {
   const database = getSharedDatabase(deps, paths.appDatabaseFile);
   ensureSearchIndexes(database.$client);
+  upgradeWatchFolders(database);
   return database;
 }
 

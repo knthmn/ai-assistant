@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 
-import type { MailFilters } from "@/definitions/watch.defn";
+import type { MailFilters, WatchFolder } from "@/definitions/watch.defn";
 import type { MailSummary } from "@/server/database/watch.schema";
 
 const LABEL = "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]*[\\p{L}\\p{N}])?";
@@ -106,7 +106,7 @@ function containsPhrase(subject: string, phrase: string): boolean {
 }
 
 export function matchesMail(
-  filters: Omit<MailFilters, "folder">,
+  filters: Omit<MailFilters, "folders">,
   mail: Pick<MailSummary, "from" | "to" | "cc" | "subject">,
 ): boolean {
   const from = addresses(mail.from);
@@ -129,7 +129,7 @@ export function matchesMail(
 }
 
 const HEADER_MAX_LENGTH = 1000;
-export function shorten(mail: MailSummary): MailSummary {
+export function shorten(mail: MailSummary, folder: WatchFolder): MailSummary {
   const cut = (text: string) => {
     const line = text.replaceAll(/\s+/gu, " ").trim();
     return line.length > HEADER_MAX_LENGTH
@@ -138,6 +138,8 @@ export function shorten(mail: MailSummary): MailSummary {
   };
   return {
     ...mail,
+    folder: cut(folder.name),
+    spam: folder.kind === "spam",
     from: cut(mail.from),
     to: cut(mail.to),
     cc: cut(mail.cc),

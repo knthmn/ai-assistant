@@ -28,7 +28,7 @@ const invoices: WatchDto = {
     account: "sam@example.com",
   },
   filters: {
-    folder: { id: "INBOX", name: "Inbox" },
+    folders: [{ name: "Inbox" }],
     from: ["a.example", "b.example", "c.example"],
     to: [],
     subject: ["invoice"],
@@ -43,7 +43,7 @@ const trips: WatchDto = {
   id: "two",
   name: "Trips",
   filters: {
-    folder: { id: "Label_1", name: "Travel" },
+    folders: [{ name: "Travel", missing: true }],
     from: [],
     to: [],
     subject: [],
@@ -79,7 +79,7 @@ describe("WatchesSection", () => {
     const [first, second] = screen
       .getAllByRole("listitem")
       .map((item) => within(item));
-    expect(first?.getByText("All new mail, in Travel")).toBeVisible();
+    expect(first?.getByText("Travel")).toBeVisible();
     expect(
       first?.getByText("Paused. The folder Travel was deleted."),
     ).toBeVisible();
@@ -89,11 +89,63 @@ describe("WatchesSection", () => {
     ).toHaveAttribute("href", "/");
     expect(
       second?.getByText(
-        'From a.example, b.example and 1 more, subject has "invoice"',
+        'Inbox, from a.example, b.example and 1 more, subject has "invoice"',
       ),
     ).toBeVisible();
     expect(second?.getByText("No matches yet")).toBeVisible();
     expect(second?.queryByRole("link")).toBeNull();
+  });
+
+  it("finds a hidden folder and shows the whole selection and deletion rule", async () => {
+    show([
+      ...Array.from({ length: 10 }, (_, i) => ({ ...invoices, id: String(i) })),
+      {
+        ...trips,
+        problem: null,
+        filters: {
+          ...trips.filters,
+          folders: [
+            { name: "Other" },
+            { name: "Spam", kind: "spam" },
+            { name: "Trash", kind: "trash" },
+            { name: "Vancouver" },
+          ],
+        },
+      },
+    ]);
+    fireEvent.change(await screen.findByRole("searchbox"), {
+      target: { value: "vancouver" },
+    });
+    expect(screen.getByText("Spam, Trash and 2 more")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Trips" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Other, Spam, Trash, or Vancouver")).toBeVisible();
+    expect(
+      dialog.getByText("Includes mail deleted after delivery."),
+    ).toBeVisible();
+  });
+
+  it("names a lost folder without saying that the remaining folder paused", async () => {
+    show([
+      {
+        ...trips,
+        filters: {
+          ...trips.filters,
+          folders: [...trips.filters.folders, ...invoices.filters.folders],
+        },
+      },
+    ]);
+    expect(
+      await screen.findByText("Deleted folder: Travel. Inbox is active."),
+    ).toBeVisible();
+  });
+
+  it("identifies deleted folders even while Read is off", async () => {
+    show([{ ...trips, problem: "read" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Trips" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Deleted folders")).toBeVisible();
+    expect(dialog.getByText("Travel")).toBeVisible();
   });
 
   it("shows repeated check failures without asking the user to reconnect", async () => {
