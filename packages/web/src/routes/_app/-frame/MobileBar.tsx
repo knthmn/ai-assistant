@@ -37,6 +37,7 @@ export function MobileBar() {
   const open = useHydrated() && marked;
   const statusId = useId();
   const closeReason = useRef<CloseReason>(null);
+  const threadRequest = useRef(0);
   const { t } = useLingui();
   const navigate = useNavigate();
   const unread = anyUnread(useNavigationState());
@@ -95,12 +96,13 @@ export function MobileBar() {
       unsubscribe();
       if (action.type !== "BACK") return;
       if (href.startsWith("/threads")) {
+        const request = ++threadRequest.current;
         void navigate({
           to: "/",
           state: (previous) =>
-            Object.assign({}, previous, { openThread: href }),
+            Object.assign({}, previous, { openThread: request }),
         }).then(() => {
-          if (overlayValue(history.location.state, "openThread") === href)
+          if (overlayValue(history.location.state, "openThread") === request)
             return navigate({ href });
         });
       } else {
