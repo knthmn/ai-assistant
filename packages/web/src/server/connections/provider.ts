@@ -4,6 +4,7 @@ import type {
   Permission,
 } from "@/definitions/connection.defn";
 import type { OAuthConfiguration } from "@/definitions/oauth.defn";
+import type { ValidateIssuer } from "@/server/oauth/identity";
 import type { OAuthHttp, OAuthHttpResponse } from "@/server/oauth/oauthHttp";
 
 import type {
@@ -30,6 +31,8 @@ export type RequestContext = {
 export type OAuthCredential = {
   type: "oauth";
   configuration: OAuthConfiguration;
+  tokenHttp?(http: OAuthHttp): OAuthHttp;
+  validateIssuer?: ValidateIssuer;
   scopes(access: ConnectionAccess): string[];
   grantedKeys(scopes: string[]): Permission[];
 };
@@ -43,6 +46,9 @@ export type TokenCredential = {
 export type Provider = {
   label: string;
   permissions: readonly Permission[];
+  personal?(identityKey: string | null): boolean;
+  uploadHost?: string;
+  retryRejectedWrites?: boolean;
   hosts: Partial<Record<ApiService, string>>;
   timeoutMs?: Partial<Record<ApiService, number>>;
   clients: { [Service in ApiService]?: CreateClient<Clients[Service]> };

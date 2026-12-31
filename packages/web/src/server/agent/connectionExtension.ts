@@ -4,9 +4,11 @@ import { Type } from "typebox";
 import type { Permission } from "@/definitions/connection.defn";
 import {
   ClientError,
+  maxAttachmentCount,
   type CalendarTarget,
   type MailInput,
 } from "@/server/connections/clients/contracts";
+import { directFileLimit } from "@/server/connections/clients/outlookApi";
 import { readAttachments, saveAttachment } from "@/server/connections/files";
 import {
   authorize,
@@ -18,10 +20,10 @@ import { outputCursor, parameters, run } from "./connectionResult";
 import { notionTools } from "./notionTools";
 
 const id = Type.String({ minLength: 1, maxLength: 2048 });
-const connection = Type.String({ pattern: "^google/[1-9][0-9]*$" });
+const connection = Type.String({ pattern: "^(google|outlook)/[1-9][0-9]*$" });
 const page = {
   outputCursor,
-  pageToken: Type.Optional(id),
+  pageToken: Type.Optional(Type.String({ minLength: 1, maxLength: 16384 })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
 };
 const list = Type.Array(id, { maxItems: 100 });
@@ -32,7 +34,7 @@ const message = {
   subject: Type.Optional(id),
   body: Type.Optional(Type.String({ maxLength: 500000 })),
   replyTo: Type.Optional(id),
-  files: Type.Optional(Type.Array(id, { maxItems: 20 })),
+  files: Type.Optional(Type.Array(id, { maxItems: maxAttachmentCount })),
 };
 const series = Type.Optional(
   Type.Boolean({
@@ -113,6 +115,7 @@ export function createConnectionExtension(deps: Cradle) {
                     access,
                     missing,
                     status,
+                    secretExpires,
                   }) => ({
                     ref,
                     name,
@@ -121,6 +124,7 @@ export function createConnectionExtension(deps: Cradle) {
                     access,
                     missing,
                     status,
+                    secretExpires,
                   }),
                 ),
             args.outputCursor ?? "",
@@ -129,7 +133,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "mail_search",
         description:
-          "List messages with provider search syntax (Gmail query), or set labels to list labels. Use next as pageToken.",
+          "Use Gmail or Outlook syntax (Outlook: from:sam subject:invoice, up to 1,000 results). Set labels to list labels or folders. Outlook text search can miss Junk and Deleted. Use folder:junkemail, folder:deleteditems or folder:<id> alone to list without text filtering. Use next as pageToken.",
         parameters: parameters({
           connection,
           ...page,
@@ -218,7 +222,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "mail_organize",
         description:
-          "Change message labels. Remove INBOX to archive, UNREAD to mark read.",
+          "Change message labels. Remove INBOX to archive, UNREAD to mark read. On Outlook add folder:<id> to move or add/remove category:<name>.",
         parameters: parameters({
           connection,
           messageId: id,
@@ -234,7 +238,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "mail_send",
         description:
-          "Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send an existing draft.",
+          "Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send a saved draft. Drafts and Outlook attachments above 2 MiB also need Change. Outlook acceptance is not delivery.",
         parameters: parameters({
           connection,
           draftId: Type.Optional(id),
@@ -252,38 +256,73 @@ export function createConnectionExtension(deps: Cradle) {
                 draftId,
               });
             }
-            return mail(
-              connection,
-              message.replyTo ? ["send", "read"] : ["send"],
-              ctx.abortSignal,
-            ).send(await compose(message));
+            const permissions: Permission[] = message.replyTo
+              ? ["send", "read"]
+              : ["send"];
+            const { row } = authorize(deps, connection, "mail", permissions);
+            const composed = await compose(message);
+            if (
+              row.connection?.provider === "outlook" &&
+              composed.files.reduce(
+                (sum, file) => sum + file.data.byteLength,
+                0,
+              ) > directFileLimit
+            )
+              permissions.push("write");
+            return mail(connection, permissions, ctx.abortSignal).send(
+              composed,
+            );
           }),
       }),
       defineTool({
         name: "calendar_list",
         description:
-          "List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one (cancelled: true means deleted). Use RFC 3339 timestamps and next as pageToken.",
+          "List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one (cancelled: true means deleted). Use RFC 3339 timestamps and next as pageToken. Outlook searches event titles, default next 30 days.",
         parameters: parameters({
           connection,
           ...page,
+          outputCursor: Type.Optional(
+            Type.String({
+              pattern: "^[0-9]{1,9}:[a-f0-9]{24}(:[0-9]{13})?$",
+              description:
+                "Continue a long result using the returned outputCursor with the same arguments.",
+            }),
+          ),
           calendar: Type.Optional(id),
           eventId: Type.Optional(id),
           query: Type.Optional(id),
           ...range,
         }),
         replay: "safe",
-        execute: (args, _, ctx) =>
-          run(
+        execute: (args, _, ctx) => {
+          const implicit =
+            args.connection.startsWith("outlook/") &&
+            args.calendar &&
+            !args.eventId &&
+            !args.pageToken &&
+            !args.start &&
+            !args.end;
+          const [offset, hash, minute] = args.outputCursor?.split(":") ?? [];
+          const since = minute
+            ? Number(minute)
+            : Math.floor(Date.now() / 60000) * 60000;
+          return run(
             args.connection,
             () =>
-              calendar(args.connection, ["read"], ctx.abortSignal).list(args),
-            args.outputCursor ?? "",
-          ),
+              calendar(args.connection, ["read"], ctx.abortSignal).list(
+                implicit
+                  ? { ...args, start: new Date(since).toISOString() }
+                  : args,
+              ),
+            offset && hash ? `${offset}:${hash}` : "",
+            implicit ? `:${String(since)}` : "",
+          );
+        },
       }),
       defineTool({
         name: "calendar_availability",
         description:
-          "List busy times for calendars or people between RFC 3339 timestamps.",
+          "List busy times for calendars or people between RFC 3339 timestamps. Unavailable means unknown, not free. Personal Outlook accounts cannot check other people.",
         parameters: parameters({
           connection,
           outputCursor,
@@ -305,7 +344,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "calendar_save",
         description:
-          "Create (title, start and exclusive end required) or update an event. Cannot create repeating events or change how they repeat. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.",
+          "Create (title, start and exclusive end required) or update an event. Cannot create repeating events or change how they repeat. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all; Outlook may notify guests automatically.",
         parameters: parameters({
           ...target,
           eventId: Type.Optional(id),
@@ -336,6 +375,10 @@ export function createConnectionExtension(deps: Cradle) {
             const { account } = authorize(deps, connection, "calendar", [
               "write",
             ]);
+            if (previous?.outlook?.isOrganizer === false)
+              throw new ClientError(
+                "Only the organizer can change this event. Use calendar_respond to answer the invitation.",
+              );
             if (changes.guests)
               changes.guests = changes.guests.filter(
                 (g) => g.toLowerCase() !== account.name.toLowerCase(),
@@ -351,7 +394,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "calendar_delete",
         description:
-          "Delete an event. Requires Send and notifies all guests if present.",
+          "Delete an event. Requires Send if guests are present and can email them.",
         parameters: parameters(target),
         replay: "unsafe",
         execute: (args, _, ctx) =>

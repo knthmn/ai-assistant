@@ -15,11 +15,12 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 export type OAuthHttpInit = {
   responseLimit?: number;
+  binary?: boolean;
   timeoutMs?: number;
   beforeSend?: () => void;
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   signal?: AbortSignal;
 };
 
@@ -40,6 +41,8 @@ export type OAuthProtocolErrorCode =
   | "upstream_unavailable"
   | "upstream_rejected"
   | "client_rejected"
+  | "secret_expired"
+  | "admin_required"
   | "invalid_response"
   | "identity_invalid"
   | "reconnect_required";
@@ -66,7 +69,7 @@ type Request = (
     redirect: "manual";
     method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     headers: Record<string, string>;
-    body?: string;
+    body?: string | Uint8Array;
   },
 ) => Promise<RawResponse>;
 
@@ -81,6 +84,7 @@ async function readBody(
   response: RawResponse,
   signal: AbortSignal,
   limit = MAX_RESPONSE_BYTES,
+  binary = false,
 ): Promise<unknown> {
   if (response.body === null) return null;
   const reader = response.body.getReader();
@@ -104,7 +108,9 @@ async function readBody(
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-  const text = Buffer.concat(chunks, size).toString("utf8");
+  const bytes = Buffer.concat(chunks, size);
+  if (binary && response.status >= 200 && response.status < 300) return bytes;
+  const text = bytes.toString("utf8");
   if (text === "") return null;
   const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
   try {
@@ -197,7 +203,12 @@ export function createOAuthHttp(options: {
         return {
           status: response.status,
           headers,
-          body: await readBody(response, signal, init.responseLimit),
+          body: await readBody(
+            response,
+            signal,
+            init.responseLimit,
+            init.binary,
+          ),
         };
       } finally {
         await dispatcher.destroy();

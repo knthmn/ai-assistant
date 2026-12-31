@@ -158,6 +158,14 @@ function disabledValue(): string {
   return `disabled-${randomBytes(24).toString("hex")}`;
 }
 
+function outlookPath(url: URL) {
+  return url.pathname
+    .replace(/%([a-f0-9]{2})/giu, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    )
+    .toLowerCase();
+}
+
 function checkRequest(
   request: Request,
   state: HookState,
@@ -182,6 +190,17 @@ function checkRequest(
   ) {
     throw new sdk.HttpRequestBlockedError("secrets are only sent over HTTPS");
   }
+  if (
+    url.hostname.replace(/\.$/u, "") === "outlook.office.com" &&
+    ((request.method === "PUT" && request.headers.has("Content-Range")) ||
+      outlookPath(url).includes("attachmentsessions") ||
+      [...url.searchParams.keys()].some(
+        (key) => key.toLowerCase() === "authtoken",
+      ))
+  )
+    throw new sdk.HttpRequestBlockedError(
+      "Use the mail tools for Outlook uploads",
+    );
   const oauthRefs = new Set<string>();
   for (const placeholder of findPlaceholders(injectableRequestTexts(request))) {
     const secret = state.byPlaceholder.get(placeholder);
@@ -195,6 +214,17 @@ function checkRequest(
       throw new sdk.HttpRequestBlockedError(
         "the OAuth account is not approved for this host",
       );
+    }
+    if (secret.key.startsWith("connection:outlook/")) {
+      const path = outlookPath(url);
+      if (
+        path.includes("createuploadsession") ||
+        path.includes("$batch") ||
+        path.includes("%")
+      )
+        throw new sdk.HttpRequestBlockedError(
+          "Use direct Graph requests and the mail tools for Outlook uploads",
+        );
     }
     oauthRefs.add(secret.key);
   }

@@ -651,6 +651,23 @@ describe("credential HTTP", () => {
     return { http, resolve, request, lookups };
   }
 
+  test("keeps attachment bytes intact and refuses redirects on uploads", async () => {
+    const { http, request } = setup();
+    const data = new Uint8Array([255, 0, 1]);
+    request.mockResolvedValueOnce(new Response(data));
+    const binary = await http("https://api.example/file", {
+      method: "GET",
+      binary: true,
+    });
+    expect(Array.from(binary.body as Uint8Array)).toEqual([...data]);
+    request.mockResolvedValueOnce(
+      Response.redirect("https://other.example/file", 307),
+    );
+    await expect(
+      http("https://upload.example/file", { method: "PUT", body: data }),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
   test("propagates a final policy denial without sending a request", async () => {
     const { http, request } = setup();
     const denied = new Error("Access is off");

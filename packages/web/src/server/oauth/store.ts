@@ -34,6 +34,10 @@ export async function protocolResult<T>(
     return ok(await work());
   } catch (error) {
     if (error instanceof OAuthProtocolError) {
+      if (error.code === "secret_expired")
+        return oauthError("OAUTH_SECRET_EXPIRED", error.message);
+      if (error.code === "admin_required")
+        return oauthError("OAUTH_ADMIN_REQUIRED", error.message);
       const type =
         error.code === "invalid_configuration" ||
         error.code === "blocked_destination"

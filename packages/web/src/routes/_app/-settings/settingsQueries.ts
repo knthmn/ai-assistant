@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { ConnectionDto } from "@/definitions/connection.defn";
+import { secretDays, type ConnectionDto } from "@/definitions/connection.defn";
 import type {
   OAuthAccountDto,
   OAuthIntegrationDto,
@@ -65,6 +65,19 @@ export const connectionsQuery = queryOptions({
   queryFn: () => client.oauth.connections(),
   ...freshness,
 });
+export type ConnectionFix = "access" | "client" | "secret" | "token";
+export function connectionFix(c: ConnectionDto): ConnectionFix | null {
+  if (c.status === "client") return "client";
+  if (c.status === "expired") return "secret";
+  if (
+    c.status === "approval" ||
+    c.status === "reconnect" ||
+    c.missing.length > 0
+  )
+    return c.provider === "notion" ? "token" : "access";
+  const days = secretDays(c);
+  return days !== null && days <= 30 ? "secret" : null;
+}
 export function connectionProblem(c: ConnectionDto) {
-  return c.status !== "connected" || c.missing.length > 0;
+  return connectionFix(c) !== null;
 }

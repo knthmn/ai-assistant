@@ -7,7 +7,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 import {
@@ -48,6 +55,17 @@ const example: ConnectionDto = {
   missing: [],
   status: "connected",
 };
+const outlook: ConnectionDto = {
+  ...example,
+  id: "3",
+  revision: 4,
+  name: "Workshop",
+  ref: "outlook/1",
+  provider: "outlook",
+  personal: false,
+  account: "workshop@example.com",
+  clientId: "outlook-example",
+};
 function show(items: ConnectionDto[], connectedId?: string) {
   mocks.connections.mockResolvedValue({
     redirectUri: "https://example.com/oauth/callback",
@@ -81,7 +99,7 @@ describe("Connections", () => {
   });
   it("requires both client fields, defaults to Read alone and sends the chosen permissions together", async () => {
     show([]);
-    await screen.findByText(/Connect Google for mail/);
+    await screen.findByText(/Connect Google or Outlook for mail/);
     const dialog = await add("Google");
     const submit = dialog.getByRole("button", { name: "Continue to Google" });
     expect(submit).toBeDisabled();
@@ -212,7 +230,7 @@ describe("Connections", () => {
       screen.getByRole("link", { name: "your Google Account" }),
     ).toHaveAttribute("href", "https://myaccount.google.com/connections");
   });
-  it("connects Notion on Android, where only the Google choice is blocked", async () => {
+  it("connects Notion on Android, where Google and Outlook are blocked", async () => {
     mocks.native.mockReturnValue(true);
     show([]);
     const dialog = await add("Notion");
@@ -237,6 +255,10 @@ describe("Connections", () => {
     expect(
       await screen.findByRole("menuitem", { name: /Google/ }),
     ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: /Outlook/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
   it.each([
     ["OAUTH_RECONNECT", /Notion rejected this token/],
@@ -296,5 +318,253 @@ describe("Connections", () => {
     const connect = within(await screen.findByRole("dialog"));
     expect(connect.getByLabelText("API token")).toHaveValue("other-token");
     expect(connect.getByRole("button", { name: "Connect" })).toBeEnabled();
+  });
+
+  describe("Outlook", () => {
+    beforeEach(() => {
+      vi.setSystemTime(new Date(2026, 11, 29, 12));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    it("uses Entra setup and submits the selected expiry and switches", async () => {
+      show([]);
+      const dialog = await add("Outlook");
+      expect(
+        dialog.getByRole("link", { name: "Register an app" }),
+      ).toHaveAttribute("href", "https://entra.microsoft.com/");
+      expect(dialog.getByText(/Azure subscription/)).toBeVisible();
+      expect(
+        dialog.getByText("https://example.com/oauth/callback"),
+      ).toBeVisible();
+      expect(
+        dialog.getByText(/scripts can also email invitations/),
+      ).toBeVisible();
+      const submit = dialog.getByRole("button", {
+        name: "Continue to Microsoft",
+      });
+      expect(submit).toBeDisabled();
+      fireEvent.change(dialog.getByLabelText("Application (client) ID"), {
+        target: { value: outlook.clientId },
+      });
+      fireEvent.change(dialog.getByLabelText("Client secret"), {
+        target: { value: "example-secret" },
+      });
+      expect(submit).toBeEnabled();
+      const expires = dialog.getByLabelText("Secret expires (optional)");
+      expect(expires).not.toBeRequired();
+      fireEvent.change(expires, { target: { value: "2027-08-14" } });
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Change" }));
+      fireEvent.click(submit);
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "create",
+        provider: "outlook",
+        clientId: outlook.clientId,
+        clientSecret: "example-secret",
+        secretExpires: "2027-08-14",
+        access: { ...defaultAccess, write: true },
+      });
+    });
+    it("starts warning at 30 days and replaces just the secret without reusing the old date", async () => {
+      show([
+        { ...outlook, name: "Later", id: "4", secretExpires: "2027-01-29" },
+        { ...outlook, secretExpires: "2027-01-28" },
+      ]);
+      expect(
+        await screen.findByText("Secret expires in 30 days."),
+      ).toHaveAttribute("title", "28 January 2027");
+      expect(
+        screen.queryByRole("button", { name: "Replace secret: Later" }),
+      ).toBeNull();
+      const dialog = await open(outlook.name);
+      expect(dialog.getByText("28 January 2027")).toBeVisible();
+      fireEvent.click(dialog.getByRole("button", { name: "Replace secret" }));
+      const replace = within(
+        await screen.findByRole("dialog", { name: "Replace secret" }),
+      );
+      expect(replace.queryByLabelText(/client.*ID/i)).toBeNull();
+      expect(replace.getByLabelText("Secret expires (optional)")).toHaveValue(
+        "",
+      );
+      fireEvent.change(replace.getByLabelText("Client secret"), {
+        target: { value: "replacement" },
+      });
+      fireEvent.click(replace.getByRole("button", { name: "Save" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "client",
+        id: outlook.id,
+        revision: outlook.revision,
+        clientId: outlook.clientId,
+        clientSecret: "replacement",
+      });
+    });
+    it.each([
+      ["connected", "2026-12-30", "Secret expires in 1 day."],
+      ["connected", "2026-12-29", "Secret expired on 29 December 2026."],
+      ["connected", "2026-12-20", "Secret expired on 20 December 2026."],
+      ["expired", undefined, "Secret expired."],
+      ["expired", "2027-01-05", "Secret expired."],
+    ] as const)(
+      "shows the replacement action for %s with expiry %s",
+      async (status, secretExpires, message) => {
+        show([{ ...outlook, status, secretExpires }]);
+        expect(await screen.findByText(message)).toBeVisible();
+        const dialog = await open("Replace secret: Workshop");
+        expect(dialog.getByText(message)).toBeVisible();
+      },
+    );
+    it("distinguishes a rejected client from expiry, requiring sign-in only for a new ID", async () => {
+      show([{ ...outlook, status: "client", secretExpires: "2027-01-02" }]);
+      expect(
+        await screen.findByText("Microsoft rejected the client."),
+      ).toBeVisible();
+      const dialog = await open("Edit client: Workshop");
+      fireEvent.change(dialog.getByLabelText("Client secret"), {
+        target: { value: "new-secret" },
+      });
+      expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.change(dialog.getByLabelText("Application (client) ID"), {
+        target: { value: "new-client" },
+      });
+      fireEvent.change(dialog.getByLabelText("Secret expires (optional)"), {
+        target: { value: "2027-12-20" },
+      });
+      fireEvent.click(dialog.getByRole("button", { name: "Save and sign in" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "client",
+        id: outlook.id,
+        revision: outlook.revision,
+        clientId: "new-client",
+        clientSecret: "new-secret",
+        secretExpires: "2027-12-20",
+      });
+    });
+    it("saves restrictions before asking to remove the app, then allows signing in again", async () => {
+      const access = { ...defaultAccess, commands: true };
+      const account: ConnectionDto = {
+        ...outlook,
+        granted: ["read", "write"],
+        access: { ...access, write: true },
+      };
+      show([account]);
+      const dialog = await open(account.name);
+      expect(dialog.getByText("Not set")).toBeVisible();
+      expect(dialog.queryByText(/Secret expired/)).toBeNull();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Change" }));
+      expect(
+        dialog.getByText(/save, remove the app in Microsoft/),
+      ).toBeVisible();
+      expect(
+        dialog.getByRole("link", { name: "Open your Microsoft account" }),
+      ).toHaveAttribute("href", "https://myapplications.microsoft.com/");
+      expect(dialog.queryByRole("button", { name: "Save only" })).toBeNull();
+      mocks.connections.mockResolvedValue({
+        redirectUri: "https://example.com/oauth/callback",
+        connections: [{ ...account, access, revision: 5 }],
+      });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "access",
+        id: outlook.id,
+        revision: outlook.revision,
+        access,
+        signIn: false,
+      });
+      await screen.findByText("Read, Commands");
+      const saved = await open(account.name);
+      expect(
+        saved.getByText(/To end it, remove the app in Microsoft/),
+      ).toBeVisible();
+      fireEvent.click(saved.getByRole("checkbox", { name: "Use in commands" }));
+      expect(saved.queryByText(/Scripts can keep/)).toBeNull();
+      fireEvent.click(saved.getByRole("checkbox", { name: "Use in commands" }));
+      fireEvent.click(saved.getByRole("button", { name: "Sign in again" }));
+      expect(mocks.changeConnection).toHaveBeenLastCalledWith({
+        action: "access",
+        id: outlook.id,
+        revision: 5,
+        access,
+        signIn: true,
+      });
+    });
+    it("prioritizes a lost sign-in over upcoming expiry and retained access", async () => {
+      const access = { ...defaultAccess, commands: true };
+      show([
+        {
+          ...outlook,
+          status: "reconnect",
+          access,
+          granted: ["read", "send"],
+          secretExpires: "2027-01-05",
+        },
+      ]);
+      const dialog = await open("Sign in again: Workshop");
+      expect(
+        dialog.getByText("Sign in again to use this account."),
+      ).toBeVisible();
+      fireEvent.click(dialog.getByRole("button", { name: "Sign in again" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "access",
+        id: outlook.id,
+        revision: outlook.revision,
+        access,
+        signIn: true,
+      });
+    });
+    it("explains that scripts keep reading while Change is on and removing the app cannot prevent it", async () => {
+      show([
+        {
+          ...outlook,
+          granted: ["read", "write"],
+          access: { read: false, write: true, commands: true, send: false },
+        },
+      ]);
+      const dialog = await open(outlook.name);
+      expect(dialog.getByText(/Change lets scripts read/)).toBeVisible();
+      expect(dialog.getByText(/email invitations/)).toBeVisible();
+      expect(dialog.queryByText(/remove the app in Microsoft/)).toBeNull();
+      expect(
+        dialog.queryByRole("button", { name: "Sign in again" }),
+      ).toBeNull();
+    });
+    it("requests administrator approval before sign-in", async () => {
+      show([{ ...outlook, status: "approval" }]);
+      expect(
+        await screen.findByText(/Ask your Microsoft administrator/),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Sign in again: Workshop" }),
+      ).toBeEnabled();
+    });
+    it("only prompts for sign-in when adding ungranted permissions", async () => {
+      show([{ ...outlook, granted: ["read", "write"] }]);
+      const dialog = await open(outlook.name);
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Change" }));
+      expect(dialog.getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Send" }));
+      expect(
+        dialog.getByRole("button", { name: "Save and sign in" }),
+      ).toBeEnabled();
+    });
+    it("links to personal consent management when disconnecting a personal account", async () => {
+      show([{ ...outlook, personal: true }]);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Actions for Workshop" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Disconnect" }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(/Microsoft keeps the permission/)).toBeVisible();
+      expect(
+        dialog.getByRole("link", { name: "Open your Microsoft account" }),
+      ).toHaveAttribute("href", "https://account.live.com/consent/Manage");
+      fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+      expect(mocks.changeConnection).toHaveBeenCalledWith({
+        action: "disconnect",
+        id: outlook.id,
+        revision: outlook.revision,
+      });
+    });
   });
 });

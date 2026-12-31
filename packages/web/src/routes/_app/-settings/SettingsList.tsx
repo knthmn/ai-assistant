@@ -173,6 +173,7 @@ type RowAction = {
 };
 export function SettingsRow({
   name,
+  wrapName = false,
   icon,
   onOpen,
   action,
@@ -181,6 +182,7 @@ export function SettingsRow({
 }: {
   name: string;
   icon?: ReactNode;
+  wrapName?: boolean;
   onOpen: () => void;
   action?: ReactNode;
   menuItems?: RowAction[];
@@ -197,7 +199,10 @@ export function SettingsRow({
           title={name}
           aria-haspopup="dialog"
           onClick={onOpen}
-          className="max-w-full self-start truncate rounded-sm text-start font-medium focus-ring outline-none after:absolute after:inset-0 hover:underline"
+          className={cn(
+            "max-w-full self-start rounded-sm text-start font-medium focus-ring outline-none after:absolute after:inset-0 hover:underline",
+            wrapName ? "wrap-anywhere" : "truncate",
+          )}
         >
           {name}
         </button>
@@ -233,15 +238,18 @@ export function SettingsRow({
 export function RowText({
   children,
   mono = false,
+  wrap = false,
 }: {
   children: string;
   mono?: boolean;
+  wrap?: boolean;
 }) {
   return (
     <span
       title={children}
       className={cn(
-        "truncate text-muted-foreground",
+        "text-muted-foreground",
+        wrap ? "wrap-anywhere" : "truncate",
         mono ? "font-mono text-xs" : "text-sm",
       )}
     >

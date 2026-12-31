@@ -5,6 +5,7 @@ import * as z from "zod";
 import { compose } from "./compose";
 import {
   ClientError,
+  maxAttachmentBytes,
   type MailClient,
   type CreateClient,
   type MailInput,
@@ -12,7 +13,6 @@ import {
 } from "./contracts";
 import { googleApi, segment } from "./googleApi";
 
-export const maxAttachmentBytes = 24 * 1024 * 1024;
 const id = z.object({ id: z.string().min(1) });
 const body = z.object({
   data: z.string().optional(),

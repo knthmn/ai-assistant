@@ -8,7 +8,7 @@ import {
   oauthReconnectError,
   oauthRevealDeniedError,
 } from "@/definitions/oauth.defn";
-import { providers } from "@/server/connections/providers";
+import { oauthCredential, providers } from "@/server/connections/providers";
 import type { Drizzle } from "@/server/database/database";
 import {
   oauthAccountTable,
@@ -124,7 +124,8 @@ export class OAuthRuntime {
           secretRuntime.rememberForRedaction(token, integration.key);
         if (
           !integration.connection.access.commands ||
-          account.lastError === "client_rejected"
+          account.lastError === "client_rejected" ||
+          account.lastError === "secret_expired"
         )
           continue;
       }
@@ -268,6 +269,9 @@ export class OAuthRuntime {
     if (ready.isErr()) return err(ready.error);
     const config = ready.value;
     try {
+      const credential = integration.connection
+        ? oauthCredential(integration.connection.provider)
+        : undefined;
       const refreshed = await refreshTokens(
         config,
         clientCredentials(integration, secretCipher),
@@ -277,7 +281,7 @@ export class OAuthRuntime {
             tokenIdentity(accountId, "refresh"),
           ),
         },
-        oauthHttp,
+        credential?.tokenHttp?.(oauthHttp) ?? oauthHttp,
       );
       const currentIntegration = findIntegration(database, integrationId);
       const currentAccount = this.#account(accountId);
@@ -325,16 +329,25 @@ export class OAuthRuntime {
       return ok(undefined);
     } catch (error) {
       const code = error instanceof OAuthProtocolError ? error.code : undefined;
+      if (code === "admin_required") {
+        this.#markReconnect(account, "admin_required");
+        return oauthError(
+          "OAUTH_ADMIN_REQUIRED",
+          "Ask a Microsoft administrator to approve the app, then sign in again.",
+        );
+      }
       if (code === "reconnect_required") {
         this.#markReconnect(account, "grant_rejected");
         return err(oauthReconnectError());
       }
       const lastError: OAuthLastError =
-        code === "client_rejected"
-          ? "client_rejected"
-          : code === "upstream_rejected"
-            ? "request_rejected"
-            : "service_unavailable";
+        code === "secret_expired"
+          ? "secret_expired"
+          : code === "client_rejected"
+            ? "client_rejected"
+            : code === "upstream_rejected"
+              ? "request_rejected"
+              : "service_unavailable";
       const now = Date.now();
       database
         .update(oauthAccountTable)
@@ -351,8 +364,16 @@ export class OAuthRuntime {
           ),
         )
         .run();
-      if (lastError === "client_rejected" && integration.connection)
+      if (
+        (lastError === "client_rejected" || lastError === "secret_expired") &&
+        integration.connection
+      )
         this.publish();
+      if (lastError === "secret_expired")
+        return oauthError(
+          "OAUTH_SECRET_EXPIRED",
+          "Replace the expired secret in Settings.",
+        );
       if (lastError === "client_rejected")
         return oauthError(
           "OAUTH_NOT_READY",

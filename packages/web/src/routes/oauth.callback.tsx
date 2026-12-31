@@ -25,6 +25,8 @@ type CallbackStatus =
   | "invalid"
   | "denied"
   | "client"
+  | "expired"
+  | "admin"
   | "duplicate"
   | "identityMismatch"
   | "flowInvalid"
@@ -35,8 +37,11 @@ function failureStatus(error: unknown, providerError: boolean): CallbackStatus {
   if (error instanceof ORPCError && error.code === "UNAUTHORIZED") {
     return "signedOut";
   }
+  if (oauthErrorCode(error) === "OAUTH_ADMIN_REQUIRED") return "admin";
   if (providerError) return "denied";
   switch (oauthErrorCode(error)) {
+    case "OAUTH_SECRET_EXPIRED":
+      return "expired";
     case "OAUTH_NOT_READY":
       return "client";
     case "OAUTH_DUPLICATE":
@@ -147,6 +152,28 @@ export function OAuthCallbackPage() {
               <SettingsLink />
             </>
           ) : null}
+          {status === "admin" && (
+            <>
+              <p>
+                <Trans>
+                  Ask your Microsoft administrator to approve this app, then
+                  sign in again.
+                </Trans>
+              </p>
+              <SettingsLink />
+            </>
+          )}
+          {status === "expired" && (
+            <>
+              <p>
+                <Trans>
+                  The client secret expired. Create a new one in Microsoft Entra
+                  and replace it in Settings.
+                </Trans>
+              </p>
+              <SettingsLink />
+            </>
+          )}
           {status === "client" && (
             <>
               <p>
@@ -161,7 +188,7 @@ export function OAuthCallbackPage() {
             <>
               <p>
                 <Trans>
-                  This Google account is already connected. Open the existing
+                  This account is already connected. Open the existing
                   connection in Settings.
                 </Trans>
               </p>

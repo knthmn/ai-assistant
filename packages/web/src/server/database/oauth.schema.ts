@@ -22,6 +22,7 @@ export const oauthIntegrationTable = snakeCase.table("oauth_integration", {
     provider: ConnectionProvider;
     access: ConnectionAccess;
     requested: ConnectionAccess;
+    secretExpires?: string | undefined;
   }>(),
   key: text().notNull().unique(),
   description: text().notNull(),

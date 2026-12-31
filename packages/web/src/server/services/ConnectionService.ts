@@ -211,7 +211,8 @@ export class ConnectionService {
       }
       const revoke =
         newClient ||
-        (signIn &&
+        (info.provider !== "outlook" &&
+          signIn &&
           toolPermissions.some(
             (key) =>
               !requested[key] && (current.granted?.includes(key) ?? false),
@@ -227,13 +228,24 @@ export class ConnectionService {
           });
         else if (
           action.action === "client" &&
-          account.lastError === "client_rejected"
+          action.clientSecret &&
+          (account.lastError === "client_rejected" ||
+            account.lastError === "secret_expired")
         )
           saveAccount({ lastError: null, retryAt: null, lastErrorAt: null });
         if (info.access.commands && !access.commands)
           saveAccount({ placeholder: newSecretPlaceholder() });
         return update({
-          connection: { ...info, access, requested },
+          connection: {
+            ...info,
+            access,
+            requested,
+            ...(action.action === "client" &&
+            action.clientSecret &&
+            info.provider === "outlook"
+              ? { secretExpires: action.secretExpires }
+              : {}),
+          },
           scopes:
             credential.type === "oauth" ? credential.scopes(requested) : [],
           ...(action.action === "client"
@@ -370,6 +382,9 @@ export class ConnectionService {
           key: this.#nextKey(input.provider),
           connection: {
             provider: input.provider,
+            ...(input.provider === "outlook"
+              ? { secretExpires: input.secretExpires }
+              : {}),
             requested: access,
             access,
           },

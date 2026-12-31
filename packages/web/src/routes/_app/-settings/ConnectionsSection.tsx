@@ -1,5 +1,7 @@
+import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
@@ -14,6 +16,7 @@ import {
   defaultAccess,
   needsSignIn,
   retainsAccess,
+  secretDays,
   type ConnectionAccess,
   type ConnectionDto,
   type ConnectionProvider,
@@ -25,6 +28,7 @@ import { client } from "@/lib/orpc";
 
 import { CopyValue, AccessFields, ClientFields } from "./ConnectionFields";
 import {
+  MicrosoftAccountLink,
   OutsideLink,
   ProviderIcon,
   providerNames,
@@ -46,37 +50,84 @@ import {
   RowText,
 } from "./SettingsList";
 import {
+  connectionFix,
+  type ConnectionFix,
   connectionsQuery,
   connectionProblem as problem,
 } from "./settingsQueries";
 const providerIcon = (provider: ConnectionProvider) => (
   <ProviderIcon
     provider={provider}
-    className="mt-0.5 size-5 shrink-0 self-start"
+    className={cn(
+      "mt-0.5 size-5 shrink-0 self-start",
+      provider === "outlook" && "p-px",
+    )}
   />
 );
+const fixes = {
+  client: msg`Edit client`,
+  secret: msg`Replace secret`,
+  token: msg`Replace token`,
+  access: msg`Sign in again`,
+};
 type Panel =
   | { kind: "create"; provider: ConnectionProvider; token?: string }
   | {
-      kind: "access" | "client" | "token" | "rename" | "disconnect";
+      kind: ConnectionFix | "rename" | "disconnect";
       connection: ConnectionDto;
     };
-function Status({ item }: { item: ConnectionDto }) {
-  const { t } = useLingui();
-  if (!problem(item)) return null;
+function expiryDate(value: string, locale: string) {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+    dateStyle: "long",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
+function Status({ item, fix }: { item: ConnectionDto; fix: ConnectionFix }) {
+  const { t, i18n } = useLingui();
+  if (fix === "secret") {
+    const days = secretDays(item);
+    if (item.status === "expired" || !item.secretExpires || days === null)
+      return <Attention danger>{t`Secret expired.`}</Attention>;
+    const date = expiryDate(item.secretExpires, i18n.locale);
+    return (
+      <Attention danger={days <= 0}>
+        {days <= 0 ? (
+          t`Secret expired on ${date}.`
+        ) : (
+          <span
+            title={date}
+          >{t`Secret expires in ${plural(days, { one: "# day", other: "# days" })}.`}</span>
+        )}
+      </Attention>
+    );
+  }
+  if (fix === "client")
+    return (
+      <Attention danger>
+        {item.provider === "outlook"
+          ? t`Microsoft rejected the client.`
+          : t`Google rejected the client.`}
+      </Attention>
+    );
+  if (fix === "token")
+    return <Attention danger>{t`Notion rejected the token.`}</Attention>;
+  if (item.status === "approval")
+    return (
+      <Attention
+        danger
+      >{t`Ask your Microsoft administrator to approve this app, then sign in again.`}</Attention>
+    );
+  if (item.status === "reconnect")
+    return (
+      <Attention danger>{t`Sign in again to use this account.`}</Attention>
+    );
   return (
-    <Attention danger={item.status !== "connected"}>
-      {item.status === "reconnect"
-        ? item.provider === "notion"
-          ? t`Notion rejected the token.`
-          : t`Sign in again to use this account.`
-        : item.status === "client"
-          ? t`Google rejected the client.`
-          : item.missing.length === 2
-            ? t`Missing mail and calendar permissions.`
-            : item.missing.includes("calendar")
-              ? t`Missing calendar permissions.`
-              : t`Missing mail permissions.`}
+    <Attention>
+      {item.missing.length === 2
+        ? t`Missing mail and calendar permissions.`
+        : item.missing.includes("calendar")
+          ? t`Missing calendar permissions.`
+          : t`Missing mail permissions.`}
     </Attention>
   );
 }
@@ -101,7 +152,7 @@ export function ConnectionsSection({
   connectedId?: string | undefined;
   onConnectedShown?: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const native = useIsNativeApp();
   const [selected, setOpened] = useState<
     Panel | { kind: "pending"; id: string } | null
@@ -144,10 +195,9 @@ export function ConnectionsSection({
         />
       }
     >
-      {native &&
-        items?.some((c) => problem(c) && signsInWithBrowser(c.provider)) && (
-          <FieldHelp>{t`Open this page in a browser to sign in again.`}</FieldHelp>
-        )}
+      {native && items?.some((c) => connectionFix(c) === "access") && (
+        <FieldHelp>{t`Open this page in a browser to sign in again.`}</FieldHelp>
+      )}
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
         {status}
       </p>
@@ -162,7 +212,7 @@ export function ConnectionsSection({
       )}
       {items &&
         (items.length === 0 ? (
-          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google for mail and calendar, or Notion for pages and databases.`}</p>
+          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google or Outlook for mail and calendar, or Notion for pages and databases.`}</p>
         ) : (
           <SettingsList
             items={items}
@@ -172,22 +222,13 @@ export function ConnectionsSection({
           >
             {(connection) => {
               const { name, account, access, provider } = connection;
-              const fix =
-                connection.status === "client"
-                  ? "client"
-                  : signsInWithBrowser(provider)
-                    ? "access"
-                    : "token";
-              const label =
-                fix === "client"
-                  ? t`Edit client`
-                  : fix === "token"
-                    ? t`Replace token`
-                    : t`Sign in again`;
+              const fix = connectionFix(connection);
+              const label = fix && i18n._(fixes[fix]);
               return (
                 <SettingsRow
                   key={connection.id}
                   name={name}
+                  wrapName={provider === "outlook" && name === account}
                   icon={providerIcon(provider)}
                   onOpen={() => {
                     open({ kind: "access", connection });
@@ -208,7 +249,7 @@ export function ConnectionsSection({
                     },
                   ]}
                   action={
-                    problem(connection) && (
+                    fix && (
                       <Button
                         variant="outline"
                         aria-label={t`${label}: ${name}`}
@@ -226,9 +267,11 @@ export function ConnectionsSection({
                     )
                   }
                 >
-                  {account !== name && <RowText>{account}</RowText>}
+                  {account !== name && (
+                    <RowText wrap={provider === "outlook"}>{account}</RowText>
+                  )}
                   <Enabled access={access} />
-                  <Status item={connection} />
+                  {fix && <Status item={connection} fix={fix} />}
                 </SettingsRow>
               );
             }}
@@ -258,7 +301,7 @@ function AddMenu({
   disabled: boolean;
   onAdd: (provider: ConnectionProvider) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const native = useIsNativeApp();
   return (
     <Menu>
@@ -289,7 +332,7 @@ function AddMenu({
             >
               <ProviderIcon provider={provider} />
               <span className="flex flex-col">
-                {providerNames[provider]}
+                {i18n._(providerNames[provider])}
                 {blocked && (
                   <span className="text-xs">{t`Only in a browser`}</span>
                 )}
@@ -315,7 +358,7 @@ function ConnectionDialog({
   redirectUri: string;
   onClose: (message?: string) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const native = useIsNativeApp();
   const cache = useQueryClient();
   const id = useId();
@@ -323,7 +366,9 @@ function ConnectionDialog({
   const connection = panel.kind === "create" ? undefined : panel.connection;
   const provider =
     panel.kind === "create" ? panel.provider : panel.connection.provider;
-  const providerName = providerNames[provider];
+  const providerName = i18n._(providerNames[provider]);
+  const outlook = provider === "outlook";
+  const fix = connection && connectionFix(connection);
   const text = useProviderText(provider);
   const icon = providerIcon(provider);
   const pasted = (panel.kind === "create" && panel.token) || "";
@@ -354,37 +399,42 @@ function ConnectionDialog({
   }, [cache]);
   const [failedRevoke, setFailedRevoke] = useState(false);
   const secretInput = useRef<HTMLInputElement>(null);
+  const expiresInput = useRef<HTMLInputElement>(null);
   const dirty =
-    connection && JSON.stringify(access) !== JSON.stringify(connection.access);
+    !!connection &&
+    JSON.stringify(access) !== JSON.stringify(connection.access);
   const retained = !!connection && retainsAccess(connection, access);
   const adding = !!connection && needsSignIn(connection, access);
+  const retainedSignIn =
+    retained &&
+    (!outlook ||
+      (!dirty && connection.status === "connected" && fix !== "access"));
   const signIn =
     kind === "client"
       ? clientId.trim() !== connection?.clientId
-      : kind === "access" && (adding || retained);
+      : kind === "access" && (adding || retainedSignIn);
   const usesToken = !signsInWithBrowser(provider);
   const editingToken = usesToken && (kind === "create" || kind === "token");
-  const editingClient = !usesToken && (kind === "create" || kind === "client");
+  const editingClient =
+    !usesToken && (kind === "create" || kind === "client" || kind === "secret");
   const disabled =
     busy ||
     (editingClient && (!entered || !clientId.trim())) ||
     (editingToken && !tokenFilled) ||
     (kind === "rename" && (!name.trim() || name.trim() === connection?.name)) ||
-    (kind === "access" && !dirty && !retained) ||
+    (kind === "access" && !dirty && !retainedSignIn) ||
     (native && (signIn || (kind === "create" && !usesToken)));
   const originalName = connection?.name;
   const title =
     kind === "create"
       ? t`Connect ${providerName}`
-      : kind === "token"
-        ? t`Replace token`
-        : kind === "client"
-          ? t`Edit client`
-          : kind === "rename"
-            ? t`Rename ${originalName}`
-            : kind === "disconnect"
-              ? t`Disconnect ${name}?`
-              : name;
+      : kind === "rename"
+        ? t`Rename ${originalName}`
+        : kind === "disconnect"
+          ? t`Disconnect ${name}?`
+          : kind === "access"
+            ? name
+            : i18n._(fixes[kind]);
   function rejectToken(problem: TokenProblem) {
     setTokenProblem(problem);
     tokenInput.current?.focus();
@@ -394,6 +444,9 @@ function ConnectionDialog({
     const credentials = () => ({
       clientId,
       clientSecret: secretInput.current?.value ?? "",
+      ...(expiresInput.current?.value && {
+        secretExpires: expiresInput.current.value,
+      }),
     });
     let input: ConnectionActionInput;
     const token = ConnectionToken.safeParse(tokenInput.current?.value ?? "");
@@ -426,6 +479,7 @@ function ConnectionDialog({
         case "rename":
           input = { action: "rename", ...target, name };
           break;
+        case "secret":
         case "client":
           input = { action: "client", ...target, ...credentials() };
           break;
@@ -450,7 +504,7 @@ function ConnectionDialog({
         setRedirecting(true);
         return;
       }
-      if (result.revocationFailed) {
+      if (provider === "google" && result.revocationFailed) {
         setFailedRevoke(true);
         return;
       }
@@ -523,28 +577,26 @@ function ConnectionDialog({
         </p>
       </SettingsDialog>
     );
-  const editClient = connection && (
-    <Button
-      variant="outline"
-      type="button"
-      size="sm"
-      disabled={busy}
-      onClick={() => {
-        open({ kind: "client", connection });
-      }}
-    >{t`Edit client`}</Button>
-  );
-  const replaceToken = connection && (
-    <Button
-      variant="outline"
-      type="button"
-      size={connection.status === "connected" ? "sm" : "default"}
-      disabled={busy}
-      onClick={() => {
-        open({ kind: "token", connection });
-      }}
-    >{t`Replace token`}</Button>
-  );
+  function credentialsButton(kind: Exclude<ConnectionFix, "access">) {
+    if (!connection) return null;
+    return (
+      <Button
+        variant="outline"
+        type="button"
+        size={
+          kind === "token" && connection.status !== "connected"
+            ? "default"
+            : "sm"
+        }
+        disabled={busy}
+        onClick={() => {
+          open({ kind, connection });
+        }}
+      >
+        {i18n._(fixes[kind])}
+      </Button>
+    );
+  }
   return (
     <SettingsDialog
       title={title}
@@ -558,7 +610,7 @@ function ConnectionDialog({
             disabled={busy && !redirecting}
             onClick={close}
           >{t`Cancel`}</Button>
-          {kind === "access" && retained && !adding && dirty && (
+          {kind === "access" && retained && !adding && dirty && !outlook && (
             <Button
               variant="outline"
               disabled={busy}
@@ -577,13 +629,13 @@ function ConnectionDialog({
                 ? t`Connecting…`
                 : t`Saving…`
               : kind === "create"
-                ? usesToken
-                  ? t`Connect`
-                  : t`Continue to ${providerName}`
+                ? text.connect
                 : kind === "disconnect"
                   ? t`Disconnect`
                   : signIn
-                    ? t`Save and sign in`
+                    ? outlook && kind === "access" && !dirty
+                      ? t`Sign in again`
+                      : t`Save and sign in`
                     : t`Save`}
           </Button>
         </>
@@ -599,8 +651,19 @@ function ConnectionDialog({
       >
         {kind === "disconnect" && (
           <div className="flex flex-col gap-3 text-sm">
+            {outlook && connection && connection.account !== name && (
+              <p className="wrap-anywhere text-muted-foreground">
+                {connection.account}
+              </p>
+            )}
             <p>{text.disconnect}</p>
             <p>{text.kept}</p>
+            {outlook && connection && (
+              <>
+                <p>{t`Microsoft keeps the permission you granted until you remove the app there.`}</p>
+                <MicrosoftAccountLink personal={connection.personal} />
+              </>
+            )}
             {provider === "notion" && (
               <p>
                 <Trans>
@@ -653,6 +716,15 @@ function ConnectionDialog({
         )}
         {editingClient && (
           <ClientFields
+            provider={provider}
+            secretOnly={kind === "secret"}
+            expiresInput={expiresInput}
+            status={
+              connection &&
+              (fix === "client" || fix === "secret") && (
+                <Status item={connection} fix={fix} />
+              )
+            }
             connection={connection}
             redirectUri={redirectUri}
             clientId={clientId}
@@ -661,13 +733,11 @@ function ConnectionDialog({
             setEntered={setEntered}
           />
         )}
-        {kind === "access" && connection && problem(connection) && (
+        {kind === "access" && connection && fix && (
           <div className="flex items-center justify-between gap-3">
-            <Status item={connection} />
-            {connection.status === "client" ? (
-              editClient
-            ) : usesToken ? (
-              replaceToken
+            <Status item={connection} fix={fix} />
+            {fix !== "access" ? (
+              credentialsButton(fix)
             ) : (
               <Button
                 type="button"
@@ -683,7 +753,8 @@ function ConnectionDialog({
             provider={provider}
             value={access}
             set={setAccess}
-            retained={retained}
+            retained={retained ? connection : undefined}
+            saved={!dirty}
           />
         )}
         {kind === "access" && connection && (
@@ -694,7 +765,11 @@ function ConnectionDialog({
                   ? []
                   : [
                       [
-                        usesToken ? t`Workspace` : t`Email`,
+                        usesToken
+                          ? t`Workspace`
+                          : outlook
+                            ? t`Sign-in address`
+                            : t`Email`,
                         connection.account,
                       ] as [string, string],
                     ]),
@@ -721,13 +796,25 @@ function ConnectionDialog({
                         label={t`Copy client ID`}
                       />,
                     ],
+                ...(outlook
+                  ? [
+                      [
+                        t`Secret expires`,
+                        connection.secretExpires
+                          ? expiryDate(connection.secretExpires, i18n.locale)
+                          : t`Not set`,
+                      ] as [string, string],
+                    ]
+                  : []),
               ]}
             />
             {usesToken
               ? connection.status === "connected" && (
-                  <div className="mt-2">{replaceToken}</div>
+                  <div className="mt-2">{credentialsButton("token")}</div>
                 )
-              : connection.status !== "client" && <div>{editClient}</div>}
+              : connection.status !== "client" && (
+                  <div>{credentialsButton("client")}</div>
+                )}
           </Part>
         )}
       </form>

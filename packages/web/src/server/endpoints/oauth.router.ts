@@ -39,6 +39,16 @@ const oauthErrors = {
     message: "The OAuth integration changed",
     data,
   },
+  OAUTH_SECRET_EXPIRED: {
+    status: 409,
+    message: "The client secret expired",
+    data,
+  },
+  OAUTH_ADMIN_REQUIRED: {
+    status: 403,
+    message: "An administrator must approve the app",
+    data,
+  },
   OAUTH_NOT_READY: {
     status: 409,
     message: "The OAuth integration is not ready",

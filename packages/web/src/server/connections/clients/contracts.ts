@@ -1,11 +1,18 @@
+import type { OutlookEventData } from "./outlookCalendar";
+
 export type ProviderRequest = (request: {
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   url: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
+  binary?: boolean;
+  upload?: boolean;
   signal?: AbortSignal;
 }) => Promise<Response>;
-export type CreateClient<Client> = (request: ProviderRequest) => Client;
+export type CreateClient<Client> = (
+  request: ProviderRequest,
+  account: { name: string; personal: boolean },
+) => Client;
 export class ClientError extends Error {
   constructor(
     message: string,
@@ -15,10 +22,18 @@ export class ClientError extends Error {
     super(message);
   }
 }
+export const maxAttachmentCount = 20;
+export const maxAttachmentBytes = 24 * 1024 * 1024;
 export type FileData = { name: string; data: Uint8Array };
-export type Attachment = { id: string; name: string; size: number };
+export type Attachment = {
+  id: string;
+  name: string;
+  size: number;
+  link?: string;
+};
 export type Message = {
   id: string;
+  idMayChangeOnMove?: boolean;
   threadId: string;
   from: string;
   to: string;
@@ -42,6 +57,7 @@ export type MailInput = {
 export interface MailClient {
   search(input: Page & { query?: string; labels?: boolean }): Promise<{
     messages?: Message[];
+    note?: string;
     labels?: { name: string; id: string }[];
     next?: string;
   }>;
@@ -59,7 +75,9 @@ export interface MailClient {
     add?: string[];
     remove?: string[];
   }): Promise<{ id: string }>;
-  send(input: MailInput | { draftId: string }): Promise<{ id: string }>;
+  send(
+    input: MailInput | { draftId: string },
+  ): Promise<{ id?: string; accepted?: boolean }>;
 }
 export type CalendarTarget = {
   calendar: string;
@@ -90,6 +108,7 @@ export type Changes = {
   guests?: string[];
 };
 export type CheckedEvent = {
+  outlook?: OutlookEventData;
   id: string;
   etag: string;
   guests: string[];
@@ -102,7 +121,10 @@ export type CheckedEvent = {
     responseStatus?: string | undefined;
   }[];
 };
-export type EventResult = { id: string; notified: string[] };
+export type EventResult = { id: string } & (
+  | { notified: string[]; mayNotify?: never }
+  | { mayNotify: string[]; notified?: never }
+);
 export interface CalendarClient {
   list(
     input: Page & {
@@ -115,6 +137,7 @@ export interface CalendarClient {
   ): Promise<{
     calendars?: { id: string; name: string }[];
     events?: CalendarEvent[];
+    range?: { start: string; end: string };
     next?: string;
   }>;
   availability(input: {

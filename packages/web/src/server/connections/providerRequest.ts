@@ -8,9 +8,14 @@ import {
   oauthIntegrationTable as integrations,
   oauthAccountTable as accounts,
 } from "@/server/database/oauth.schema";
+import { OAuthProtocolError } from "@/server/oauth/oauthHttp";
 import { tokenIdentity } from "@/server/oauth/store";
 
-import { ClientError, type ProviderRequest } from "./clients/contracts";
+import {
+  ClientError,
+  maxAttachmentBytes,
+  type ProviderRequest,
+} from "./clients/contracts";
 import type { Clients, RequestContext } from "./provider";
 import { providers } from "./providers";
 
@@ -31,6 +36,12 @@ export function authorize(
     throw new ClientError("Connection not found. Use list_connections.");
   const { row, account } = pair;
   const provider = providers[pair.row.connection.provider];
+  if (account.lastError === "admin_required")
+    throw new ClientError(
+      "Ask a Microsoft administrator to approve this app, then sign in again in Settings.",
+    );
+  if (account.lastError === "secret_expired")
+    throw new ClientError("Replace the expired secret in Settings.");
   if (account.lastError === "client_rejected")
     throw new ClientError("Check the client ID and secret in Settings.");
   if (account.status !== "connected" || account.encryptedAccessToken === null)
@@ -66,13 +77,52 @@ export function providerRequest(
       url.username ||
       url.password ||
       url.port ||
-      url.hostname !== check().provider.hosts[service]
+      url.hash ||
+      url.hostname !==
+        (input.upload
+          ? check().provider.uploadHost
+          : check().provider.hosts[service])
     )
       throw new ClientError("Invalid provider destination.");
     const abort =
       signal && input.signal
         ? AbortSignal.any([signal, input.signal])
         : (signal ?? input.signal);
+    if (input.upload) {
+      const range = input.headers?.["Content-Range"];
+      if (
+        service !== "mail" ||
+        !permissions.includes("write") ||
+        input.method !== "PUT" ||
+        !range ||
+        !(input.body instanceof Uint8Array)
+      )
+        throw new ClientError("Invalid upload request.");
+      const { provider } = check();
+      const response = await oauthHttp(url.href, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Range": range,
+        },
+        body: input.body,
+        timeoutMs: provider.timeoutMs?.mail ?? 120_000,
+        ...(abort ? { signal: abort } : {}),
+        beforeSend: check,
+      });
+      if (response.status < 200 || response.status >= 300)
+        throw provider.failure(response, {
+          ref,
+          service,
+          permissions,
+          readable: false,
+          method: input.method,
+          url,
+        });
+      return new Response(JSON.stringify(response.body), {
+        status: response.status,
+      });
+    }
     let rejected: number | undefined;
     let rechecked = false;
     let attempt = 0;
@@ -100,16 +150,30 @@ export function providerRequest(
       const timeoutMs = provider.timeoutMs?.[service];
       const response = await oauthHttp(url.href, {
         method: input.method,
-        headers: { ...input.headers, Authorization: `Bearer ${token}` },
+        headers: {
+          ...(input.binary ? { Accept: "*/*" } : {}),
+          ...input.headers,
+          Authorization: `Bearer ${token}`,
+        },
         ...(input.body === undefined ? {} : { body: input.body }),
         ...(abort ? { signal: abort } : {}),
-        responseLimit: 36 * 1024 * 1024,
+        ...(input.binary
+          ? { binary: true, responseLimit: maxAttachmentBytes }
+          : { responseLimit: 36 * 1024 * 1024 }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         beforeSend: () => {
           if (check().account.tokenGeneration !== account.tokenGeneration)
             throw changed;
         },
       }).catch((error: unknown) => {
+        if (
+          input.binary &&
+          error instanceof OAuthProtocolError &&
+          error.code === "invalid_response"
+        )
+          throw new ClientError(
+            "Invalid attachment or file exceeds the 24 MiB download limit.",
+          );
         if (error === changed && !rechecked) return null;
         throw error;
       });
@@ -126,6 +190,17 @@ export function providerRequest(
             throw changed;
           oauthRuntime.expireConnection(account);
           throw new ClientError(provider.messages.rejected);
+        }
+        if (provider.retryRejectedWrites === false && input.method !== "GET") {
+          await oauthRuntime.prepareConnection(
+            initial.row.id,
+            account.id,
+            account.tokenGeneration,
+          );
+          check();
+          throw new ClientError(
+            `${provider.label} rejected the credential. Check the result before retrying.`,
+          );
         }
         rejected = account.tokenGeneration;
         continue;
@@ -149,6 +224,13 @@ export function providerRequest(
         await setTimeout(delay, undefined, abort ? { signal: abort } : {});
         continue;
       }
+      if (input.binary) {
+        if (!(response.body instanceof Uint8Array))
+          throw new ClientError("Invalid attachment response.");
+        return new Response(new Uint8Array(response.body), {
+          status: response.status,
+        });
+      }
       return new Response(
         response.status === 204 ? null : JSON.stringify(response.body),
         { status: response.status, headers: response.headers },
@@ -163,9 +245,12 @@ export function providerClient<Service extends ApiService>(
   permissions: Permission[],
   signal?: AbortSignal,
 ): Clients[Service] {
-  const { provider } = authorize(deps, ref, service, permissions);
+  const { provider, account } = authorize(deps, ref, service, permissions);
   const create = provider.clients[service];
   if (create === undefined)
     throw new ClientError(`${provider.label} has no ${service} tools.`);
-  return create(providerRequest(deps, ref, service, permissions, signal));
+  return create(providerRequest(deps, ref, service, permissions, signal), {
+    name: account.name,
+    personal: provider.personal?.(account.identityKey) ?? false,
+  });
 }
