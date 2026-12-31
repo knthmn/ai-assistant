@@ -31,6 +31,7 @@ export const getRouter = () => {
     context: { ...rqContext },
     defaultPreload: "intent",
     scrollRestoration: true,
+    scrollToTopSelectors: ["[data-page-body]"],
     Wrap: (props: { children: React.ReactNode }) => {
       return (
         <TanstackQuery.Provider {...rqContext}>

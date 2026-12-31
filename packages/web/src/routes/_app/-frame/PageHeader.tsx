@@ -1,26 +1,18 @@
 import { Link, type LinkProps, useLocation } from "@tanstack/react-router";
-import { cn } from "cn";
 import { type ReactNode, useId } from "react";
 
 export function PageHeader({
   title,
   headingId,
-  wide = false,
   children,
 }: {
   title: ReactNode;
   headingId?: string;
-  wide?: boolean;
   children?: ReactNode;
 }) {
   return (
     <header className="bg-background pt-2.5 pb-3 md:pt-6">
-      <div
-        className={cn(
-          "mx-auto flex flex-col gap-3 px-4 md:px-6",
-          !wide && "max-w-4xl",
-        )}
-      >
+      <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 md:px-6">
         <h1
           id={headingId}
           tabIndex={-1}
@@ -73,12 +65,10 @@ export function PageTab({
 export function TabbedPage({
   title,
   tabs,
-  wide = false,
   children,
 }: {
   title: ReactNode;
   tabs: ReactNode;
-  wide?: boolean;
   children: ReactNode;
 }) {
   const headingId = useId();
@@ -86,10 +76,10 @@ export function TabbedPage({
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title={title} headingId={headingId} wide={wide}>
+      <PageHeader title={title} headingId={headingId}>
         {tabs}
       </PageHeader>
-      <PageBody key={pathname} labelledBy={headingId} wide={wide}>
+      <PageBody key={pathname} labelledBy={headingId}>
         {children}
       </PageBody>
     </div>
@@ -98,26 +88,20 @@ export function TabbedPage({
 
 function PageBody({
   labelledBy,
-  wide,
   children,
 }: {
   labelledBy: string;
-  wide: boolean;
   children: ReactNode;
 }) {
   return (
     <section
+      data-page-body
       aria-labelledby={labelledBy}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className="min-h-0 flex-1 overflow-y-auto focus-ring outline-none focus-visible:ring-inset has-data-sticky-footer:scroll-pb-32"
     >
-      <div
-        className={cn(
-          "mx-auto flex min-h-full flex-col gap-6 px-4 pt-3 pb-6 md:px-6",
-          !wide && "max-w-4xl",
-        )}
-      >
+      <div className="mx-auto flex min-h-full max-w-4xl flex-col gap-6 px-4 pt-3 pb-6 md:px-6">
         {children}
       </div>
     </section>

@@ -1,13 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import {
   afterEach,
   beforeEach,
@@ -17,112 +15,52 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { chooseOption, ComponentTestingProvider } from "@/components/testUtils";
+import { chooseOption } from "@/components/testUtils";
 import {
   ACTIVITY_SEARCH_MAX_LENGTH,
   type ActivityDto,
-  type ActivityEventDto,
-  type ActivityLevel,
 } from "@/definitions/activity.defn";
 
+import { setNavigationState } from "../-chat/chatSession";
 import { type ActivityFilters, ActivityPage } from "./ActivityPage";
-
-const rangeLabels = {
-  "1h": "Last hour",
-  "7d": "Last 7 days",
-  "30d": "Last 30 days",
-} as const;
+import { clearActivityViews } from "./activityViews";
+import {
+  activityEntry,
+  ARCHIVED_THREAD_ID,
+  renderMonitoring,
+  showArchivedThread,
+} from "./testUtils";
+import { activityQueryKey } from "./useActivityStream";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   search: vi.fn(),
-  stream: vi.fn(),
 }));
 
-vi.mock("@/lib/orpc", () => ({ client: { activity: mocks } }));
-
-const entries: ActivityDto[] = [
-  {
-    id: "019b0000-0000-7000-8000-000000000003",
-    level: "failure",
-    text: "Could not process the bill.",
-    threadId: null,
-    createdAt: new Date("2026-01-03T12:30:00Z"),
+vi.mock("@/lib/orpc", () => ({
+  client: { activity: mocks },
+  orpc: {
+    chat: { threads: { queryOptions: () => ({ queryKey: ["threads"] }) } },
   },
-  {
-    id: "019b0000-0000-7000-8000-000000000002",
-    level: "warning",
-    text: "Added the bill, but could not archive it.",
-    threadId: null,
-    createdAt: new Date("2026-01-02T12:30:00Z"),
-  },
-  {
-    id: "019b0000-0000-7000-8000-000000000001",
-    level: "verbose",
-    text: "Read **Receipt** from [the provider](https://example.com). ![scan](https://example.com/scan.png)",
-    threadId: null,
-    createdAt: new Date("2026-01-01T12:30:00Z"),
-  },
-];
+}));
 
-let queryClient: QueryClient;
+const connected = {
+  lost: false,
+  heardAt: undefined,
+  reconnect: vi.fn(),
+};
 
-function controlledStream() {
-  let push: ((event: ActivityEventDto) => void) | undefined;
-  mocks.stream.mockImplementation(
-    (_input: undefined, options: { signal: AbortSignal }) => {
-      const queue: ActivityEventDto[] = [];
-      let wake: (() => void) | undefined;
-      push = (event) => {
-        queue.push(event);
-        wake?.();
-      };
-      options.signal.addEventListener("abort", () => wake?.(), { once: true });
-      async function* events() {
-        while (!options.signal.aborted) {
-          const next = queue.shift();
-          if (next !== undefined) {
-            yield next;
-            continue;
-          }
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-          });
-        }
-      }
-      return Promise.resolve(events());
-    },
-  );
-  return {
-    push: (event: ActivityEventDto) => {
-      push?.(event);
-    },
-  };
-}
-
-function quietStream(_input: undefined, options: { signal: AbortSignal }) {
-  async function* events() {
-    await new Promise<void>((resolve) => {
-      if (options.signal.aborted) resolve();
-      else
-        options.signal.addEventListener(
-          "abort",
-          () => {
-            resolve();
-          },
-          { once: true },
-        );
-    });
-    if (!options.signal.aborted) yield { type: "changed" as const };
-  }
-  return Promise.resolve(events());
-}
+const page = (entries: ActivityDto[], hasMore = false) => ({
+  entries,
+  hasMore,
+});
 
 function renderPage(
   initial: Partial<ActivityFilters> = {},
   onFiltersChange = vi.fn(),
+  connection = connected,
 ) {
-  function Harness() {
+  return renderMonitoring(function Harness() {
     const [filters, setFilters] = useState<ActivityFilters>({
       minLevel: "info",
       range: undefined,
@@ -137,553 +75,397 @@ function renderPage(
         }}
       />
     );
-  }
+  }, connection);
+}
 
-  return render(<Harness />, {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <ComponentTestingProvider>
-        <QueryClientProvider client={queryClient}>
-          {children}
-        </QueryClientProvider>
-      </ComponentTestingProvider>
-    ),
+function scrollTo(top: number) {
+  const body = document.querySelector<HTMLElement>("[data-page-body]");
+  if (body === null) throw new Error("missing page body");
+  body.scrollTop = top;
+  fireEvent.scroll(body);
+  return body;
+}
+
+function find(text: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: "Find in activity" }), {
+    target: { value: text },
   });
-}
-
-function page(items: ActivityDto[], hasMore = false) {
-  return { entries: items, hasMore };
-}
-
-function entry(index: number) {
-  const value = entries[index];
-  if (value === undefined) throw new Error("missing test entry");
-  return value;
+  fireEvent.submit(screen.getByRole("search"));
 }
 
 describe("ActivityPage", () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
-    queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    connected.reconnect.mockReset();
     mocks.list.mockResolvedValue(page([]));
     mocks.search.mockResolvedValue([]);
-    mocks.stream.mockImplementation(quietStream);
   });
 
   afterEach(() => {
+    clearActivityViews();
+    setNavigationState(undefined);
     vi.useRealTimers();
   });
 
-  it("shows loading and explains an empty feed", async () => {
-    let resolveList: ((value: ReturnType<typeof page>) => void) | undefined;
-    mocks.list.mockReturnValue(
-      new Promise((resolve) => {
-        resolveList = resolve;
-      }),
-    );
-    renderPage();
-
-    expect(screen.getByText("Loading activity…")).toBeVisible();
-    act(() => {
-      resolveList?.(page([]));
-    });
-    expect(
-      await screen.findByText(/Activity appears after the assistant completes/),
-    ).toHaveTextContent(
-      "To also see routine details, choose “Detail and above”.",
-    );
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-  });
-
-  it("renders entries as rows with time, level and message columns", async () => {
+  it("groups entries by day and shows the first line, level and time", async () => {
     vi.useFakeTimers({
       toFake: ["Date"],
-      now: new Date("2026-06-01T12:00:00Z"),
+      now: new Date("2026-01-03T18:00:00Z"),
     });
     mocks.list.mockResolvedValue(
       page([
-        entry(0),
-        { ...entry(1), createdAt: new Date("2025-01-02T12:30:00Z") },
+        activityEntry(3, {
+          level: "failure",
+          text: "**Could not** pay\n\nMore detail",
+        }),
+        activityEntry(2),
+        activityEntry(1, { createdAt: new Date("2026-01-02T12:00:00Z") }),
+        activityEntry(0, { createdAt: new Date("2025-06-02T12:00:00Z") }),
       ]),
     );
-    renderPage();
+    await renderPage();
 
-    const table = await screen.findByRole("table", {
-      name: "Activity entries",
-    });
+    const today = await screen.findByRole("region", { name: "Today" });
+    const row = within(today).getByRole("button", { name: "Could not pay" });
+    expect(row).toHaveAccessibleDescription(/^Failed /);
+    expect(within(today).getByText("More detail")).toBeInTheDocument();
     expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent),
-    ).toEqual(["Time", "Level", "Message"]);
-    const row = within(table).getByRole("row", { name: /^Failed / });
-    const cells = within(row).getAllByRole("cell");
-    expect(within(row).getByRole("rowheader")).toContainElement(
-      row.querySelector("time"),
-    );
-    expect(cells[1]).toHaveTextContent("Failed");
-    expect(cells[2]).toHaveTextContent("Could not process the bill.");
-    const time = row.querySelector("time");
-    expect(time).toHaveAttribute("title", expect.stringMatching(/2026/));
-    expect(time?.textContent).toBe("Jan 3");
-    expect(time?.querySelector("span")).toHaveTextContent("3");
-    expect(time?.querySelector("span")).toHaveClass("min-w-[2ch]");
-    const older = within(table)
-      .getByRole("row", { name: /^Warning / })
-      .querySelector("time");
-    expect(older?.textContent).toContain("2025");
+      within(today).getByRole("button", { name: "Entry 2" }).closest("li")
+        ?.textContent,
+    ).not.toMatch(/Failed|Warning|Skipped/);
+    expect(
+      within(screen.getByRole("region", { name: "Yesterday" })).getByText(
+        "Entry 1",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: /June|Jun .*2025/ }),
+    ).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledWith({
+      cursor: undefined,
+      limit: 20,
+      minLevel: "info",
+      since: undefined,
+    });
   });
 
-  it("renders Markdown, level labels and full dates", async () => {
-    mocks.list.mockResolvedValue(page(entries));
-    renderPage({ minLevel: "verbose" });
-
-    const table = await screen.findByRole("table", {
-      name: "Activity entries",
-    });
-    expect(within(table).getByText("Detail")).toBeVisible();
-    expect(within(table).getByText("Warning")).toBeVisible();
-    expect(within(table).getByText("Failed")).toBeVisible();
-    expect(within(table).getByText("Receipt").tagName).toBe("STRONG");
-    expect(within(table).getByText("scan")).toBeVisible();
-    expect(within(table).queryByRole("img")).not.toBeInTheDocument();
-    expect(
-      within(table).getByRole("link", { name: "the provider" }),
-    ).toHaveAttribute("target", "_blank");
-    expect(table.querySelector("time")).toHaveAttribute(
-      "datetime",
-      "2026-01-03T12:30:00.000Z",
+  it("shows the thread, No thread, or nothing for older entries", async () => {
+    showArchivedThread("Kyoto trip");
+    mocks.list.mockResolvedValue(
+      page([
+        activityEntry(3, {
+          threadId: ARCHIVED_THREAD_ID,
+          threadRecorded: true,
+        }),
+        activityEntry(2, { threadRecorded: true }),
+        activityEntry(1),
+      ]),
     );
+    await renderPage();
+
+    const row = (name: string) => screen.getByRole("button", { name });
+    await screen.findByText("Entry 3");
+    expect(row("Entry 3")).toHaveAccessibleDescription(/Thread: Kyoto trip/);
+    expect(row("Entry 2")).toHaveAccessibleDescription(/No thread/);
+    expect(row("Entry 1")).not.toHaveAccessibleDescription(/thread/i);
   });
 
-  it("changes the URL-backed minimum level filter", async () => {
-    const onFiltersChange = vi.fn();
-    mocks.list.mockImplementation((input: { minLevel: ActivityLevel }) =>
+  it("opens an entry, and Back closes it with the focus on its row", async () => {
+    mocks.list.mockResolvedValue(
+      page([activityEntry(1, { text: "Title\n\nThe **full** text" })]),
+    );
+    const { router } = await renderPage();
+    const row = await screen.findByRole("button", { name: "Title" });
+    fireEvent.click(row);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Activity entry",
+    });
+    expect(within(dialog).getByText("full").tagName).toBe("STRONG");
+
+    act(() => {
+      router.history.back();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(router.state.location.pathname).toBe("/");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Title" })).toHaveFocus();
+    });
+  });
+
+  it("closes an entry through the history", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const { router } = await renderPage();
+    const back = vi.spyOn(router.history, "back");
+    fireEvent.click(await screen.findByRole("button", { name: "Entry 1" }));
+    const dialog = await screen.findByRole("dialog");
+    const [close] = within(dialog).getAllByRole("button", { name: "Close" });
+    if (close === undefined) throw new Error("missing close button");
+    fireEvent.click(close);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(back).toHaveBeenCalledOnce();
+  });
+
+  it("restores the search, page and reading position after Back from another page", async () => {
+    const matches = Array.from({ length: 25 }, (_, index) =>
+      activityEntry(index),
+    );
+    mocks.search.mockResolvedValue(matches);
+    const { router } = await renderPage();
+    await screen.findByText(/No completed work/, { selector: "p.min-w-0" });
+    find("entry");
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Entry 24")).toBeVisible();
+    scrollTo(180);
+
+    await act(() => router.navigate({ to: "/other" as never }));
+    await screen.findByText("Other page");
+    act(() => {
+      router.history.back();
+    });
+
+    expect(await screen.findByText("Entry 24")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Find in activity" }),
+    ).toHaveValue("entry");
+    expect(
+      document.querySelector<HTMLElement>("[data-page-body]")?.scrollTop,
+    ).toBe(180);
+  });
+
+  it("adds new entries at the top while the user is at the top", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const { queryClient } = await renderPage();
+    await screen.findByText("Entry 1");
+
+    mocks.list.mockResolvedValue(page([activityEntry(2), activityEntry(1)]));
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: activityQueryKey }),
+    );
+
+    expect(await screen.findByText("Entry 2")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Show new entries" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the list still while the user reads further down", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const { queryClient } = await renderPage();
+    await screen.findByText("Entry 1");
+    const body = scrollTo(300);
+
+    mocks.list.mockResolvedValue(page([activityEntry(2), activityEntry(1)]));
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: activityQueryKey }),
+    );
+
+    const show = await screen.findByRole("button", {
+      name: "Show new entries",
+    });
+    expect(screen.queryByText("Entry 2")).not.toBeInTheDocument();
+    fireEvent.click(show);
+    expect(await screen.findByText("Entry 2")).toBeVisible();
+    expect(body.scrollTop).toBe(0);
+    expect(screen.getByRole("region", { name: "Activity" })).toHaveFocus();
+    expect(show).not.toBeInTheDocument();
+  });
+
+  it("keeps the list still while an entry is open", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const { queryClient, router } = await renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Entry 1" }));
+    await screen.findByRole("dialog");
+
+    mocks.list.mockResolvedValue(page([activityEntry(2), activityEntry(1)]));
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: activityQueryKey }),
+    );
+    await screen.findByText("Show new entries");
+    expect(screen.queryByText("Entry 2")).not.toBeInTheDocument();
+
+    act(() => {
+      router.history.back();
+    });
+    expect(
+      await screen.findByRole("button", { name: "Show new entries" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Entry 2")).not.toBeInTheDocument();
+  });
+
+  it("pages through older entries", async () => {
+    mocks.list.mockImplementation((input: { cursor?: string }) =>
       Promise.resolve(
-        page(input.minLevel === "verbose" ? entries : entries.slice(0, 2)),
+        input.cursor === undefined
+          ? page([activityEntry(2)], true)
+          : page([activityEntry(1)]),
       ),
     );
-    renderPage(undefined, onFiltersChange);
-    await screen.findByText("Could not process the bill.");
-    expect(
-      screen.getByRole("combobox", { name: "Minimum level" }),
-    ).toHaveTextContent("Info and above");
-    expect(screen.queryByText("Detail")).not.toBeInTheDocument();
+    await renderPage();
+    await screen.findByText("Entry 2");
+    fireEvent.click(screen.getByRole("button", { name: "Older" }));
 
-    await chooseOption("Minimum level", "Detail and above");
-    expect(await screen.findByText("Detail")).toBeVisible();
+    expect(await screen.findByText("Entry 1")).toBeVisible();
+    expect(screen.queryByText("Entry 2")).not.toBeInTheDocument();
+    expect(screen.getByText("Page 2")).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledWith({
+      cursor: activityEntry(2).id,
+      limit: 20,
+      minLevel: "info",
+      since: undefined,
+    });
+    expect(screen.getByRole("region", { name: "Activity" })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Newer" }));
+    expect(await screen.findByText("Entry 2")).toBeVisible();
+  });
+
+  it("offers new entries on an older page", async () => {
+    let entries = [activityEntry(2)];
+    mocks.list.mockImplementation((input: { cursor?: string }) =>
+      Promise.resolve(
+        input.cursor === undefined
+          ? page(entries, true)
+          : page([activityEntry(1)]),
+      ),
+    );
+    const { queryClient } = await renderPage();
+    await screen.findByText("Entry 2");
+    fireEvent.click(screen.getByRole("button", { name: "Older" }));
+    await screen.findByText("Entry 1");
+    expect(screen.queryByText("Show new entries")).not.toBeInTheDocument();
+
+    entries = [activityEntry(3), activityEntry(2)];
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: activityQueryKey }),
+    );
+    const show = await screen.findByRole("button", {
+      name: "Show new entries",
+    });
+    expect(screen.getByText("Entry 1")).toBeVisible();
+    fireEvent.click(show);
+
+    expect(await screen.findByText("Entry 3")).toBeVisible();
+    expect(screen.queryByText("Show new entries")).not.toBeInTheDocument();
+  });
+
+  it("keeps the entries and offers a retry when an update fails", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const { queryClient } = await renderPage();
+    await screen.findByText("Entry 1");
+    mocks.list.mockRejectedValue(new Error("failed"));
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: activityQueryKey }),
+    );
+
+    expect(
+      await screen.findByText(/Could not update\. Last updated/),
+    ).toBeVisible();
+    expect(screen.getByText("Entry 1")).toBeVisible();
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(screen.queryByText(/Could not update/)).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("region", { name: "Activity" })).toHaveFocus();
+  });
+
+  it("does not search skipped entries and offers to include them", async () => {
+    const onFiltersChange = vi.fn();
+    mocks.search.mockImplementation((input: { minLevel: string }) =>
+      Promise.resolve(
+        input.minLevel === "verbose"
+          ? [activityEntry(1, { level: "verbose", text: "Read the receipt" })]
+          : [],
+      ),
+    );
+    await renderPage({}, onFiltersChange);
+    await screen.findByText(/No completed work/, { selector: "p.min-w-0" });
+    find("receipt");
+
+    expect(
+      await screen.findByText(
+        /No entry matches “receipt”\. Skipped entries were not searched\./,
+        { selector: "p.min-w-0" },
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Include skipped" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Read the receipt" }),
+    ).toHaveAccessibleDescription(/^Skipped /);
     expect(onFiltersChange).toHaveBeenLastCalledWith({
       minLevel: "verbose",
       range: undefined,
     });
-
-    await chooseOption("Minimum level", "Failed only");
-    await waitFor(() => {
-      expect(mocks.list).toHaveBeenLastCalledWith({
-        cursor: undefined,
-        minLevel: "failure",
-      });
-    });
-    expect(onFiltersChange).toHaveBeenLastCalledWith({
-      minLevel: "failure",
-      range: undefined,
-    });
   });
 
-  it("changes the URL-backed time range and sends since", async () => {
+  it("changes the level and time filters and clears them", async () => {
     vi.useFakeTimers({
       toFake: ["Date"],
       now: new Date("2026-01-10T12:00:00Z"),
     });
     const onFiltersChange = vi.fn();
-    mocks.list.mockResolvedValue(page([entry(0)]));
-    renderPage({ minLevel: "failure" }, onFiltersChange);
-    await screen.findByText("Could not process the bill.");
-    expect(mocks.list).toHaveBeenLastCalledWith({
-      cursor: undefined,
-      minLevel: "failure",
-      since: undefined,
-    });
-    expect(
-      screen.getByRole("combobox", { name: "Time range" }),
-    ).toHaveTextContent("All time");
+    await renderPage({}, onFiltersChange);
+    await chooseOption("Show", "Failures only");
+    await chooseOption("Time", "Last 24 hours");
 
-    mocks.list.mockResolvedValue(page([]));
-    await chooseOption("Time range", "Last 24 hours");
-
-    expect(onFiltersChange).toHaveBeenLastCalledWith({
-      minLevel: "failure",
-      range: "24h",
-    });
     await waitFor(() => {
       expect(mocks.list).toHaveBeenLastCalledWith({
         cursor: undefined,
+        limit: 20,
         minLevel: "failure",
         since: new Date("2026-01-09T12:00:00Z"),
       });
     });
-    expect(
-      await screen.findByText(
-        "No activity at this level in this time range. Choose a lower minimum level or a longer time range.",
-      ),
-    ).toBeVisible();
-
-    await chooseOption("Minimum level", "Info and above");
-    expect(
-      await screen.findByText(
-        "No activity in this time range. Choose a longer time range or all time.",
-      ),
-    ).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
     expect(onFiltersChange).toHaveBeenLastCalledWith({
       minLevel: "info",
-      range: "24h",
+      range: undefined,
     });
-  });
-
-  it.each([
-    ["1h", "2026-01-10T11:00:00Z"],
-    ["7d", "2026-01-03T12:00:00Z"],
-    ["30d", "2025-12-11T12:00:00Z"],
-  ] as const)(
-    "sends since for the %s range to list and search",
-    async (range, since) => {
-      vi.useFakeTimers({
-        toFake: ["Date"],
-        now: new Date("2026-01-10T12:00:00Z"),
-      });
-      renderPage({ range });
-      await screen.findByText(/No activity in this time range/);
-      expect(mocks.list).toHaveBeenLastCalledWith({
-        cursor: undefined,
-        minLevel: "info",
-        since: new Date(since),
-      });
-      expect(
-        screen.getByRole("combobox", { name: "Time range" }),
-      ).toHaveTextContent(rangeLabels[range]);
-
-      fireEvent.change(screen.getByLabelText("Search activity"), {
-        target: { value: "bill" },
-      });
-      fireEvent.submit(screen.getByRole("search"));
-      await waitFor(() => {
-        expect(mocks.search).toHaveBeenLastCalledWith({
-          text: "bill",
-          minLevel: undefined,
-          since: new Date(since),
-        });
-      });
-    },
-  );
-
-  it("debounces private search text and includes Detail matches", async () => {
-    mocks.search.mockResolvedValue([entries[2]]);
-    renderPage();
-    await screen.findByText(/Activity appears after/);
-
-    fireEvent.change(screen.getByLabelText("Search activity"), {
-      target: { value: "  receipt subject  " },
-    });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
-    expect(mocks.search).not.toHaveBeenCalled();
-
-    expect(await screen.findByText("Detail")).toBeVisible();
-    expect(mocks.search).toHaveBeenCalledWith({
-      text: "receipt subject",
-      minLevel: undefined,
-    });
-    expect(
-      screen.getByText("Search also includes Detail entries."),
-    ).toBeVisible();
-  });
-
-  it("applies the minimum level to search and explains no matches", async () => {
-    renderPage({ minLevel: "warning" });
-    await screen.findByText(/No activity at this level/);
-
-    fireEvent.change(screen.getByLabelText("Search activity"), {
-      target: { value: "electric bill" },
-    });
-    fireEvent.submit(screen.getByRole("search"));
-
-    expect(
-      await screen.findByText(
-        "No activity matches “electric bill”. Change the words, minimum level or time range.",
-      ),
-    ).toBeVisible();
-    expect(mocks.search).toHaveBeenCalledWith({
-      text: "electric bill",
-      minLevel: "warning",
-    });
-  });
-
-  it("returns to the paged feed when search is cleared", async () => {
-    mocks.list.mockResolvedValue(page([entry(0)]));
-    mocks.search.mockResolvedValue([entry(2)]);
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-
-    const search = screen.getByLabelText("Search activity");
-    fireEvent.change(search, { target: { value: "receipt" } });
-    fireEvent.submit(screen.getByRole("search"));
-    expect(await screen.findByText("Detail")).toBeVisible();
-
-    fireEvent.change(search, { target: { value: "" } });
-    expect(
-      await screen.findByText("Could not process the bill."),
-    ).toBeVisible();
-    expect(screen.queryByText("Detail")).not.toBeInTheDocument();
-  });
-
-  it("loads older activity without replacing newer entries", async () => {
-    mocks.list.mockImplementation((input: { cursor?: string }) =>
-      Promise.resolve(
-        input.cursor === undefined
-          ? page([entry(0)], true)
-          : page([entry(1)], false),
-      ),
-    );
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Load older activity" }),
-    );
-
-    expect(
-      await screen.findByText("Added the bill, but could not archive it."),
-    ).toBeVisible();
-    expect(screen.getByText("Could not process the bill.")).toBeVisible();
-    await waitFor(() => {
-      expect(screen.getByRole("row", { name: /^Warning / })).toHaveFocus();
-    });
-    expect(
-      screen.queryByRole("button", { name: "Load older activity" }),
-    ).not.toBeInTheDocument();
-    expect(mocks.list).toHaveBeenLastCalledWith({
-      cursor: entries[0]?.id,
-      minLevel: "info",
-    });
-  });
-
-  it("moves the focus to the same older entry again after a view change", async () => {
-    queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false, gcTime: 0 } },
-    });
-    mocks.list.mockImplementation((input: { cursor?: string }) =>
-      Promise.resolve(
-        input.cursor === undefined
-          ? page([entry(0)], true)
-          : page([entry(1)], false),
-      ),
-    );
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Load older activity" }),
-    );
-    await waitFor(() => {
-      expect(screen.getByRole("row", { name: /^Warning / })).toHaveFocus();
-    });
-
-    await chooseOption("Minimum level", "Detail and above");
-    await waitFor(() => {
-      expect(mocks.list).toHaveBeenLastCalledWith({
-        cursor: undefined,
-        minLevel: "verbose",
-      });
-    });
-    await chooseOption("Minimum level", "Info and above");
-    const button = await screen.findByRole("button", {
-      name: "Load older activity",
-    });
-    expect(
-      screen.queryByText("Added the bill, but could not archive it."),
-    ).not.toBeInTheDocument();
-    button.focus();
-
-    fireEvent.click(button);
-
-    await waitFor(() => {
-      expect(screen.getByRole("row", { name: /^Warning / })).toHaveFocus();
-    });
-  });
-
-  it("keeps the focus on the button when older activity fails to load", async () => {
-    mocks.list.mockImplementation((input: { cursor?: string }) =>
-      input.cursor === undefined
-        ? Promise.resolve(page([entry(0)], true))
-        : Promise.reject(new Error("offline")),
-    );
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-    const button = screen.getByRole("button", { name: "Load older activity" });
-    button.focus();
-
-    fireEvent.click(button);
-
-    expect(
-      await screen.findByText("Could not load older activity. Try again."),
-    ).toHaveAttribute("role", "status");
-    expect(button).toHaveFocus();
-  });
-
-  it("invalidates the active feed after a live activity signal", async () => {
-    const connection = controlledStream();
-    renderPage();
-    await screen.findByText(/Activity appears after/);
-    expect(mocks.list).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      connection.push({ type: "changed" });
-    });
-
-    await waitFor(() => {
-      expect(mocks.list).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  it("refreshes the feed when the live stream is ready", async () => {
-    const connection = controlledStream();
-    renderPage();
-    await screen.findByText(/Activity appears after/);
-    mocks.list.mockResolvedValue(page([entry(0)]));
-
-    act(() => {
-      connection.push({ type: "ready", latestId: null });
-    });
-
-    expect(
-      await screen.findByText("Could not process the bill."),
-    ).toBeVisible();
-    expect(mocks.list).toHaveBeenCalledTimes(2);
-  });
-
-  it("announces the result after a filter or search change", async () => {
-    mocks.list.mockImplementation((input: { minLevel: ActivityLevel }) =>
-      Promise.resolve(
-        page(input.minLevel === "verbose" ? entries : entries.slice(0, 2)),
-      ),
-    );
-    mocks.search.mockResolvedValue([entry(2)]);
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-    const summary = screen
-      .getAllByRole("status")
-      .find((element) => element.classList.contains("sr-only"));
-    expect(summary).toBeEmptyDOMElement();
-
-    await chooseOption("Minimum level", "Detail and above");
-    await waitFor(() => {
-      expect(summary).toHaveTextContent("3 activity entries shown.");
-    });
-
-    fireEvent.change(screen.getByLabelText("Search activity"), {
-      target: { value: "receipt" },
-    });
-    fireEvent.submit(screen.getByRole("search"));
-    await waitFor(() => {
-      expect(summary).toHaveTextContent("1 activity entry matches “receipt”.");
-    });
-
-    mocks.search.mockResolvedValue([]);
-    fireEvent.change(screen.getByLabelText("Search activity"), {
-      target: { value: "nothing" },
-    });
-    fireEvent.submit(screen.getByRole("search"));
-    await waitFor(() => {
-      expect(summary).toHaveTextContent("No activity matches “nothing”.");
-    });
-  });
-
-  it("replaces the announced summary when the same result repeats", async () => {
-    mocks.list.mockResolvedValue(page(entries.slice(0, 2)));
-    renderPage();
-    await screen.findByText("Could not process the bill.");
-    const summary = screen
-      .getAllByRole("status")
-      .find((element) => element.classList.contains("sr-only"));
-
-    await chooseOption("Minimum level", "Warning and above");
-    await waitFor(() => {
-      expect(summary).toHaveTextContent("2 activity entries shown.");
-    });
-    const first = summary?.firstElementChild;
-
-    await chooseOption("Minimum level", "Info and above");
-    await waitFor(() => {
-      expect(summary?.firstElementChild).not.toBe(first);
-    });
-    expect(summary).toHaveTextContent("2 activity entries shown.");
-    expect(first).not.toBeInTheDocument();
   });
 
   it("does not send search text over the length limit", async () => {
-    renderPage();
-    await screen.findByText(/Activity appears after/);
-    const search = screen.getByLabelText("Search activity");
-    const text = "x".repeat(ACTIVITY_SEARCH_MAX_LENGTH + 1);
-
-    fireEvent.change(search, { target: { value: text } });
-    fireEvent.submit(screen.getByRole("search"));
+    await renderPage();
+    const input = await screen.findByRole("textbox", {
+      name: "Find in activity",
+    });
+    find("x".repeat(ACTIVITY_SEARCH_MAX_LENGTH + 1));
     await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
 
     expect(mocks.search).not.toHaveBeenCalled();
-    expect(search).toHaveValue(text);
-    expect(search).toHaveAttribute("aria-invalid", "true");
-    expect(search).toHaveAccessibleDescription(
-      "Use at most 500 characters to search activity.",
-    );
-
-    fireEvent.change(search, { target: { value: "x".repeat(10) } });
-    expect(search).not.toHaveAttribute("aria-invalid");
-    await waitFor(() => {
-      expect(mocks.search).toHaveBeenCalledWith({
-        text: "x".repeat(10),
-        minLevel: undefined,
-      });
-    });
+    expect(input).toHaveAccessibleDescription("Use at most 500 characters.");
   });
 
-  it("renders entry headings below the page headings and relative links as text", async () => {
-    mocks.list.mockResolvedValue(
-      page([{ ...entry(0), text: "# Bill\n\nSee [notes](notes/bill.md)." }]),
-    );
-    renderPage();
-
-    const table = await screen.findByRole("table", {
-      name: "Activity entries",
-    });
+  it("offers a retry when the activity does not load", async () => {
+    mocks.list.mockRejectedValueOnce(new Error("offline"));
+    await renderPage();
     expect(
-      within(table).getByRole("heading", { level: 3, name: "Bill" }),
+      await screen.findByText("Could not load the activity."),
     ).toBeVisible();
-    expect(within(table).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(table).getByText("notes/bill.md").tagName).toBe("CODE");
+
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Entry 1")).toBeVisible();
+    expect(connected.reconnect).toHaveBeenCalledOnce();
   });
 
-  it.each<[ActivityLevel, string, string | undefined]>([
-    ["verbose", "Detail", undefined],
-    ["info", "Info", "true"],
-    ["warning", "Warning", "true"],
-    ["failure", "Failed", "true"],
-  ])(
-    "names the %s level without relying on color",
-    async (level, label, iconHidden) => {
-      mocks.list.mockResolvedValue(page([{ ...entry(0), level }]));
-      renderPage({ minLevel: "verbose" });
+  it("keeps the entries and says when they were updated while not connected", async () => {
+    mocks.list.mockResolvedValue(page([activityEntry(1)]));
+    await renderPage({}, vi.fn(), { ...connected, lost: true });
 
-      const table = await screen.findByRole("table", {
-        name: "Activity entries",
-      });
-      const badge = within(table).getByText(label);
-      expect(badge).toBeVisible();
-      expect(badge.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-        iconHidden,
-      );
-      expect(
-        within(table).getByRole("row", { name: new RegExp(`^${label} `) }),
-      ).toBeVisible();
-    },
-  );
+    expect(await screen.findByText("Entry 1")).toBeVisible();
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /Not connected\. Last updated/,
+    );
+  });
 });

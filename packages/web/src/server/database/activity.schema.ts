@@ -11,6 +11,7 @@ export const activityTable = snakeCase.table(
     level: text({ enum: activityLevels }).notNull(),
     text: text().notNull(),
     threadId: text().references(() => chatThreadTable.id),
+    threadRecorded: integer({ mode: "boolean" }).notNull().default(false),
     sourceId: text().unique(),
     createdAt: integer({ mode: "timestamp_ms" })
       .notNull()

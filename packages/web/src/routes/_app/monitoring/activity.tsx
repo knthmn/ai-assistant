@@ -6,6 +6,7 @@ import { ActivityLevel, ActivityRange } from "@/definitions/activity.defn";
 import { getI18n } from "@/lib/lingui";
 
 import { ActivityPage } from "../-monitoring/ActivityPage";
+import { VIEW_KEY } from "../-monitoring/activityViews";
 
 export const Route = createFileRoute("/_app/monitoring/activity")({
   head: () => ({
@@ -26,12 +27,15 @@ function ActivityRoute() {
     <ActivityPage
       minLevel={level}
       range={range}
-      onFiltersChange={(filters) => {
+      onFiltersChange={(filters, viewId) => {
         void navigate({
           search: {
             level: filters.minLevel === "info" ? undefined : filters.minLevel,
             range: filters.range,
           },
+          state: (previous) => ({ ...previous, [VIEW_KEY]: viewId }),
+          resetScroll: false,
+          replace: true,
         });
       }}
     />

@@ -41,7 +41,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Threads (/app/docs/features/threads.md): How chat threads work, how messages move between main and threads, unread dots and archiving, and the assistant's default rules for moving messages. Read before you create threads or move messages.
 - Files in the chat (/app/docs/features/files.md): How to send files to the assistant, how the assistant sends files back, the limits and how the app serves files. Read before you share files in the chat.
 - Notifications (/app/docs/features/notifications.md): When the app sends push notifications, how message levels change them, and how to turn them on per device.
-- Activity (/app/docs/features/activity.md): The record of the assistant's work in Monitoring > Activity, its levels and how it differs from the chat.
+- Activity (/app/docs/features/activity.md): The Monitoring page, with what the assistant and its agents do now and the record of its finished work, its levels and how it differs from the chat.
 - Instructions (/app/docs/features/instructions.md): Your standing instructions for the assistant in Behavior > Instructions, what they can change and who can edit them.
 - Memory (/app/docs/features/memory.md): The assistant's notes in Behavior > Notes and its search of the chat history. Read to understand what the assistant remembers and how to correct it.
 - Skills (/app/docs/features/skills.md): Skills are procedures that the assistant saves on its machine. Covers Behavior > Skills, the SKILL.md format and its limits. Read before writing or changing a skill.

@@ -26,6 +26,7 @@ describe("ActivityService", () => {
     options: {
       level?: ActivityLevel;
       sourceId?: string;
+      threadId?: string | null;
     } = {},
   ) {
     return service()
@@ -33,6 +34,7 @@ describe("ActivityService", () => {
         level: options.level ?? "info",
         text,
         sourceId: options.sourceId,
+        threadId: options.threadId,
       })
       ._unsafeUnwrap();
   }
@@ -219,6 +221,48 @@ describe("ActivityService", () => {
         .search({ text: "electricity bill", minLevel: "info", limit: 10 })
         .map((entry) => entry.id),
     ).not.toContain(verbose.id);
+  });
+
+  it("marks new entries as recorded and older rows as not recorded", () => {
+    const recorded = append("Recorded work", { threadId: null });
+    const unknown = append("Unknown origin");
+    const { database } = getContainer().cradle;
+    database.run(
+      sql`INSERT INTO activity (id, level, text, created_at) VALUES ('00000000-0000-7000-8000-000000000001', 'info', 'Older work', 0)`,
+    );
+
+    expect(recorded).toMatchObject({ threadId: null, threadRecorded: true });
+    expect(unknown).toMatchObject({ threadId: null, threadRecorded: false });
+    expect(list().entries.map((entry) => entry.threadRecorded)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("counts recent problems and returns the newest problems and work", () => {
+    const old = append("Old failure", { level: "failure" });
+    backdate(old.id, new Date("2026-01-01T00:00:00Z"));
+    const work = Array.from({ length: 6 }, (_, index) =>
+      append(`Work ${String(index)}`),
+    );
+    const failure = append("Could not complete", { level: "failure" });
+    const warnings = Array.from({ length: 5 }, (_, index) =>
+      append(`Warning ${String(index)}`, { level: "warning" }),
+    );
+    append("Skipped", { level: "verbose" });
+
+    const overview = service().overview({
+      problemsSince: new Date("2026-01-02T00:00:00Z"),
+    });
+
+    expect(overview).toEqual({
+      failures: 1,
+      warnings: 5,
+      problems: warnings.toReversed(),
+      work: work.toReversed().slice(0, 5),
+    });
+    expect(overview.problems).not.toContainEqual(failure);
   });
 
   it("trims text and rejects empty or overlong text", () => {

@@ -122,6 +122,7 @@ export class AssistantService {
     this.deps.sandbox.onRecovered((reason) => {
       try {
         this.deps.activity.append({
+          threadId: null,
           level: "warning",
           text: `${SANDBOX_RECOVERED_TEXT} Reason: ${reason}.`,
         });

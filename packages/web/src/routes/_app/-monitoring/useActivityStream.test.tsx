@@ -13,6 +13,7 @@ import {
 
 import type { ActivityEventDto } from "@/definitions/activity.defn";
 
+import { LOST_AFTER_MS } from "../-chat/liveStatusStore";
 import {
   activityQueryKey,
   RECONNECT_DELAY_MS,
@@ -100,18 +101,13 @@ describe("useActivityStream", () => {
   });
 
   function render() {
-    return renderHook(
-      () => {
-        useActivityStream();
-      },
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <QueryClientProvider client={queryClient}>
-            {children}
-          </QueryClientProvider>
-        ),
-      },
-    );
+    return renderHook(() => useActivityStream(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
   }
 
   async function flush(ms = 0) {
@@ -268,6 +264,59 @@ describe("useActivityStream", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await flush();
     expect(connections).toHaveLength(1);
+  });
+
+  it("reports a lost connection with the last time it heard the server", async () => {
+    const { result } = render();
+    await flush();
+    connections[0]?.push({ type: "ready", latestId: null });
+    await flush();
+    const heardAt = Date.now();
+    mocks.stream.mockRejectedValue(new Error("offline"));
+    connections[0]?.fail();
+    await flush(LOST_AFTER_MS - 1);
+    expect(result.current.lost).toBe(false);
+
+    await flush(1);
+    expect(result.current).toMatchObject({ lost: true, heardAt });
+  });
+
+  it("reports a lost connection soon after the browser goes offline", async () => {
+    const { result } = render();
+    await flush();
+    connections[0]?.push({ type: "ready", latestId: null });
+    await flush();
+    mocks.stream.mockRejectedValue(new Error("offline"));
+    window.dispatchEvent(new Event("offline"));
+    await flush(LOST_AFTER_MS);
+
+    expect(connections[0]?.signal.aborted).toBe(true);
+    expect(result.current.lost).toBe(true);
+  });
+
+  it("clears the lost connection after a requested reconnect", async () => {
+    const { result } = render();
+    await flush();
+    await flush(LOST_AFTER_MS);
+    expect(result.current).toMatchObject({ lost: true, heardAt: undefined });
+
+    act(() => {
+      result.current.reconnect();
+    });
+    await flush();
+    connections.at(-1)?.push({ type: "ready", latestId: null });
+    await flush();
+    expect(result.current.lost).toBe(false);
+  });
+
+  it("does not report a lost connection while the page is hidden", async () => {
+    const { result } = render();
+    await flush();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush(LOST_AFTER_MS * 2);
+
+    expect(result.current.lost).toBe(false);
   });
 
   it("stops when unmounted", async () => {

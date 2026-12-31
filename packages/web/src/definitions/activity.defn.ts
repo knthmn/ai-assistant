@@ -25,6 +25,7 @@ export const ActivityDto = z.object({
   level: ActivityLevel,
   text: z.string(),
   threadId: z.uuid().nullable(),
+  threadRecorded: z.boolean(),
   createdAt: z.date(),
 });
 export type ActivityDto = z.infer<typeof ActivityDto>;
@@ -53,6 +54,19 @@ export type ActivitySearchInput = z.infer<typeof ActivitySearchInput>;
 
 export const ActivitySearchDto = z.array(ActivityDto);
 export type ActivitySearchDto = z.infer<typeof ActivitySearchDto>;
+
+export const ACTIVITY_OVERVIEW_LIMIT = 5;
+
+export const ActivityOverviewInput = z.object({ problemsSince: z.date() });
+export type ActivityOverviewInput = z.infer<typeof ActivityOverviewInput>;
+
+export const ActivityOverviewDto = z.object({
+  failures: z.number().int().nonnegative(),
+  warnings: z.number().int().nonnegative(),
+  problems: z.array(ActivityDto),
+  work: z.array(ActivityDto),
+});
+export type ActivityOverviewDto = z.infer<typeof ActivityOverviewDto>;
 
 export const ActivityEventDto = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), latestId: z.uuid().nullable() }),

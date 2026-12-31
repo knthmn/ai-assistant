@@ -3,6 +3,8 @@ import { EventPublisher, eventIterator } from "@orpc/server";
 import {
   type ActivityChangedEvent,
   ActivityEventDto,
+  ActivityOverviewDto,
+  ActivityOverviewInput,
   ActivityPageDto,
   ActivityQuery,
   ActivitySearchDto,
@@ -19,6 +21,10 @@ export const activityRouter = {
     .input(ActivityQuery)
     .output(ActivityPageDto)
     .handler(({ context, input }) => context.cradle.activity.list(input)),
+  overview: authedProcedure
+    .input(ActivityOverviewInput)
+    .output(ActivityOverviewDto)
+    .handler(({ context, input }) => context.cradle.activity.overview(input)),
   search: authedProcedure
     .input(ActivitySearchInput)
     .output(ActivitySearchDto)
