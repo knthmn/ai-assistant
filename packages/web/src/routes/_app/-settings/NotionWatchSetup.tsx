@@ -21,6 +21,7 @@ import type {
   NotionSetupChangeInput,
   NotionSetupDto,
 } from "@/definitions/watch.defn";
+import { formatRelative } from "@/lib/formatRelative";
 import { client } from "@/lib/orpc";
 
 import { CopyValue } from "./ConnectionFields";
@@ -28,7 +29,7 @@ import { ProviderIcon } from "./connectionProviders";
 import { NotionPortalLink } from "./NotionFields";
 import { Attention, Part, SettingsDialog } from "./SettingsDialog";
 import { connectionsQuery, watchesQuery } from "./settingsQueries";
-import { formatRelative, useNow } from "./settingsShared";
+import { useNow } from "./settingsShared";
 
 function SetupTime({ date, expiry = false }: { date: Date; expiry?: boolean }) {
   const { i18n } = useLingui();
