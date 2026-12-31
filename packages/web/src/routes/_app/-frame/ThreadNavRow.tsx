@@ -17,6 +17,7 @@ export function ThreadNavRow({
   editing,
   tabIndex,
   replace,
+  replaceMedia,
   onLinkClick,
   onFocus,
   onKeyDown,
@@ -30,6 +31,7 @@ export function ThreadNavRow({
   editing: boolean;
   tabIndex: number;
   replace: boolean;
+  replaceMedia: boolean;
   onLinkClick: NavLinkClick | undefined;
   onFocus: () => void;
   onKeyDown: KeyboardEventHandler<HTMLAnchorElement>;
@@ -111,6 +113,7 @@ export function ThreadNavRow({
               (text !== null && text.scrollHeight > text.clientHeight)
             );
           },
+          replaceMedia,
           tabIndex,
           onFocus,
           onLinkClick,

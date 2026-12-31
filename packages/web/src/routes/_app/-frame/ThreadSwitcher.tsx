@@ -81,7 +81,11 @@ export function ThreadSwitcher({ children }: { children: ReactNode }) {
             if (!wide) returnToMain(event);
           }}
         />
-        <ThreadNav onLinkClick={handleLinkClick} replace={!wide} />
+        <ThreadNav
+          onLinkClick={handleLinkClick}
+          replace={!wide}
+          replaceMedia={false}
+        />
       </PopoverPopup>
     </Popover>
   );

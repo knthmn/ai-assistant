@@ -35,9 +35,14 @@ const HIDE_WHILE_TYPING =
 type Props = {
   onLinkClick?: NavLinkClick | undefined;
   replace?: boolean;
+  replaceMedia?: boolean;
 };
 
-export function ThreadNav({ onLinkClick, replace = false }: Props) {
+export function ThreadNav({
+  onLinkClick,
+  replace = false,
+  replaceMedia = replace,
+}: Props) {
   const { t } = useLingui();
   const { threads, failed, refetch } = useThreadNavigation();
   const create = useRef<HTMLAnchorElement>(null);
@@ -74,6 +79,7 @@ export function ThreadNav({ onLinkClick, replace = false }: Props) {
         <ThreadRows
           threads={threads}
           create={create}
+          replaceMedia={replaceMedia}
           replace={replace}
           onLinkClick={onLinkClick}
         />
@@ -114,9 +120,10 @@ export function ThreadNav({ onLinkClick, replace = false }: Props) {
 function ThreadRows({
   threads,
   create,
-  replace = false,
+  replace,
+  replaceMedia,
   onLinkClick,
-}: Props & {
+}: Required<Props> & {
   threads: readonly ThreadSummaryDto[];
   create: RefObject<HTMLAnchorElement | null>;
 }) {
@@ -329,6 +336,7 @@ function ThreadRows({
                 working={working.has(thread.id)}
                 tabIndex={tabStop === thread.id ? 0 : -1}
                 editing={editing === thread.id}
+                replaceMedia={replaceMedia}
                 replace={replace}
                 onLinkClick={onLinkClick}
                 onFocus={() => {

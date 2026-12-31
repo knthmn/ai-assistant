@@ -36,6 +36,7 @@ export function ThreadActions({
   row?: {
     label: string;
     showTitle: () => boolean;
+    replaceMedia: boolean;
     tabIndex: number;
     onFocus: () => void;
     onLinkClick: NavLinkClick | undefined;
@@ -138,6 +139,7 @@ export function ThreadActions({
         )}
         <MediaMenuItem
           scope={thread.id}
+          replace={row?.replaceMedia ?? false}
           onClick={(event) => {
             if (!isPlainClick(event)) return;
             movesFocus.current = true;

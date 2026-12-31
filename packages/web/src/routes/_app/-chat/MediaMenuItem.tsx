@@ -8,15 +8,22 @@ import type { ThreadRef } from "@/definitions/thread.defn";
 
 export function MediaMenuItem({
   scope,
+  replace = false,
   onClick,
 }: {
   scope: ThreadRef;
+  replace?: boolean;
   onClick?: MouseEventHandler<HTMLAnchorElement> | undefined;
 }) {
   return (
     <MenuItem
       render={
-        <Link to="/media" onClick={onClick} search={{ scope, tab: "media" }} />
+        <Link
+          to="/media"
+          replace={replace}
+          onClick={onClick}
+          search={{ scope, tab: "media" }}
+        />
       }
     >
       <ImagesIcon aria-hidden />

@@ -749,6 +749,33 @@ test.describe("Thread navigation", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("Back from row media returns to the chat, not the phone menu", async ({
+    page,
+  }) => {
+    const title = `Trip ${randomUUID().slice(0, 8)}`;
+    const id = addThread(title);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await waitForHydration(page);
+    const list = await openThreadList(page);
+    async function openMediaAndGoBack() {
+      await list.getByRole("button", { name: `Actions for ${title}` }).click();
+      await page
+        .getByRole("menuitem", { name: "Media, links and docs" })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`scope=${id}`));
+      await page.goBack();
+      await expect(list).toBeHidden();
+    }
+    await openMediaAndGoBack();
+    await expect(page).toHaveURL("/");
+    await openNavigation(page);
+    await list.getByRole("link", { name: title }).click();
+    await openPhoneSwitcher(page, title);
+    await openMediaAndGoBack();
+    await expect(page).toHaveURL(`/threads/${id}`);
+  });
+
   test("opens the selected row’s links without opening that chat", async ({
     page,
   }) => {
