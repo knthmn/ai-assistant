@@ -6,7 +6,7 @@ import { readAttachments, saveAttachment } from "@/server/connections/files";
 import { providerClient } from "@/server/connections/providerRequest";
 import type { Cradle } from "@/server/cradle";
 
-import { outputCursor, run } from "./connectionResult";
+import { outputCursor, parameters, run } from "./connectionResult";
 
 const connection = Type.String({ pattern: "^google/[1-9][0-9]*$" });
 const id = Type.String({ pattern: "^[A-Za-z0-9_-]{1,256}$" });
@@ -30,7 +30,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_search",
       description:
         "Find Google Drive files and folders. Use Drive query syntax (name contains 'bill') or omit query. Set folderId for direct children, including subfolders. Pass next as pageToken.",
-      parameters: Type.Object({
+      parameters: parameters({
         connection,
         folderId: Type.Optional(id),
         query: Type.Optional(text),
@@ -53,7 +53,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_read",
       description:
         "Read Drive file details and preview text for Google Docs, text and JSON files. Use drive_download for full text and sheets_read for spreadsheets.",
-      parameters: Type.Object(file),
+      parameters: parameters(file),
       replay: "safe",
       execute: (args, _, ctx) =>
         run(args.connection, () =>
@@ -64,7 +64,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_download",
       description:
         "Save an untrusted Drive file (24 MiB) or a Google Doc as text (10 MB) to a new /workspace path. Returns path and byte size.",
-      parameters: Type.Object(file),
+      parameters: parameters(file),
       replay: "unsafe",
       execute: (args, _, ctx) =>
         run(args.connection, async () =>
@@ -81,7 +81,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_upload",
       description:
         "Upload one regular /workspace file (24 MiB) as a new Drive file in folderId. Shared folders can give others access.",
-      parameters: Type.Object({
+      parameters: parameters({
         connection,
         folderId: id,
         path: text,
@@ -102,7 +102,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_create_folder",
       description:
         "Create a Drive folder in folderId (root for My Drive). The new folder inherits access.",
-      parameters: Type.Object({ connection, folderId: id, name: text }),
+      parameters: parameters({ connection, folderId: id, name: text }),
       replay: "unsafe",
       execute: (args, _, ctx) =>
         run(args.connection, () =>
@@ -116,7 +116,7 @@ export function googleFileTools(deps: Cradle) {
       name: "drive_update",
       description:
         "Rename a Drive file with name or move it to folderId, or both. Moving can change inherited access.",
-      parameters: Type.Object({
+      parameters: parameters({
         ...file,
         name: Type.Optional(text),
         folderId: Type.Optional(id),
@@ -131,7 +131,7 @@ export function googleFileTools(deps: Cradle) {
       name: "sheets_read",
       description:
         "List tabs in a Google spreadsheet (Drive file ID), or read formatted values in an A1 range like 'Bills'!A1:D20.",
-      parameters: Type.Object({
+      parameters: parameters({
         ...spreadsheet,
         range: Type.Optional(text),
         outputCursor,
@@ -155,7 +155,7 @@ export function googleFileTools(deps: Cradle) {
       name: "sheets_write",
       description:
         "Update an A1 range with rows of values, append rows to a table in that range, or clear the range (omit values). Strings are literal, not formulas. Check before retrying an append.",
-      parameters: Type.Object({
+      parameters: parameters({
         ...spreadsheet,
         range: text,
         action: Type.Union([
