@@ -18,7 +18,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { SettingsDialog, Part, Facts } from "./SettingsDialog";
 import { SettingsList, SettingsSection, SettingsRow } from "./SettingsList";
 import {
-  formatRelative,
   type Removal,
   RemovalStatus,
   useNow,

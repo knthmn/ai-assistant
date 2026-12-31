@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { textLinkClass } from "@/components/ui/text-link";
 import type { WatchDto } from "@/definitions/watch.defn";
+import { formatRelative } from "@/lib/formatRelative";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -27,7 +28,6 @@ import {
 } from "./SettingsList";
 import { watchesQuery } from "./settingsQueries";
 import {
-  formatRelative,
   type Removal,
   RemovalStatus,
   useNow,
