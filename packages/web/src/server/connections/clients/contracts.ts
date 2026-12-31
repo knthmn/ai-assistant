@@ -69,6 +69,7 @@ export type CalendarEvent = {
   rooms?: string[];
   organizer?: string;
   recurring?: boolean;
+  cancelled?: boolean;
   seriesId?: string;
   link?: string;
 };

@@ -15,6 +15,7 @@ const time = z
   .transform((t) => t.date ?? t.dateTime ?? "");
 const id = z.object({ id: z.string().min(1) });
 const event = id.extend({
+  status: z.string().optional(),
   summary: z.string().default(""),
   description: z.string().default(""),
   location: z.string().default(""),
@@ -56,6 +57,7 @@ function parse(raw: z.output<typeof event>): CalendarEvent {
     attendees: raw.attendees.filter((a) => !a.resource).map((a) => a.email),
     rooms: raw.attendees.filter((a) => a.resource).map((a) => a.email),
     ...(raw.organizer?.email ? { organizer: raw.organizer.email } : {}),
+    ...(raw.status === "cancelled" ? { cancelled: true } : {}),
     recurring: !!(raw.recurringEventId || raw.recurrence),
     ...(raw.recurringEventId ? { seriesId: raw.recurringEventId } : {}),
   };
@@ -129,6 +131,12 @@ export const createGoogleCalendar: CreateClient<CalendarClient> = (request) => {
   function get(calendar: string, eventId: string) {
     return call(`${events(calendar)}/${segment(eventId)}`, event);
   }
+  async function active(calendar: string, eventId: string) {
+    const raw = await get(calendar, eventId);
+    if (raw.status === "cancelled")
+      throw new ClientError("This event was already deleted.");
+    return raw;
+  }
   return {
     async list({ calendar, eventId, limit, pageToken, start, end, query }) {
       const page = { maxResults: limit ?? 25, pageToken };
@@ -188,7 +196,7 @@ export const createGoogleCalendar: CreateClient<CalendarClient> = (request) => {
       );
     },
     async check({ calendar, eventId, series }, account, action) {
-      let raw = await get(calendar, eventId);
+      let raw = await active(calendar, eventId);
       if ((raw.recurrence || raw.recurringEventId) && series === undefined)
         throw new ClientError(
           "Choose series: true for the whole series or false for this occurrence.",
@@ -196,7 +204,7 @@ export const createGoogleCalendar: CreateClient<CalendarClient> = (request) => {
       if (raw.recurrence && series === false)
         throw new ClientError("Supply an occurrence ID from calendar_list.");
       if (raw.recurringEventId && series)
-        raw = await get(calendar, raw.recurringEventId);
+        raw = await active(calendar, raw.recurringEventId);
       if (!raw.etag)
         throw new ClientError(
           "Cannot verify all guests. Check the event in Calendar.",

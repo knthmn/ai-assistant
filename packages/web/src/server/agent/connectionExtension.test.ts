@@ -9,6 +9,7 @@ import { join, basename } from "node:path";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { boundOutput } from "@earendil-works/chord/output";
+import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type {
   ToolExecutionApi,
   ToolRegistration,
@@ -492,5 +493,47 @@ describe("connection tools", () => {
       "Cannot verify all guests",
     );
     expect(http.requests).toHaveLength(3);
+  });
+  it("marks a deleted event as cancelled and refuses to change it", async () => {
+    const { run } = setup();
+    http.handler = () => oauthJsonResponse(event);
+    expect(await run("calendar_list", target)).not.toContain("cancelled");
+    http.requests.length = 0;
+    http.handler = () => oauthJsonResponse({ ...event, status: "cancelled" });
+    expect(await run("calendar_list", target)).toContain('"cancelled":true');
+    for (const [name, args] of [
+      ["calendar_save", { title: "again" }],
+      ["calendar_delete", {}],
+      ["calendar_respond", { response: "accepted" }],
+    ] as const)
+      expect(await run(name, { ...target, ...args })).toContain(
+        "already deleted",
+      );
+    expect(http.requests.every((r) => r.init.method === "GET")).toBe(true);
+  });
+  it("rejects unsupported fields on every tool instead of ignoring them", () => {
+    const { tools } = setup();
+    const save = tools.find((t) => t.name === "calendar_save");
+    if (!save) throw new Error("Missing tool");
+    const input = {
+      connection: ref,
+      calendar: "primary",
+      title: "weekly",
+      start: "2026-01-01",
+      end: "2026-01-02",
+    };
+    const validate = (args: Record<string, string | string[]>): unknown =>
+      validateToolArguments(save, {
+        type: "toolCall",
+        id: "call",
+        name: save.name,
+        arguments: args,
+      });
+    expect(validate(input)).toEqual(input);
+    expect(() =>
+      validate({ ...input, recurrence: ["RRULE:FREQ=WEEKLY;COUNT=4"] }),
+    ).toThrow(/recurrence/u);
+    for (const tool of tools)
+      expect(tool.parameters).toMatchObject({ additionalProperties: false });
   });
 });
