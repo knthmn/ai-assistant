@@ -82,6 +82,15 @@ export const modelsRouter = {
     .handler(async ({ context, errors }) =>
       unwrapOrThrowORPC(await context.cradle.modelSettings.get(), errors),
     ),
+  refreshCatalog: authedProcedure
+    .errors({ MODEL_SETTINGS_UNAVAILABLE })
+    .output(ModelSettingsDto)
+    .handler(async ({ context, errors }) =>
+      unwrapOrThrowORPC(
+        await context.cradle.modelSettings.refreshCatalog(),
+        errors,
+      ),
+    ),
   status: authedProcedure
     .output(ModelStatusDto)
     .handler(async ({ context }) => ({

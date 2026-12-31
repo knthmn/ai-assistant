@@ -32,6 +32,7 @@ const fallback = {
 function setup(
   tiers: TierSelection = { medium: { primary, fallback } },
   windows: { main?: number; spare?: number } = {},
+  blocked: ReadonlySet<string> = new Set(),
 ) {
   const main = fauxProvider({
     provider: "main",
@@ -62,6 +63,15 @@ function setup(
   let now = 1_000;
   const models = withTiers(raw, {
     tiers: () => tiers,
+    resolve: ({ provider, modelId }) => {
+      const model = raw.getModel(provider, modelId);
+      return model === undefined
+        ? undefined
+        : {
+            model,
+            error: blocked.has(provider) ? `${provider} blocked` : null,
+          };
+    },
     state,
     now: () => now,
     onSwitch: (event) => {
@@ -257,6 +267,29 @@ describe("withTiers", () => {
     expect(answer).toMatchObject({ stopReason: "error", provider: "main" });
     expect(spare.state.callCount).toBe(0);
     expect(switches).toEqual([]);
+  });
+
+  it("does not switch to a blocked fallback or stay on it", async () => {
+    const blocked = new Set<string>();
+    const { main, spare, switches, ask } = setup(undefined, {}, blocked);
+    main.setResponses([
+      failure("one outage"),
+      fauxAssistantMessage("back"),
+      failure("second outage"),
+      fauxAssistantMessage("back again"),
+    ]);
+    spare.setResponses([fauxAssistantMessage("from the spare")]);
+
+    blocked.add("spare");
+    expect((await ask()).errorMessage).toBe("one outage");
+    expect(switches).toEqual([]);
+    expect((await ask()).stopReason).toBe("stop");
+
+    blocked.delete("spare");
+    await ask();
+    expect(switches).toHaveLength(1);
+    blocked.add("spare");
+    expect((await ask()).content).toMatchObject([{ text: "back again" }]);
   });
 
   it("returns the fallback error when both fail", async () => {

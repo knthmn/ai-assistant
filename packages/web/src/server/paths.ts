@@ -20,6 +20,7 @@ export function getPaths(dataDir: string) {
     configFile: join(config, "config.json"),
     authFile: join(config, "auth.json"),
     modelSettingsFile: join(config, "models.json"),
+    modelCatalogFile: join(config, "model-catalog.json"),
     webSettingsFile: join(config, "web.json"),
     pushConfigFile: join(config, "push.json"),
     fcmServiceAccountFile: join(config, "fcm-service-account.json"),

@@ -28,6 +28,7 @@ import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EndpointForm } from "./EndpointForm";
+import { CatalogDetails } from "./ModelCatalog";
 import { SignInPanel } from "./ModelSignIn";
 import { ApiKeyField, TestResult } from "./ProviderFields";
 import { ProviderIcon } from "./ProviderIcon";
@@ -58,10 +59,12 @@ const ENDPOINT_CHOICE = "endpoint";
 export function ProviderDialog({
   target,
   settings,
+  now,
   onClose,
 }: {
   target: ProviderDialogTarget | null;
   settings: ModelSettingsDto;
+  now: number;
   onClose: () => void;
 }) {
   const editing =
@@ -93,6 +96,16 @@ export function ProviderDialog({
                 provider={editing}
                 settings={settings}
                 adding={false}
+                details={
+                  editing.catalog === null ? null : (
+                    <CatalogDetails
+                      provider={editing}
+                      catalog={editing.catalog}
+                      claudeVersion={settings.claudeCode.version}
+                      now={now}
+                    />
+                  )
+                }
                 onDone={onClose}
               />
             ) : (
@@ -164,6 +177,7 @@ function AddProvider({
           provider={provider}
           settings={settings}
           adding
+          details={null}
           onDone={onDone}
         />
       )}
@@ -187,11 +201,13 @@ function ProviderForm({
   provider,
   settings,
   adding,
+  details,
   onDone,
 }: {
   provider: CatalogProviderDto;
   settings: ModelSettingsDto;
   adding: boolean;
+  details: ReactNode;
   onDone: () => void;
 }) {
   const { t } = useLingui();
@@ -335,6 +351,7 @@ function ProviderForm({
           }}
         />
       ) : null}
+      {details}
       <TestResult test={test} />
       <StatusMessage ref={failureRef} tone="error">
         {failure}

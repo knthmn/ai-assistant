@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
 
 import * as z from "zod";
 
 import {
+  type AgentSelection,
   Endpoint,
   ENDPOINTS_MAX,
   ProviderOptions,
   TierSlot,
 } from "@/definitions/models.defn";
+import { writeJsonFile } from "@/server/models/writeJsonFile";
 
 export const DEFAULT_PROVIDER_OPTIONS: ProviderOptions = {
   openrouter: { region: "global", zdr: true, denyDataCollection: true },
@@ -75,6 +76,16 @@ function fromLegacy(value: unknown): unknown {
 const StoredModelSettings = z.preprocess(fromLegacy, CurrentModelSettings);
 export type ModelSettings = z.infer<typeof CurrentModelSettings>;
 
+export function settingsSelections(
+  settings: Pick<ModelSettings, "tiers">,
+): AgentSelection[] {
+  return Object.values(settings.tiers).flatMap((slot) =>
+    slot === undefined
+      ? []
+      : [slot.primary, ...(slot.fallback === undefined ? [] : [slot.fallback])],
+  );
+}
+
 export class ModelSettingsStore {
   readonly #file: string;
   #cached: ModelSettings | undefined;
@@ -118,20 +129,6 @@ export class ModelSettingsStore {
   }
 
   #save(settings: ModelSettings) {
-    const temporary = join(
-      dirname(this.#file),
-      `.${basename(this.#file)}.${randomUUID()}.tmp`,
-    );
-    try {
-      writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, {
-        encoding: "utf8",
-        flag: "wx",
-        mode: 0o600,
-      });
-      renameSync(temporary, this.#file);
-    } catch (error) {
-      rmSync(temporary, { force: true });
-      throw error;
-    }
+    writeJsonFile(this.#file, settings);
   }
 }

@@ -19,6 +19,7 @@ export type FakeClaudeCall = {
 export type FakeClaude = {
   command: string;
   calls: () => FakeClaudeCall[];
+  listModels: (models: readonly unknown[]) => void;
 };
 
 const SCRIPT = String.raw`#!/usr/bin/env node
@@ -47,10 +48,11 @@ const input = readline.createInterface({ input: process.stdin, crlfDelay: Infini
 for await (const line of input) {
   const frame = JSON.parse(line);
   if (frame.type === "control_request" && frame.request?.subtype === "initialize") {
-    console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: { models: [] } } }));
+    console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: { models: options.models ?? [] } } }));
     continue;
   }
   if (frame.shouldQuery === false) {
+    if (JSON.stringify(frame).includes("model-catalog-probe")) console.log("notice: not json");
     console.log(JSON.stringify({ type: "result", num_turns: 0 }));
     continue;
   }
@@ -97,6 +99,12 @@ export function createFakeClaude(
   writeFileSync(join(dir, "calls.jsonl"), "");
   return {
     command,
+    listModels: (models) => {
+      writeFileSync(
+        join(dir, "options.json"),
+        JSON.stringify({ ...options, models }),
+      );
+    },
     calls: () =>
       readFileSync(join(dir, "calls.jsonl"), "utf8")
         .split("\n")

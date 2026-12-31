@@ -1,7 +1,7 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -41,23 +41,27 @@ import type {
   TierSlotRole,
 } from "@/definitions/models.defn";
 import { ModelTier } from "@/definitions/models.defn";
-import {
-  modelSettingsQueryKey,
-  useModelSettingsUpdate,
-} from "@/lib/modelSettings";
+import { useModelSettings, useModelSettingsUpdate } from "@/lib/modelSettings";
 import { client } from "@/lib/orpc";
 
+import { CatalogResult, RefreshModels } from "./ModelCatalog";
+import { thinkingLabels, tierLabels } from "./modelLabels";
 import { ModelPicker } from "./ModelPicker";
 import { ProviderDialog, type ProviderDialogTarget } from "./ProviderDialog";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderSelect } from "./ProviderSelect";
+import {
+  type BlockedOutcome,
+  blockedOutcome,
+  FollowerNote,
+  isBlocked,
+  SelectionNote,
+  selectionStatus,
+} from "./SelectionNote";
 import { WarningNote } from "./SettingsWarning";
 
 export function ModelSettingsSection() {
-  const settings = useQuery({
-    queryKey: modelSettingsQueryKey,
-    queryFn: () => client.models.get(),
-  });
+  const { query: settings, now } = useModelSettings();
 
   if (settings.data === undefined) {
     return (
@@ -74,7 +78,7 @@ export function ModelSettingsSection() {
 
   return (
     <>
-      <ProvidersSection settings={settings.data} />
+      <ProvidersSection settings={settings.data} now={now} />
       <ModelsSection settings={settings.data} />
     </>
   );
@@ -100,7 +104,13 @@ function isConfigured(provider: ModelProviderDto) {
   return provider.status !== "none";
 }
 
-function ProvidersSection({ settings }: { settings: ModelSettingsDto }) {
+function ProvidersSection({
+  settings,
+  now,
+}: {
+  settings: ModelSettingsDto;
+  now: number;
+}) {
   const [target, setTarget] = useState<ProviderDialogTarget | null>(null);
   const configured = settings.providers.filter(isConfigured);
 
@@ -117,6 +127,7 @@ function ProvidersSection({ settings }: { settings: ModelSettingsDto }) {
               <ProviderBar
                 provider={provider}
                 settings={settings}
+                now={now}
                 onEdit={() => {
                   setTarget({ mode: "edit", provider: provider.id });
                 }}
@@ -125,7 +136,7 @@ function ProvidersSection({ settings }: { settings: ModelSettingsDto }) {
           ))}
         </ul>
       )}
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -136,10 +147,14 @@ function ProvidersSection({ settings }: { settings: ModelSettingsDto }) {
           <PlusIcon aria-hidden />
           <Trans>Add provider</Trans>
         </Button>
+        {configured.some((provider) => provider.catalog !== null) ? (
+          <RefreshModels settings={settings} now={now} />
+        ) : null}
       </div>
       <ProviderDialog
         target={target}
         settings={settings}
+        now={now}
         onClose={() => {
           setTarget(null);
         }}
@@ -151,10 +166,12 @@ function ProvidersSection({ settings }: { settings: ModelSettingsDto }) {
 function ProviderBar({
   provider,
   settings,
+  now,
   onEdit,
 }: {
   provider: ModelProviderDto;
   settings: ModelSettingsDto;
+  now: number;
   onEdit: () => void;
 }) {
   const { t } = useLingui();
@@ -179,6 +196,12 @@ function ProviderBar({
         <span className="text-sm break-words text-muted-foreground">
           {details.join(" · ")}
         </span>
+        <CatalogResult
+          provider={provider}
+          settings={settings}
+          now={now}
+          onSignIn={onEdit}
+        />
       </div>
       <Button
         type="button"
@@ -237,11 +260,14 @@ function draftOf(
 ): SlotDraft {
   if (selection === null) return { provider: null, model: null, level: null };
   const provider = providers.find((item) => item.id === selection.provider);
+  const model =
+    provider?.models.find((item) => item.id === selection.modelId) ?? null;
+  const offered =
+    model?.thinkingLevels.includes(selection.thinkingLevel) !== false;
   return {
     provider: selection.provider,
-    model:
-      provider?.models.find((model) => model.id === selection.modelId) ?? null,
-    level: selection.thinkingLevel,
+    model,
+    level: offered ? selection.thinkingLevel : null,
   };
 }
 
@@ -263,12 +289,6 @@ function sameSelection(a: AgentSelection | null, b: AgentSelection | null) {
     a?.thinkingLevel === b?.thinkingLevel
   );
 }
-
-const tierLabels: Record<ModelTier, MessageDescriptor> = {
-  small: msg`Small`,
-  medium: msg`Medium`,
-  large: msg`Large`,
-};
 
 const tierHelp: Record<ModelTier, MessageDescriptor> = {
   small: msg`Agents for bulk or mechanical work.`,
@@ -335,21 +355,23 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
 
   const configured = settings.providers.filter(isConfigured);
   const medium = settings.tiers.medium;
-  const warning = settings.ready ? null : medium === null ? (
-    <Trans>
-      Choose a primary model for the medium tier. The assistant does not answer
-      until one is set.
-    </Trans>
-  ) : slotProblem(medium.primary, settings.providers) === "model" ? (
-    <Trans>
-      The medium primary model is not available. Choose another model.
-    </Trans>
-  ) : (
-    <Trans>
-      The provider of the medium primary model is not set up. Add it under Model
-      providers.
-    </Trans>
-  );
+  const blocked = isBlocked(settings, medium?.primary ?? null);
+  const warning =
+    settings.ready || blocked ? null : medium === null ? (
+      <Trans>
+        Choose a primary model for the medium tier. The assistant does not
+        answer until one is set.
+      </Trans>
+    ) : slotProblem(medium.primary, settings) === "model" ? (
+      <Trans>
+        The medium primary model is not available. Choose another model.
+      </Trans>
+    ) : (
+      <Trans>
+        The provider of the medium primary model is not set up. Add it under
+        Model providers.
+      </Trans>
+    );
   const time = new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" });
 
   return (
@@ -421,12 +443,14 @@ function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
 
 function slotProblem(
   selection: AgentSelection | null,
-  providers: ModelProviderDto[],
+  settings: ModelSettingsDto,
 ): "provider" | "model" | null {
   if (selection === null) return null;
-  const provider = providers.find((item) => item.id === selection.provider);
+  const provider = settings.providers.find(
+    (item) => item.id === selection.provider,
+  );
   if (provider === undefined || !isConfigured(provider)) return "provider";
-  return provider.models.some((item) => item.id === selection.modelId)
+  return selectionStatus(settings, selection)?.available === true
     ? null
     : "model";
 }
@@ -446,6 +470,9 @@ function TierCard({
   const titleId = useId();
   const slot = settings.tiers[tier];
   const inherited = tier === "medium" ? null : t`Same as medium`;
+  const medium = settings.tiers.medium;
+  const outcome = blockedOutcome(settings, (slot ?? medium)?.fallback ?? null);
+  const follows = slot === null && isBlocked(settings, medium?.primary ?? null);
 
   return (
     <section
@@ -464,8 +491,15 @@ function TierCard({
           titleId={titleId}
           selection={slot?.primary ?? null}
           empty={inherited ?? t`Choose a model`}
-          providers={settings.providers}
+          settings={settings}
           warningId={warningId}
+          tier={tier}
+          outcome={outcome}
+          followerNote={
+            tier !== "medium" && follows
+              ? (id) => <FollowerNote id={id} tier={tier} outcome={outcome} />
+              : undefined
+          }
           disabled={false}
           onClick={() => {
             onEdit("primary");
@@ -476,8 +510,11 @@ function TierCard({
           titleId={titleId}
           selection={slot?.fallback ?? null}
           empty={slot === null ? (inherited ?? t`No fallback`) : t`No fallback`}
-          providers={settings.providers}
+          settings={settings}
           warningId={undefined}
+          tier={tier}
+          outcome={null}
+          followerNote={undefined}
           disabled={slot === null}
           onClick={() => {
             onEdit("fallback");
@@ -493,8 +530,11 @@ function TierSlotButton({
   titleId,
   selection,
   empty,
-  providers,
+  settings,
   warningId,
+  tier,
+  outcome,
+  followerNote,
   disabled,
   onClick,
 }: {
@@ -502,8 +542,11 @@ function TierSlotButton({
   titleId: string;
   selection: AgentSelection | null;
   empty: string;
-  providers: ModelProviderDto[];
+  settings: ModelSettingsDto;
   warningId: string | undefined;
+  tier: ModelTier;
+  outcome: BlockedOutcome | null;
+  followerNote: ((id: string) => ReactNode) | undefined;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -514,21 +557,32 @@ function TierSlotButton({
   const provider =
     selection === null
       ? undefined
-      : providers.find((item) => item.id === selection.provider);
-  const model =
-    selection === null
-      ? null
-      : (provider?.models.find((item) => item.id === selection.modelId)?.name ??
-        selection.modelId);
+      : settings.providers.find((item) => item.id === selection.provider);
+  const status = selectionStatus(settings, selection);
   const kind =
-    warningId === undefined ? slotProblem(selection, providers) : null;
+    warningId === undefined ? slotProblem(selection, settings) : null;
   const problem =
     kind === "provider"
       ? t`The provider is not set up. Add it under Model providers.`
       : kind === "model"
         ? t`The model is not available. Choose another model.`
         : null;
-  const describedBy = [warningId, problem === null ? undefined : noteId]
+  const issue = problem === null ? (status?.issue ?? null) : null;
+  const note =
+    problem !== null ? (
+      <FieldError id={noteId}>{problem}</FieldError>
+    ) : status !== undefined && issue !== null ? (
+      <SelectionNote
+        id={noteId}
+        status={{ ...status, issue }}
+        provider={provider}
+        tier={tier}
+        outcome={outcome}
+      />
+    ) : (
+      (followerNote?.(noteId) ?? null)
+    );
+  const describedBy = [warningId, note === null ? undefined : noteId]
     .filter((id) => id !== undefined)
     .join(" ");
 
@@ -553,12 +607,13 @@ function TierSlotButton({
           <>
             <ProviderIcon provider={selection.provider} />
             <span className="truncate">
-              {model} · {t(thinkingLabels[selection.thinkingLevel])}
+              {status?.modelName ?? selection.modelId} ·{" "}
+              {t(thinkingLabels[selection.thinkingLevel])}
             </span>
           </>
         )}
       </Button>
-      {problem === null ? null : <FieldError id={noteId}>{problem}</FieldError>}
+      {note}
     </div>
   );
 }
@@ -823,7 +878,13 @@ function ModelSlot({
               }}
             >
               <SelectTrigger id={ids.level}>
-                <SelectValue placeholder={t`Choose a model`} />
+                <SelectValue
+                  placeholder={
+                    draft.model === null
+                      ? t`Choose a model`
+                      : t`Choose a thinking level`
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
                 {levelItems.map((item) => (
@@ -842,13 +903,3 @@ function ModelSlot({
     </div>
   );
 }
-
-const thinkingLabels: Record<ThinkingLevel, MessageDescriptor> = {
-  off: msg`Off`,
-  minimal: msg`Minimal`,
-  low: msg`Low`,
-  medium: msg`Medium`,
-  high: msg`High`,
-  xhigh: msg`Extra high`,
-  max: msg`Maximum`,
-};

@@ -30,6 +30,7 @@ import {
   type ProviderRef,
   type ProviderStatus,
   type ProviderTestDto,
+  type SelectionStatusDto,
   type ThinkingLevel,
   type TierSlot,
   type TierSlotDto,
@@ -44,10 +45,15 @@ import {
   KEYLESS_API_KEY,
   newEndpointId,
 } from "@/server/models/endpoints";
-import { createAgentModels, syncEndpoints } from "@/server/models/ModelRuntime";
+import {
+  createAgentModels,
+  resolveSelection,
+  syncEndpoints,
+} from "@/server/models/ModelRuntime";
 import {
   DEFAULT_PROVIDER_OPTIONS,
   type ModelSettings,
+  settingsSelections,
 } from "@/server/models/ModelSettingsStore";
 
 const TEST_PROMPT = "Reply with the word OK.";
@@ -97,7 +103,7 @@ export class ModelSettingsService {
         medium: slotDto(tiers.medium),
         large: slotDto(tiers.large),
       },
-      ready: this.#isUsable(tiers.medium?.primary, statuses.value),
+      ready: this.#isReady(tiers.medium, statuses.value),
       fallbackActive: this.deps.modelRuntime.fallback
         .all(Date.now())
         .map((active) => ({
@@ -116,6 +122,8 @@ export class ModelSettingsService {
           ),
         ),
       ],
+      selections: this.#selectionDtos(settings.value),
+      catalogRefresh: this.deps.modelRuntime.catalogRefresh.status(),
       options,
       claudeCode: await this.#claudeCodeStatus(),
     });
@@ -132,12 +140,28 @@ export class ModelSettingsService {
     return this.#claudeStatus.status;
   }
 
+  public async refreshCatalog(): Promise<
+    Result<ModelSettingsDto, ModelSettingsError>
+  > {
+    const settings = this.#read();
+    if (settings.isErr()) return err(settings.error);
+    const statuses = await this.#statuses(settings.value.endpoints);
+    if (statuses.isErr()) return err(statuses.error);
+    const configured = ModelProviderId.options.filter(
+      (id) => (statuses.value.get(id) ?? "none") !== "none",
+    );
+    if (configured.length > 0) {
+      void this.deps.modelRuntime.catalogRefresh.start(configured);
+    }
+    return this.get();
+  }
+
   public async isReady(): Promise<boolean> {
     const settings = this.#read();
     if (settings.isErr()) return false;
     const statuses = await this.#statuses(settings.value.endpoints);
     if (statuses.isErr()) return false;
-    return this.#isUsable(settings.value.tiers.medium?.primary, statuses.value);
+    return this.#isReady(settings.value.tiers.medium, statuses.value);
   }
 
   public async setTierSlot(
@@ -210,6 +234,7 @@ export class ModelSettingsService {
           force: true,
         });
       }
+      this.deps.modelRuntime.catalogs.remove(provider);
     } catch {
       return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
     }
@@ -253,6 +278,7 @@ export class ModelSettingsService {
       this.deps.modelRuntime.credentials,
       { read: () => snapshot },
       this.deps.modelRuntime.claude,
+      this.deps.modelRuntime.catalogs,
     );
     return ok(await this.#runTest(models, model, draft.key));
   }
@@ -379,6 +405,7 @@ export class ModelSettingsService {
       this.deps.modelRuntime.credentials,
       { read: () => snapshot },
       this.deps.modelRuntime.claude,
+      this.deps.modelRuntime.catalogs,
     );
     const [model] = endpointModels(endpoint);
     if (model === undefined) {
@@ -502,13 +529,10 @@ export class ModelSettingsService {
     settings: ModelSettings,
   ): Model<Api> | undefined {
     const { models } = this.deps.modelRuntime;
-    const selections = Object.values(settings.tiers).flatMap((slot) =>
-      slot === undefined ? [] : [slot.primary, slot.fallback],
-    );
-    for (const selection of selections) {
-      if (selection?.provider !== provider) continue;
-      const model = models.getModel(selection.provider, selection.modelId);
-      if (model !== undefined) return model;
+    for (const selection of settingsSelections(settings)) {
+      if (selection.provider !== provider) continue;
+      const resolved = this.#resolve(selection);
+      if (resolved?.error === null) return resolved.model;
     }
     return models
       .getModels(provider)
@@ -560,6 +584,10 @@ export class ModelSettingsService {
       signIn: PROVIDERS[id].oauth && login.success ? login.data : null,
       status,
       models: this.#modelDtos(id),
+      catalog: this.deps.modelRuntime.catalogs.dto(
+        id,
+        this.deps.modelRuntime.catalogRefresh.isChecking(id),
+      ),
     };
   }
 
@@ -573,6 +601,7 @@ export class ModelSettingsService {
       signIn: null,
       status,
       models: this.#modelDtos(id),
+      catalog: null,
     };
   }
 
@@ -587,6 +616,34 @@ export class ModelSettingsService {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  #selectionDtos(settings: ModelSettings): SelectionStatusDto[] {
+    return settingsSelections(settings).map((selection) => {
+      const resolved = this.#resolve(selection);
+      return {
+        selection,
+        modelName: resolved?.model.name ?? selection.modelId,
+        available: resolved !== undefined,
+        issue: resolved?.issue ?? null,
+      };
+    });
+  }
+
+  #resolve(selection: AgentSelection) {
+    const { models, catalogs } = this.deps.modelRuntime;
+    return resolveSelection(models, catalogs, selection);
+  }
+
+  #isReady(
+    slot: TierSlot | undefined,
+    statuses: ReadonlyMap<ProviderRef, ProviderStatus>,
+  ): boolean {
+    if (slot === undefined) return false;
+    if (this.#resolve(slot.primary)?.issue?.state === "blocked") {
+      return this.#isUsable(slot.fallback, statuses);
+    }
+    return this.#isUsable(slot.primary, statuses);
+  }
+
   #isUsable(
     selection: AgentSelection | undefined,
     statuses: ReadonlyMap<ProviderRef, ProviderStatus>,
@@ -594,10 +651,7 @@ export class ModelSettingsService {
     if (selection === undefined) return false;
     return (
       (statuses.get(selection.provider) ?? "none") !== "none" &&
-      this.deps.modelRuntime.models.getModel(
-        selection.provider,
-        selection.modelId,
-      ) !== undefined
+      this.#resolve(selection)?.error === null
     );
   }
 

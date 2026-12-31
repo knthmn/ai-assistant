@@ -40,6 +40,21 @@ When a request to the primary model of a tier fails before it returns any conten
 
 If the assistant does not answer, the server logs a warning with the reason, for example a missing credential.
 
+## Refresh the model lists
+
+The app comes with a model list for each provider. Refresh models, next to Add provider, loads the current lists of all providers that are set up. Nothing else starts a refresh. The lists are kept after a restart or an app update.
+
+- Each provider shows its own result: the new models, or why the check failed. A failed check keeps the previous list. Refresh models tries every provider again.
+- The lists of all providers except Claude (Claude Code) come from `pi.dev`. The app sends only the provider name and the version of its model library, never a key, an account or the models you chose. Built-in models stay available when a list omits them. Models that this app version cannot run are skipped and named.
+- Claude Code reports the models and thinking levels of the signed-in account. Prices and limits come from `pi.dev`, then from the built-in list. A model without them has incomplete details and cannot be chosen. A new sign-in keeps the list until the next refresh; deleting the provider deletes it.
+- OpenAI-compatible endpoints are not included. Use Load models in the endpoint.
+
+A listed model can still be unavailable to your account. The ⋯ button of a provider shows the last check and all names.
+
+A refresh never changes the models you chose. When a list no longer has a chosen model or its thinking level, Settings shows a warning, the choice stays, and you cannot choose it again elsewhere.
+
+Claude is stricter, because a name such as `opus` can move to a newer model. The choice stays on its original model while Claude Code still lists that model with the same thinking levels. Otherwise the choice is blocked: its requests fail, and the tier uses its fallback. Without a usable fallback, the tier cannot be used until you choose again.
+
 ## Claude Code
 
 The person who runs the server installs [Claude Code](https://code.claude.com/docs/en/setup) on it, for example with `npm install -g @anthropic-ai/claude-code`, or sets `CLAUDE_PATH` to the `claude` program. Settings warns when the server cannot find it. Each model request to Claude runs `claude -p`:

@@ -214,6 +214,73 @@ export const ModelDto = z.object({
 });
 export type ModelDto = z.infer<typeof ModelDto>;
 
+export const CATALOG_NAMES_MAX = 100;
+
+export const CatalogNamesDto = z.object({
+  count: z.number(),
+  names: z.array(z.string()),
+});
+export type CatalogNamesDto = z.infer<typeof CatalogNamesDto>;
+
+export const CatalogFailureType = z.enum([
+  "failed",
+  "missingCli",
+  "signIn",
+  "signInChanged",
+  "unsupported",
+]);
+export type CatalogFailureType = z.infer<typeof CatalogFailureType>;
+
+export const ModelCatalogDto = z.object({
+  source: z.enum(["pi", "claude"]),
+  checking: z.boolean(),
+  checkedAt: z.iso.datetime().nullable(),
+  empty: z.boolean(),
+  added: CatalogNamesDto,
+  skipped: CatalogNamesDto,
+  incomplete: CatalogNamesDto,
+  failure: z
+    .object({ type: CatalogFailureType, at: z.iso.datetime() })
+    .nullable(),
+});
+export type ModelCatalogDto = z.infer<typeof ModelCatalogDto>;
+
+export const SelectionIssue = z.union([
+  z.object({ state: z.literal("kept"), reason: z.literal("unlisted") }),
+  z.object({ state: z.literal("kept"), reason: z.literal("levelRemoved") }),
+  z.object({
+    state: z.literal("blocked"),
+    reason: z.literal("levelRemoved"),
+  }),
+  z.object({
+    state: z.literal("blocked"),
+    reason: z.literal("aliasMoved"),
+    alias: z.string(),
+    newModel: z.string(),
+  }),
+  z.object({
+    state: z.literal("blocked"),
+    reason: z.literal("aliasUnlisted"),
+    alias: z.string(),
+  }),
+]);
+export type SelectionIssue = z.infer<typeof SelectionIssue>;
+
+export const SelectionStatusDto = z.object({
+  selection: AgentSelection,
+  modelName: z.string(),
+  available: z.boolean(),
+  issue: SelectionIssue.nullable(),
+});
+export type SelectionStatusDto = z.infer<typeof SelectionStatusDto>;
+
+export const CatalogRefreshDto = z.object({
+  running: z.boolean(),
+  checked: z.number(),
+  total: z.number(),
+});
+export type CatalogRefreshDto = z.infer<typeof CatalogRefreshDto>;
+
 export const ModelProviderDto = z.object({
   id: ProviderRef,
   endpoint: EndpointConfig.nullable(),
@@ -222,6 +289,7 @@ export const ModelProviderDto = z.object({
   signIn: LoginProviderId.nullable(),
   status: ProviderStatus,
   models: z.array(ModelDto),
+  catalog: ModelCatalogDto.nullable(),
 });
 export type ModelProviderDto = z.infer<typeof ModelProviderDto>;
 
@@ -253,6 +321,8 @@ export const ModelSettingsDto = z.object({
   ready: z.boolean(),
   fallbackActive: z.array(FallbackStatusDto),
   providers: z.array(ModelProviderDto),
+  selections: z.array(SelectionStatusDto),
+  catalogRefresh: CatalogRefreshDto,
   options: ProviderOptions,
   claudeCode: ClaudeCodeStatusDto,
 });
