@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeftIcon, Maximize2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,8 @@ import {
 } from "@/definitions/browser.defn";
 import { client } from "@/lib/orpc";
 
-import { PageHeader } from "../-frame/PageHeader";
+import { anyUnread, useNavigationState } from "../-chat/chatSession";
+import { useCloseBrowser } from "./browserPanelState";
 
 const VIEWER_URL = `${VIEWER_PATH_PREFIX}index.html?${new URLSearchParams({
   path: VIEWER_SOCKET_PATH.slice(1),
@@ -25,7 +27,9 @@ const VIEWER_URL = `${VIEWER_PATH_PREFIX}index.html?${new URLSearchParams({
   idle_disconnect: "15",
 }).toString()}`;
 
-export function BrowserPage() {
+export function BrowserPanel({ backLabel }: { backLabel: string }) {
+  const close = useCloseBrowser();
+  const unread = anyUnread(useNavigationState());
   const { t } = useLingui();
   const status = useQuery({
     queryKey: ["browser", "status"],
@@ -99,17 +103,71 @@ export function BrowserPage() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader title={<Trans>Browser</Trans>} headingRef={heading}>
+    <section
+      aria-label={t`Browser`}
+      className="absolute inset-0 z-30 flex flex-col bg-background xl:static xl:z-auto xl:w-[calc(100%-25rem)] xl:shrink-0 xl:border-s"
+    >
+      <header className="flex h-16 shrink-0 items-center gap-1 px-1.5 md:h-12 xl:ps-4 xl:pe-3">
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-11 xl:hidden"
+          aria-label={unread ? t`${backLabel}, unread messages` : undefined}
+          onClick={close}
+        >
+          <span className="relative">
+            <ArrowLeftIcon aria-hidden className="size-5" />
+            {unread && (
+              <span
+                aria-hidden
+                className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-primary ring-2 ring-background"
+              />
+            )}
+          </span>
+          {backLabel}
+        </Button>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          data-browser-heading=""
+          className="font-semibold outline-none max-xl:sr-only"
+        >
+          <Trans>Browser</Trans>
+        </h2>
+        <span className="flex-1" />
         {shown && !idle && (
-          <p className="text-sm text-muted-foreground">
-            <Trans>
-              While the browser has focus, it receives all keys. To leave it,
-              press Ctrl+Shift+1, or click or tap outside it.
-            </Trans>
-          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-touch"
+            className="max-md:hidden"
+            aria-label={t`Full screen`}
+            onClick={() => {
+              void frame.current?.requestFullscreen().catch(() => undefined);
+            }}
+          >
+            <Maximize2Icon aria-hidden className="size-5" />
+          </Button>
         )}
-      </PageHeader>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-touch"
+          className="max-xl:hidden"
+          aria-label={t`Close browser`}
+          onClick={close}
+        >
+          <XIcon aria-hidden className="size-5" />
+        </Button>
+      </header>
+      {shown && !idle && (
+        <p className="px-4 pb-2 text-sm text-muted-foreground">
+          <Trans>
+            While the browser has focus, it receives all keys. To leave it,
+            press Ctrl+Shift+1, or click or tap outside it.
+          </Trans>
+        </p>
+      )}
       <p
         role="status"
         className={
@@ -140,6 +198,6 @@ export function BrowserPage() {
           className="min-h-0 w-full flex-1 border-0 bg-black"
         />
       )}
-    </div>
+    </section>
   );
 }

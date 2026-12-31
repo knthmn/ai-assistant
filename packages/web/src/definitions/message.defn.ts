@@ -155,5 +155,8 @@ export const ChatEventDto = z.discriminatedUnion("type", [
 ]);
 export type ChatEventDto = z.infer<typeof ChatEventDto>;
 
-export const ChatSummaryDto = z.object({ unread: z.boolean() });
+export const ChatSummaryDto = z.object({
+  mainUnread: z.boolean(),
+  threads: z.array(ThreadSummaryDto).optional(),
+});
 export type ChatSummaryDto = z.infer<typeof ChatSummaryDto>;

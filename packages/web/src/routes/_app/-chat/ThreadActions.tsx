@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMutation } from "@tanstack/react-query";
-import { ArchiveIcon, ArchiveRestoreIcon, EllipsisIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  EllipsisIcon,
+  PencilIcon,
+  SearchIcon,
+} from "lucide-react";
+import { type Ref, useRef } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,12 +21,19 @@ export function ThreadActions({
   thread,
   size = "icon-adaptive",
   onArchiveChange,
+  onRename,
+  onSearch,
+  triggerRef,
 }: {
   thread: ThreadSummaryDto;
   size?: "icon-adaptive" | "icon-touch";
   onArchiveChange?: (() => void) | undefined;
+  onRename?: (() => void) | undefined;
+  onSearch?: (() => void) | undefined;
+  triggerRef?: Ref<HTMLButtonElement> | undefined;
 }) {
   const { t } = useLingui();
+  const movesFocus = useRef(false);
   const archived = thread.archivedAt !== null;
   const archive = useMutation({
     mutationFn: () =>
@@ -40,10 +54,15 @@ export function ThreadActions({
   });
 
   return (
-    <Menu>
+    <Menu
+      onOpenChange={(open) => {
+        if (open) movesFocus.current = false;
+      }}
+    >
       <MenuTrigger
         render={
           <Button
+            ref={triggerRef}
             type="button"
             variant="ghost"
             size={size}
@@ -53,7 +72,30 @@ export function ThreadActions({
       >
         <EllipsisIcon aria-hidden />
       </MenuTrigger>
-      <MenuPopup>
+      <MenuPopup finalFocus={() => !movesFocus.current}>
+        {onRename !== undefined && (
+          <MenuItem
+            onClick={() => {
+              movesFocus.current = true;
+              onRename();
+            }}
+          >
+            <PencilIcon aria-hidden />
+            <Trans>Rename</Trans>
+          </MenuItem>
+        )}
+        {onSearch !== undefined && (
+          <MenuItem
+            className="md:hidden"
+            onClick={() => {
+              movesFocus.current = true;
+              onSearch();
+            }}
+          >
+            <SearchIcon aria-hidden />
+            <Trans>Search in this thread</Trans>
+          </MenuItem>
+        )}
         <MediaMenuItem scope={thread.id} />
         <MenuItem
           onClick={() => {

@@ -163,26 +163,6 @@ describe("ThreadService", () => {
     expect(thread.mainUnread()).toBe(true);
   });
 
-  it("reports unread in main or in an open thread", () => {
-    const thread = cradle().thread;
-    const archived = thread.create({});
-    const reply = append("old", archived.id, "assistant");
-    thread.update(archived.id, { archived: true });
-    expect(thread.anyUnread()).toBe(false);
-
-    const open = thread.create({});
-    const openReply = append("new", open.id, "assistant");
-    expect(thread.anyUnread()).toBe(true);
-    thread.markRead(open.id, openReply.id);
-    expect(thread.anyUnread()).toBe(false);
-
-    const main = append("main", "main", "assistant");
-    expect(thread.anyUnread()).toBe(true);
-    thread.markRead("main", main.id);
-    expect(thread.anyUnread()).toBe(false);
-    expect(reply.threadId).toBe(archived.id);
-  });
-
   it("does not count user messages as unread", () => {
     const thread = cradle().thread.create({});
     append("mine", thread.id);

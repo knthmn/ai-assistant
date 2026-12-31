@@ -11,11 +11,13 @@ import { useEffect, useRef } from "react";
 import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
 import { registerServiceWorker } from "@/lib/push";
 
+import { useChatCovered } from "./_app/-browser/browserPanelState";
 import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
 import { addSharedContent } from "./_app/-chat/sharedContent";
+import { useTrackedHistory } from "./_app/-frame/mainChatReturn";
 import { MobileBar } from "./_app/-frame/MobileBar";
-import { NavRail } from "./_app/-frame/NavRail";
 import { visiblePageHeading } from "./_app/-frame/pageHeading";
+import { Sidebar } from "./_app/-frame/Sidebar";
 import { useChatSummary } from "./_app/-frame/useChatSummary";
 
 export const Route = createFileRoute("/_app")({
@@ -31,7 +33,9 @@ function AppFrame() {
   const navigate = useNavigate();
   const inChat =
     useMatch({ from: "/_app/_chat", shouldThrow: false }) !== undefined;
-  const chatSummary = useChatSummary(!inChat);
+  const covered = useChatCovered();
+  useChatSummary(!inChat || covered);
+  useTrackedHistory();
   const { t, i18n } = useLingui();
   const attentionChannel = t`Messages that need attention`;
   const normalChannel = t`Other messages`;
@@ -95,11 +99,11 @@ function AppFrame() {
   }, [pathname]);
 
   return (
-    <div className="flex h-dvh bg-background md:bg-sidebar">
-      <NavRail chatSummary={chatSummary} />
-      <div className="relative flex min-w-0 flex-1 flex-col md:py-2 md:pe-2">
-        <MobileBar chatSummary={chatSummary} />
-        <main className="relative min-h-0 flex-1 bg-background md:overflow-hidden md:rounded-2xl md:border md:has-data-chat-sheets:rounded-none md:has-data-chat-sheets:border-0 md:has-data-chat-sheets:bg-transparent">
+    <div className="flex h-dvh bg-background">
+      <Sidebar />
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <MobileBar />
+        <main className="relative min-h-0 flex-1 md:overflow-hidden">
           <Outlet />
         </main>
       </div>

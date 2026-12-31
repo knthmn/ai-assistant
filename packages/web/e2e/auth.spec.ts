@@ -71,7 +71,7 @@ test.describe("Authentication", () => {
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     await expect(page).toHaveURL("/settings/general");
     await openNavigation(page);
-    await page.getByRole("link", { name: "Chat" }).click();
+    await page.getByRole("link", { name: /^Main chat/ }).click();
 
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
       "Kept draft",

@@ -6,7 +6,7 @@ order: 4
 
 # Notifications
 
-The app sends a notification for each new assistant message while the chat is not open on any device. Browsers get Web Push notifications, and the [Android app](../setup/android-app.md) gets Firebase Cloud Messaging (FCM) notifications. The chat counts as open while a signed-in browser or the app shows the chat page. A hidden tab, another page of the app or a closed app does not count.
+The app sends a notification for each new assistant message while the chat is not open on any device. Browsers get Web Push notifications, and the [Android app](../setup/android-app.md) gets Firebase Cloud Messaging (FCM) notifications. The chat counts as open while a signed-in browser or the app shows the chat page. A hidden tab, another page of the app, a chat that the Browser panel covers or a closed app does not count.
 
 ## How to use it
 

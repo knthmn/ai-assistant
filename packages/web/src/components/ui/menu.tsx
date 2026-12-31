@@ -44,7 +44,7 @@ function MenuItem({
   return (
     <MenuPrimitive.Item
       className={cn(
-        "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none select-none data-disabled:opacity-50 data-highlighted:bg-muted [&_svg]:size-4 [&_svg]:shrink-0",
+        "flex min-h-9 cursor-default pointer-coarse:min-h-11 items-center gap-2 rounded-lg px-2.5 outline-none select-none data-disabled:opacity-50 data-highlighted:bg-muted [&_svg]:size-4 [&_svg]:shrink-0",
         variant === "destructive" &&
           "text-destructive data-highlighted:bg-destructive/10",
         className,

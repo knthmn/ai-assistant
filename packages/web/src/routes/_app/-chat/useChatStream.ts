@@ -14,6 +14,7 @@ import { client, orpc } from "@/lib/orpc";
 import {
   lastStreamEnd,
   setLastStreamEnd,
+  setNavigationState,
   setReplyFailure,
   useReplyFailure,
 } from "./chatSession";
@@ -101,6 +102,10 @@ export function useChatStream(options: {
       );
     } else if (event.type === "threads") {
       queryClient.setQueryData(threadsOptions.queryKey, event.threads);
+      setNavigationState({
+        mainUnread: event.mainUnread,
+        threads: event.threads,
+      });
       setMainRead({
         unread: event.mainUnread,
         readUpToId: event.mainReadUpToId,
@@ -246,6 +251,7 @@ export function useChatStream(options: {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", reconnectNow);
       stop.abort();
+      setMainRead(undefined);
       setLastStreamEnd(Date.now());
     };
   }, [options.enabled]);

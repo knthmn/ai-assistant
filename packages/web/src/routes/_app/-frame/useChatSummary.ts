@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import type { ChatSummaryDto } from "@/definitions/message.defn";
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { client } from "@/lib/orpc";
 
+import { setNavigationState } from "../-chat/chatSession";
 import { RECONNECT_DELAY_MS, STALL_TIMEOUT_MS } from "../-chat/useChatStream";
 
 function wait(ms: number, signal: AbortSignal) {
@@ -17,9 +18,7 @@ function wait(ms: number, signal: AbortSignal) {
   });
 }
 
-export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
-  const [summary, setSummary] = useState<ChatSummaryDto>();
-
+export function useChatSummary(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const stop = new AbortController();
@@ -32,6 +31,7 @@ export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
         };
         stop.signal.addEventListener("abort", abortAttempt);
         let watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
+        let threads: readonly ThreadSummaryDto[] | undefined;
         try {
           const events = await client.chat.summary(undefined, {
             signal: attempt.signal,
@@ -39,10 +39,13 @@ export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
           for await (const event of events) {
             clearTimeout(watchdog);
             watchdog = setTimeout(abortAttempt, STALL_TIMEOUT_MS);
-            setSummary(event);
+            threads = event.threads ?? threads;
+            if (threads !== undefined) {
+              setNavigationState({ mainUnread: event.mainUnread, threads });
+            }
           }
         } catch {
-          setSummary(undefined);
+          if (stop.signal.aborted) return;
         } finally {
           clearTimeout(watchdog);
           stop.signal.removeEventListener("abort", abortAttempt);
@@ -54,9 +57,6 @@ export function useChatSummary(enabled: boolean): ChatSummaryDto | undefined {
     void listen();
     return () => {
       stop.abort();
-      setSummary(undefined);
     };
   }, [enabled]);
-
-  return enabled ? summary : undefined;
 }

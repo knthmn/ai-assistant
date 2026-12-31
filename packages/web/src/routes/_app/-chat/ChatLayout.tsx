@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Outlet,
@@ -11,7 +12,10 @@ import { useEffect, useRef } from "react";
 import { MAIN_THREAD } from "@/definitions/thread.defn";
 import { clearShownNotifications, pushSupport } from "@/lib/push";
 
-import { SPLIT_CHAT_QUERY } from "../-frame/breakpoints";
+import { BrowserPanel } from "../-browser/BrowserPanel";
+import { useBrowserOpen, useChatCovered } from "../-browser/browserPanelState";
+import { visiblePageHeading } from "../-frame/pageHeading";
+import { useSidebarCollapsed } from "../-frame/sidebarState";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
@@ -25,7 +29,7 @@ import {
 import { StreamContext } from "./streamContext";
 import { threadMessages } from "./threadData";
 import { useChatStream } from "./useChatStream";
-import { useMediaQuery } from "./useMediaQuery";
+import { useSplitChat } from "./useSplitChat";
 
 const MAIN_VIEW = { kind: "main" } as const;
 
@@ -36,9 +40,13 @@ function isChatPath(pathname: string) {
 }
 
 export function ChatLayout() {
+  const { t } = useLingui();
   const mainMatch = useMatch({ from: "/_app/_chat/", shouldThrow: false });
   const panelOpen = mainMatch === undefined;
-  const split = useMediaQuery(SPLIT_CHAT_QUERY);
+  const browserOpen = useBrowserOpen();
+  const covered = useChatCovered();
+  const split = useSplitChat();
+  const collapsed = useSidebarCollapsed();
   const threads = useQuery(threadsOptions);
   const main = useInfiniteQuery(messagesOptions(MAIN_THREAD));
   const mainMessages = threadMessages(main.data);
@@ -48,7 +56,7 @@ export function ChatLayout() {
       mainMessages.at(-1)?.id,
       ...(threads.data ?? []).map((entry) => entry.lastMessageId),
     ]),
-    enabled: main.data !== undefined && !threads.isPending,
+    enabled: main.data !== undefined && !threads.isPending && !covered,
   });
 
   const media = useSearch({
@@ -105,8 +113,18 @@ export function ChatLayout() {
     target?.focus();
   }, [pathname, panelOpen, openingMessage]);
 
+  const previousBrowser = useRef(browserOpen);
   useEffect(() => {
-    if (pushSupport() === "unsupported") return;
+    if (previousBrowser.current === browserOpen) return;
+    previousBrowser.current = browserOpen;
+    const focused = document.activeElement;
+    if (browserOpen || focused === null || focused === document.body) {
+      visiblePageHeading()?.focus();
+    }
+  }, [browserOpen]);
+
+  useEffect(() => {
+    if (covered || pushSupport() === "unsupported") return;
     function clear() {
       if (document.visibilityState === "visible") {
         void clearShownNotifications().catch(() => undefined);
@@ -117,20 +135,20 @@ export function ChatLayout() {
     return () => {
       document.removeEventListener("visibilitychange", clear);
     };
-  }, []);
+  }, [covered]);
 
   return (
     <StreamContext value={stream}>
       <MediaViewerContext value={mediaControls.open}>
-        <div
-          ref={rootRef}
-          data-chat-sheets=""
-          className="flex h-full split:gap-2"
-        >
+        <div ref={rootRef} data-chat-sheets="" className="relative flex h-full">
           <div
+            inert={covered}
             className={cn(
               "min-w-0 flex-1",
-              panelOpen ? "hidden split:flex" : "flex",
+              panelOpen ? "hidden" : "flex",
+              panelOpen &&
+                !browserOpen &&
+                (collapsed ? "split-collapsed:flex" : "split:flex"),
             )}
           >
             <ChatPane
@@ -140,9 +158,19 @@ export function ChatLayout() {
             />
           </div>
           {panelOpen && (
-            <div className="flex min-w-0 flex-1">
+            <div
+              inert={covered}
+              className={cn(
+                "flex min-w-0 flex-1",
+                !browserOpen &&
+                  (collapsed ? "split-collapsed:border-s" : "split:border-s"),
+              )}
+            >
               <Outlet />
             </div>
+          )}
+          {browserOpen && (
+            <BrowserPanel backLabel={panelOpen ? t`Back` : t`Main chat`} />
           )}
         </div>
         <MediaViewer

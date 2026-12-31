@@ -9,7 +9,7 @@ const PALETTE_CLASS =
   /(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|outline|from|via|to|fill|stroke|decoration|divide|shadow|placeholder|caret|accent)-(?:(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d{2,3}|black|white)(?:\/\d+)?(?![\w-])/g;
 
 const ALLOWED = new Map([
-  ["routes/_app/-browser/BrowserPage.tsx", ["bg-black"]],
+  ["routes/_app/-browser/BrowserPanel.tsx", ["bg-black"]],
 ]);
 
 function sourceFiles(dir: string): string[] {

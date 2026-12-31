@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { EventPublisher, eventIterator } from "@orpc/server";
 import * as z from "zod";
 
@@ -300,8 +302,8 @@ export const chatRouter = {
       const { chatEvents, auth, thread } = context.cradle;
       const openedAt = Date.now();
       const signals = subscribeSignals(chatEvents, signal);
-      function summary(): ChatSummaryDto {
-        return { unread: thread.anyUnread() };
+      function summary() {
+        return { mainUnread: thread.mainUnread(), threads: thread.list({}) };
       }
       let last = summary();
       try {
@@ -318,10 +320,10 @@ export const chatRouter = {
             continue;
           }
           const next = summary();
-          if (event === "heartbeat" || next.unread !== last.unread) {
-            last = next;
-            yield next;
-          }
+          const changed = !isDeepStrictEqual(next, last);
+          last = next;
+          if (changed) yield next;
+          else if (event === "heartbeat") yield { mainUnread: next.mainUnread };
         }
       } finally {
         await signals.close();

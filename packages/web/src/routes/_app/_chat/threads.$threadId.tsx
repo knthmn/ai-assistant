@@ -2,13 +2,12 @@ import { msg } from "@lingui/core/macro";
 import { createFileRoute } from "@tanstack/react-router";
 import * as z from "zod";
 
-import { getI18n } from "@/lib/lingui";
-
 import { ChatPane } from "../-chat/ChatPane";
+import { chatTitle } from "../-chat/chatTitle";
 
 export const Route = createFileRoute("/_app/_chat/threads/$threadId")({
-  head: () => ({
-    meta: [{ title: getI18n()._(msg`Thread · AI Assistant`) }],
+  head: ({ match }) => ({
+    meta: [{ title: chatTitle(match.search, msg`Thread · AI Assistant`) }],
   }),
   params: {
     parse: ({ threadId }) => ({ threadId: threadId.toLowerCase() }),

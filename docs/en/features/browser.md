@@ -6,15 +6,15 @@ order: 13
 
 # Browser
 
-The assistant's machine has a real Chromium browser with a screen. The assistant uses it for websites that need JavaScript, a login or clicks. You can watch the same window on the Browser page and use it yourself, for example for a CAPTCHA or a second factor.
+The assistant's machine has a real Chromium browser with a screen. The assistant uses it for websites that need JavaScript, a login or clicks. You can watch the same window in the Browser panel and use it yourself, for example for a CAPTCHA or a second factor.
 
 ## How to use it
 
 Ask the assistant to do something on a website, for example "Book a table at this restaurant for Friday."
 
-When a site needs a person, the assistant sends you a message that says what to do in the browser. Then it waits. Open the Browser page, select Show the browser, do the step and tell the assistant in the chat when you are done. The assistant does not use the browser until you reply.
+When a site needs a person, the assistant sends you a message that says what to do in the browser. Then it waits. Select **Browser** in the sidebar, or in the menu on a phone, then select Show the browser, do the step and tell the assistant in the chat when you are done. The assistant does not use the browser until you reply.
 
-The page says the browser is not running until the assistant uses it. The page never starts the machine. The clipboard works through the viewer's side panel only. The side panel also has the on-screen keyboard for phones. The viewer takes all keys while it has focus. Ctrl+Shift+1 moves focus back to the page. The screen is 1280x800 and the page scales it.
+The panel opens next to the chat on a wide screen and over the chat on a smaller one. When you close it, you are back in the chat. While the panel covers the chat, new messages still send notifications, and the back button has a dot when messages are unread. The panel says the browser is not running until the assistant uses it. It never starts the machine. The clipboard works through the viewer's side panel only. The side panel also has the on-screen keyboard for phones. The viewer takes all keys while it has focus. Ctrl+Shift+1 moves focus back to the panel. The screen is 1280x800 and the panel scales it.
 
 ## How it works
 

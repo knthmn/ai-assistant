@@ -5,6 +5,7 @@ import {
   type MessageQuoteDto,
   quoteExcerpt,
 } from "@/definitions/message.defn";
+import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
 import type { PendingMessage } from "./usePendingMessages";
 
@@ -292,6 +293,35 @@ export function useReplyFailure(): string | undefined {
   );
 }
 
+export type NavigationState = {
+  mainUnread: boolean;
+  threads: readonly ThreadSummaryDto[];
+};
+
+const navigationState = new ValueStore<NavigationState | undefined>(undefined);
+
+export function setNavigationState(state: NavigationState | undefined) {
+  navigationState.set(state);
+}
+
+export function useNavigationState(): NavigationState | undefined {
+  return useSyncExternalStore(
+    navigationState.subscribe,
+    () => navigationState.get(),
+    () => navigationState.empty,
+  );
+}
+
+export function anyUnread(state: NavigationState | undefined): boolean {
+  return (
+    state !== undefined &&
+    (state.mainUnread ||
+      state.threads.some(
+        (thread) => thread.unread && thread.archivedAt === null,
+      ))
+  );
+}
+
 let streamEndedAt: number | undefined;
 
 let composerFocusPending = false;
@@ -356,6 +386,7 @@ export function clearChatSession() {
   selections.clear();
   selectionTokens.clear();
   setReplyFailure(undefined);
+  setNavigationState(undefined);
   streamEndedAt = undefined;
   scrollPositions.clear();
   bottomInsets.clear();

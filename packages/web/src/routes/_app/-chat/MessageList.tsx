@@ -239,6 +239,7 @@ export function MessageList({
   ]);
 
   function syncScrollState(scroller: HTMLElement) {
+    if (scroller.clientHeight === 0) return;
     const distance =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     nearBottom.current = distance < NEAR_BOTTOM_PX;
@@ -331,6 +332,7 @@ export function MessageList({
   }, [hasOlder, olderFailed, onLoadOlder]);
 
   function savePosition(scroller: HTMLElement) {
+    if (scroller.clientHeight === 0) return;
     scrollPositions.set(
       scrollKey,
       readScrollPosition(scroller, nearBottom.current),

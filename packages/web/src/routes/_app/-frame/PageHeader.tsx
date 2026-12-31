@@ -1,29 +1,20 @@
 import { Link, type LinkProps, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, type Ref, type UIEvent, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 
 export function PageHeader({
   title,
   headingId,
-  headingRef,
-  raised = false,
   wide = false,
   children,
 }: {
   title: ReactNode;
   headingId?: string;
-  headingRef?: Ref<HTMLHeadingElement>;
-  raised?: boolean;
   wide?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <header
-      className={cn(
-        "relative z-10 bg-background pt-2.5 pb-3 transition-shadow duration-150 md:pt-6 md:pb-4",
-        raised && "shadow-bar",
-      )}
-    >
+    <header className="bg-background pt-2.5 pb-3 md:pt-6">
       <div
         className={cn(
           "mx-auto flex flex-col gap-3 px-4 md:px-6",
@@ -32,7 +23,6 @@ export function PageHeader({
       >
         <h1
           id={headingId}
-          ref={headingRef}
           tabIndex={-1}
           className="flex min-h-11 items-center ps-14 text-xl font-semibold text-balance outline-none md:min-h-0 md:ps-0 md:text-2xl"
         >
@@ -52,8 +42,11 @@ export function PageTabs({
   children: ReactNode;
 }) {
   return (
-    <nav aria-label={label} className="-m-1 overflow-x-auto p-1">
-      <ul className="inline-flex gap-1 rounded-xl bg-muted p-1">{children}</ul>
+    <nav
+      aria-label={label}
+      className="-mx-4 overflow-x-auto border-b px-4 md:mx-0 md:px-0"
+    >
+      <ul className="flex gap-4 sm:gap-5">{children}</ul>
     </nav>
   );
 }
@@ -69,7 +62,7 @@ export function PageTab({
     <li>
       <Link
         to={to}
-        className="flex h-10 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap text-muted-foreground focus-ring transition-[background-color,box-shadow,color] duration-100 outline-none hover:text-foreground data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-sm md:h-8"
+        className="flex h-11 items-center border-b-2 border-transparent text-sm whitespace-nowrap text-muted-foreground focus-ring outline-none hover:text-foreground focus-visible:ring-inset data-[status=active]:border-primary data-[status=active]:font-semibold data-[status=active]:text-foreground md:pointer-fine:h-10"
       >
         {children}
       </Link>
@@ -90,33 +83,13 @@ export function TabbedPage({
 }) {
   const headingId = useId();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [scrolled, setScrolled] = useState(false);
-  const [scrolledPath, setScrolledPath] = useState(pathname);
-  if (scrolledPath !== pathname) {
-    setScrolledPath(pathname);
-    setScrolled(false);
-  }
-
-  function handleScroll(event: UIEvent<HTMLElement>) {
-    setScrolled(event.currentTarget.scrollTop > 0);
-  }
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        title={title}
-        headingId={headingId}
-        raised={scrolled}
-        wide={wide}
-      >
+      <PageHeader title={title} headingId={headingId} wide={wide}>
         {tabs}
       </PageHeader>
-      <PageBody
-        key={pathname}
-        labelledBy={headingId}
-        wide={wide}
-        onScroll={handleScroll}
-      >
+      <PageBody key={pathname} labelledBy={headingId} wide={wide}>
         {children}
       </PageBody>
     </div>
@@ -126,18 +99,15 @@ export function TabbedPage({
 function PageBody({
   labelledBy,
   wide,
-  onScroll,
   children,
 }: {
   labelledBy: string;
   wide: boolean;
-  onScroll: (event: UIEvent<HTMLElement>) => void;
   children: ReactNode;
 }) {
   return (
     <section
       aria-labelledby={labelledBy}
-      onScroll={onScroll}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className="min-h-0 flex-1 overflow-y-auto focus-ring outline-none focus-visible:ring-inset"

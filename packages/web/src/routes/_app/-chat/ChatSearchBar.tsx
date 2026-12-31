@@ -17,9 +17,11 @@ import type { ChatSearch } from "./chatSearch";
 export function ChatSearchButton({
   search,
   label,
+  className,
 }: {
   search: ChatSearch;
   label: string;
+  className?: string;
 }) {
   const { start, buttonRef } = search;
   return (
@@ -28,7 +30,7 @@ export function ChatSearchButton({
       type="button"
       variant="ghost"
       size="icon-touch"
-      className="shrink-0"
+      className={cn("shrink-0", className)}
       aria-label={label}
       onClick={start}
     >

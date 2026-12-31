@@ -26,6 +26,11 @@ import {
 import { canShareText, isShareCancel, shareText } from "@/lib/fileActions";
 import { client, orpc } from "@/lib/orpc";
 
+import { useChatCovered } from "../-browser/browserPanelState";
+import {
+  ThreadSwitcher,
+  useTitleSwitchesThreads,
+} from "../-frame/ThreadSwitcher";
 import { AgentStatusPill } from "./AgentStatusPill";
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
@@ -62,7 +67,6 @@ import {
   threadMessages,
   visiblePending,
 } from "./threadData";
-import { ThreadsButton } from "./ThreadsButton";
 import { ThreadTitle } from "./ThreadTitle";
 import { useAttachments } from "./useAttachments";
 import { usePageVisible } from "./usePageVisible";
@@ -84,7 +88,15 @@ export function ChatPane({
   const router = useRouter();
   const chatKey = viewKey(view);
   const currentRef = viewRef(view);
-  const pageVisible = usePageVisible();
+  const tabVisible = usePageVisible();
+  const covered = useChatCovered();
+  const pageVisible = tabVisible && !covered;
+  const titleSwitches = useTitleSwitchesThreads(false);
+  const [renaming, setRenaming] = useState(false);
+  const actionsRef = useRef<HTMLButtonElement>(null);
+  const focusActions = useCallback(() => {
+    actionsRef.current?.focus();
+  }, []);
 
   const threads = useQuery(threadsOptions);
   const allThreads = threads.data ?? [];
@@ -162,7 +174,14 @@ export function ChatPane({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const search = useChatSearch(currentRef);
-  const { jumped } = search;
+  const { jumped, buttonRef: searchReturnRef } = search;
+  const setActionsRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      actionsRef.current = node;
+      searchReturnRef(node);
+    },
+    [searchReturnRef],
+  );
   const searchJump =
     focusMessageId === undefined ? search.jumpTarget : undefined;
   const focusTarget = focusMessageId ?? searchJump;
@@ -348,15 +367,15 @@ export function ChatPane({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {!inPanel && (
+      {!inPanel && (selection.active || search.open) && (
         <h1 tabIndex={-1} className="sr-only">
-          <Trans>Chat</Trans>
+          <Trans>Main chat</Trans>
         </h1>
       )}
       {selection.active ? (
         <SelectionBar
           count={selectedList.length}
-          className={inPanel ? undefined : "ps-16 md:ps-1"}
+          className={inPanel ? undefined : "ps-16 md:ps-3"}
           onCancel={selection.leave}
           onCopy={copySelection}
           onMove={
@@ -379,25 +398,38 @@ export function ChatPane({
         <ChatSearchBar
           search={search}
           label={inPanel ? t`Search in this thread` : t`Search in the chat`}
-          className={inPanel ? undefined : "ps-16 md:ps-1"}
+          className={inPanel ? undefined : "ps-16 md:ps-3"}
         />
       ) : inPanel ? (
         <PanelHeader
           closeLabel={t`Close thread`}
+          phoneOnlyClose
           actions={
             summary !== undefined && (
               <>
                 <ChatSearchButton
                   search={search}
                   label={t`Search in this thread`}
+                  className="max-md:hidden"
                 />
-                <ThreadActions thread={summary} size="icon-touch" />
+                <ThreadActions
+                  thread={summary}
+                  size="icon-touch"
+                  triggerRef={setActionsRef}
+                  onRename={() => {
+                    setRenaming(true);
+                  }}
+                  onSearch={search.start}
+                />
               </>
             )
           }
         >
           <EditableTitle
             thread={summary}
+            editing={renaming}
+            onEditingChange={setRenaming}
+            focusActions={focusActions}
             fallback={
               view.kind === "new" ? (
                 <ThreadTitle title="" />
@@ -420,12 +452,25 @@ export function ChatPane({
         </PanelHeader>
       ) : (
         <header
-          className={cn(CHAT_HEADER_CLASS, "justify-between ps-16 md:ps-1")}
+          className={cn(CHAT_HEADER_CLASS, "justify-between ps-16 md:ps-3")}
         >
-          <AgentStatusPill className="md:ms-2" />
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1
+              tabIndex={-1}
+              className="min-w-0 truncate font-semibold outline-none"
+            >
+              {titleSwitches ? (
+                <ThreadSwitcher>
+                  <Trans>Main chat</Trans>
+                </ThreadSwitcher>
+              ) : (
+                <Trans>Main chat</Trans>
+              )}
+            </h1>
+            <AgentStatusPill className="shrink-0" />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
             <ChatSearchButton search={search} label={t`Search in the chat`} />
-            <ThreadsButton threads={allThreads} />
             <ChatActions />
           </div>
         </header>
