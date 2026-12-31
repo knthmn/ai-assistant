@@ -72,9 +72,12 @@ function seedThread(title: string) {
 
 async function openThreadList(page: Page) {
   await openNavigation(page);
-  await page.getByRole("link", { name: "All threads" }).click();
-  await expect(page).toHaveURL("/threads");
-  return page.getByRole("navigation", { name: "Threads" });
+  return page.getByRole("region", { name: "Threads" });
+}
+
+async function openPhoneSwitcher(page: Page, title: string) {
+  if (!isPhone(page)) return;
+  await page.getByRole("heading", { name: title }).getByRole("button").click();
 }
 
 function threadComposer(page: Page) {
@@ -97,11 +100,8 @@ test.describe("Chat threads", () => {
     await page.goto("/");
     await waitForHydration(page);
 
-    await openThreadList(page);
-    await page
-      .getByRole("main")
-      .getByRole("link", { name: "New thread" })
-      .click();
+    const list = await openThreadList(page);
+    await list.getByRole("link", { name: "New thread" }).click();
     await sendInThread(page, "Plan the trip");
 
     await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
@@ -147,11 +147,6 @@ test.describe("Chat threads", () => {
     await waitForHydration(page);
 
     const list = await openThreadList(page);
-    await expect(
-      page
-        .getByRole("main")
-        .getByRole("heading", { name: "Threads", exact: true }),
-    ).toBeFocused();
     await list.getByRole("link", { name: new RegExp(title) }).click();
     await expect(page.getByRole("heading", { name: title })).toBeFocused();
     await returnToMainChat(page);
@@ -511,10 +506,10 @@ test.describe("Chat threads", () => {
     await list.getByRole("link", { name: new RegExp(title) }).click();
     await expect(page.getByText("A reply you have not seen")).toBeVisible();
     await returnToMainChat(page);
-    await openThreadList(page);
+    const sidebar = await openThreadList(page);
 
     await expect(
-      list.getByRole("link", { name: title, exact: true }),
+      sidebar.getByRole("link", { name: title, exact: true }),
     ).toBeVisible();
   });
 
@@ -530,6 +525,321 @@ test.describe("Chat threads", () => {
       list.getByRole("link", { name: new RegExp(title) }),
     ).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
+  });
+});
+
+test.describe("Thread navigation", () => {
+  const ids: string[] = [];
+  function addThread(title: string) {
+    const id = seedThread(title);
+    ids.push(id);
+    return id;
+  }
+
+  test.afterEach(() => {
+    const database = openDatabase();
+    try {
+      const messages = database.prepare(
+        "delete from message where thread_id = ?",
+      );
+      const threads = database.prepare("delete from chat_thread where id = ?");
+      for (const id of ids.splice(0)) {
+        messages.run(id);
+        threads.run(id);
+      }
+    } finally {
+      database.close();
+    }
+  });
+
+  test("keeps a newly read thread in place until leaving it", async ({
+    page,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const older = `Earlier ${tag}`;
+    const latest = `Latest ${tag}`;
+    seedMessage("First reply", addThread(older));
+    seedMessage("Next reply", addThread(latest));
+    await page.goto("/");
+    await waitForHydration(page);
+    const list = await openThreadList(page);
+    await list.getByRole("link", { name: `${latest} Unread` }).click();
+    const heading = page.getByRole("heading", { name: latest });
+    await expect(heading).toBeFocused();
+    await openPhoneSwitcher(page, latest);
+    await expect(
+      list.getByRole("link", { name: latest, exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    const pair = list.getByRole("link", { name: new RegExp(tag) });
+    await expect(pair).toHaveText([latest, older]);
+    await page.keyboard.press("Escape");
+    await returnToMainChat(page);
+    await openNavigation(page);
+    await expect(pair).toHaveText([older, latest]);
+  });
+
+  for (const viewport of [
+    { width: 1280, height: 600 },
+    { width: 844, height: 390 },
+  ]) {
+    test(`shortened titles stay inside the scrolling list at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      const tag = randomUUID().slice(0, 8);
+      const prefix = `Travel plans for the summer holidays ${tag}`;
+      const title = `${prefix} north`;
+      addThread(title);
+      addThread(`${prefix} south`);
+      for (let i = 0; i < 42; i++) addThread(`Trip ${tag} ${String(i)}`);
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await waitForHydration(page);
+      const list = await openThreadList(page);
+      const row = list.getByRole("link", { name: title, exact: true });
+      await expect(row.getByText(/… north$/)).toBeAttached();
+      await expect(row).not.toBeInViewport();
+      const height = () =>
+        page.evaluate(() => document.documentElement.scrollHeight);
+      expect(await height()).toBeLessThanOrEqual(viewport.height);
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toBeInViewport({ ratio: 0.99 });
+      expect(await height()).toBeLessThanOrEqual(viewport.height);
+    });
+  }
+
+  test("uses the keyboard to find and rename a thread, preserving rejected input", async ({
+    page,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const common = `Survey ${tag} for the neighbourhood garden and the footpath by the new housing development `;
+    const before = `${common}latest`;
+    const after = `Revised ${tag}`;
+    for (let i = 0; i < 43; i++) addThread(`${common}${String(i)}`);
+    addThread(before);
+    await page.goto("/");
+    await waitForHydration(page);
+    const list = await openThreadList(page);
+    const search = list.getByRole("searchbox", {
+      name: "Find a thread by title",
+    });
+    await search.fill(tag);
+    const rows = list.getByRole("list").getByRole("link");
+    await expect(rows).toHaveCount(44);
+    await search.press("ArrowDown");
+    await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(search).toBeFocused();
+    await search.press("ArrowDown");
+    await page.keyboard.press("End");
+    await expect(rows.last()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(rows.nth(42)).toBeFocused();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Tab");
+    const trigger = list.getByRole("button", {
+      name: `Actions for ${before}`,
+    });
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await expect(page.getByRole("menu").getByText(before)).toBeVisible();
+    await page.getByRole("menuitem", { name: "Rename" }).press("Enter");
+    const title = list.getByRole("textbox", { name: "Thread title" });
+    await expect(title).toBeFocused();
+    await title.fill("Discard this edit");
+    await title.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: "Rename" }).press("Enter");
+    await title.fill("x".repeat(101));
+    await title.press("Enter");
+    await expect(title).toHaveValue("x".repeat(101));
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    await list.getByRole("button", { name: "Cancel" }).click();
+    await expect(trigger).toBeFocused();
+    await trigger.press("Enter");
+    await page.getByRole("menuitem", { name: "Rename" }).press("Enter");
+    await title.fill(after);
+    await page.route("**/api/rpc/chat/updateThread", (route) => route.abort(), {
+      times: 1,
+    });
+    await title.press("Enter");
+    await expect(list.getByText("Could not rename the thread.")).toBeVisible();
+    await expect(title).toHaveValue(after);
+    await list
+      .getByRole("button", { name: `Actions for ${common}42`, exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(title).toHaveValue(`${common}42`);
+    await title.press("Escape");
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(title).toHaveValue(after);
+    await list.getByRole("button", { name: "Try again" }).click();
+    await expect(
+      list.getByRole("button", { name: `Actions for ${after}` }),
+    ).toBeFocused();
+    await expect(list.getByRole("link", { name: after })).toBeVisible();
+    await list
+      .getByRole("button", { name: `Actions for ${after}` })
+      .press("Enter");
+    await page.getByRole("menuitem", { name: "Rename" }).press("Enter");
+    await title.fill(`Final ${tag}`);
+    await search.focus();
+    await expect(
+      list.getByRole("link", { name: `Final ${tag}` }),
+    ).toBeVisible();
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(
+      search
+        .or(list.getByRole("link", { name: "New thread" }))
+        .and(page.locator(":focus")),
+    ).toHaveCount(1);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  });
+
+  test("recovers a rename that failed after leaving the title dropdown", async ({
+    page,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const before = `Project ${tag}`;
+    const after = `Next project ${tag}`;
+    const id = addThread(before);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/threads/${id}`);
+    await waitForHydration(page);
+    const toggle = page
+      .getByRole("heading", { name: before })
+      .getByRole("button");
+    const list = page.getByRole("region", { name: "Threads" });
+    const trigger = list.getByRole("button", { name: `Actions for ${before}` });
+    const rename = page.getByRole("menuitem", { name: "Rename" });
+    const input = list.getByRole("textbox", { name: "Thread title" });
+    await toggle.click();
+    await trigger.click();
+    await rename.click();
+    await input.fill(after);
+    await page.route(
+      "**/api/rpc/chat/updateThread",
+      async (route) => {
+        await list.waitFor({ state: "hidden" });
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    await input.blur();
+    await toggle.click();
+    await expect(
+      page.getByText(
+        "Could not rename the thread. Choose Rename in the thread list to try again.",
+      ),
+    ).toBeVisible();
+    await toggle.click();
+    await trigger.click();
+    await rename.click();
+    await expect(input).toHaveValue(after);
+    await expect(list.getByRole("button", { name: "Try again" })).toBeVisible();
+    await list.getByRole("button", { name: "Cancel" }).click();
+    await expect(trigger).toBeFocused();
+  });
+
+  test("archives from a row, offers Undo and restores from the archive", async ({
+    page,
+  }) => {
+    const title = `Archive in place ${randomUUID().slice(0, 8)}`;
+    const next = `Next ${randomUUID().slice(0, 8)}`;
+    addThread(next);
+    addThread(title);
+    await page.goto("/");
+    await waitForHydration(page);
+    const list = await openThreadList(page);
+    const trigger = list.getByRole("button", { name: `Actions for ${title}` });
+    const archive = page.getByRole("menuitem", {
+      name: "Archive",
+      exact: true,
+    });
+    await trigger.click();
+    await archive.click();
+    await expect(trigger).toBeHidden();
+    await expect(list.getByRole("link", { name: next })).toBeFocused();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    await archive.click();
+    await expect(trigger).toBeHidden();
+    await list.getByRole("button", { name: /Archived threads/ }).click();
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Unarchive" }).click();
+    await expect(trigger).toBeHidden();
+    await list.getByRole("button", { name: /Back to open threads/ }).click();
+    await expect(trigger).toBeVisible();
+    await expect(page).toHaveURL("/");
+  });
+
+  test("Back from row media returns to the chat, not the phone menu", async ({
+    page,
+  }) => {
+    const title = `Trip ${randomUUID().slice(0, 8)}`;
+    const id = addThread(title);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await waitForHydration(page);
+    const list = await openThreadList(page);
+    async function openMediaAndGoBack() {
+      await list.getByRole("button", { name: `Actions for ${title}` }).click();
+      await page
+        .getByRole("menuitem", { name: "Media, links and docs" })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`scope=${id}`));
+      await page.goBack();
+      await expect(list).toBeHidden();
+    }
+    await openMediaAndGoBack();
+    await expect(page).toHaveURL("/");
+    await openNavigation(page);
+    await list.getByRole("link", { name: title }).click();
+    await openPhoneSwitcher(page, title);
+    await openMediaAndGoBack();
+    await expect(page).toHaveURL(`/threads/${id}`);
+  });
+
+  test("opens the selected row’s links without opening that chat", async ({
+    page,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const title = `Travel ${tag}`;
+    const id = addThread(title);
+    const url = `https://example.com/${tag}`;
+    await page.goto(`/threads/${id}`);
+    await waitForHydration(page);
+    await sendInThread(page, `Check [travel options](${url})`);
+    await expect(
+      page
+        .getByRole("region", { name: "Thread messages" })
+        .getByText(/travel options/),
+    ).toBeVisible();
+    await returnToMainChat(page);
+    await expect(page).toHaveURL("/");
+    const list = await openThreadList(page);
+    await list.getByRole("button", { name: `Actions for ${title}` }).click();
+    await page.getByRole("menuitem", { name: "Media, links and docs" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Media, links and docs" }),
+    ).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`scope=${id}`));
+    await page.getByRole("tab", { name: "Links" }).click();
+    await expect(
+      page.getByRole("tabpanel").getByRole("link", { name: /travel options/ }),
+    ).toHaveAttribute("href", url);
+    await page
+      .getByRole("link", { name: /^(Close media|Back to chat)/ })
+      .click();
+    await expect(page).toHaveURL("/");
+    await expect(
+      page.getByRole("heading", { name: "Main chat" }),
+    ).toBeFocused();
   });
 });
 
@@ -888,7 +1198,7 @@ test.describe("Going back on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   for (const way of ["arrow", "system Back"]) {
-    test(`goes to main from a thread in the full list with the ${way}`, async ({
+    test(`goes to main from a thread in the sidebar with the ${way}`, async ({
       page,
     }) => {
       const title = `Listed ${randomUUID().slice(0, 8)}`;

@@ -41,7 +41,7 @@ export function SidebarNav({ onLinkClick, replace = false }: NavProps) {
   return (
     <nav
       aria-label={t`Main`}
-      className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&>section]:min-h-64"
+      className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 max-md:has-[[data-thread-input]]:[&>:not(section)]:hidden [&>section]:min-h-64"
     >
       <MainChatLink onLinkClick={onLinkClick} replace={replace} />
       <Link
