@@ -7,9 +7,10 @@ import { PlusIcon, SpoolIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { ThreadMark, useWorkingThreads } from "../-chat/AgentLiveStatus";
 import { useNavigationState } from "../-chat/chatSession";
 import { threadsOptions } from "../-chat/chatView";
-import { ThreadTitle, UnreadDot } from "../-chat/ThreadTitle";
+import { ThreadTitle } from "../-chat/ThreadTitle";
 import { NAV_ROW_CLASS, type NavLinkClick } from "./navItems";
 
 const SKELETON_WIDTHS = ["w-3/4", "w-1/2", "w-2/3"];
@@ -22,6 +23,7 @@ export function ThreadNav({
   replace?: boolean;
 }) {
   const { t } = useLingui();
+  const working = useWorkingThreads();
   const loaded = useQuery({ ...threadsOptions, enabled: false });
   const threads = useNavigationState()?.threads ?? loaded.data;
   const open = threads?.filter((thread) => thread.archivedAt === null) ?? [];
@@ -50,7 +52,10 @@ export function ThreadNav({
               >
                 <ThreadTitle title={thread.title} />
               </span>
-              {thread.unread && <UnreadDot />}
+              <ThreadMark
+                working={working.has(thread.id)}
+                unread={thread.unread}
+              />
             </Link>
           </li>
         ))}

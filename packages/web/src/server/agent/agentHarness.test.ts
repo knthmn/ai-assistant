@@ -7,11 +7,13 @@ import {
   createModels,
   fauxAssistantMessage,
   fauxProvider,
+  fauxToolCall,
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
 import {
   type ConversationId,
   defineExtension,
+  defineTool,
   Harness,
   section,
   MemoryStorage,
@@ -19,9 +21,11 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { type Logger, pino } from "pino";
+import { Type } from "typebox";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createAgentHarness } from "@/server/agent/agentHarness";
+import { AgentsDoc } from "@/server/agent/agentRegistry";
 import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
 import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
 import {
@@ -241,7 +245,6 @@ describe("createAgentHarness", () => {
       .poll(() => harness.state())
       .toEqual({
         working: true,
-        agentsWorking: 0,
         lastPlacedChatMessageId: "m1",
         awaitingReply: true,
         replyReminded: false,
@@ -256,11 +259,88 @@ describe("createAgentHarness", () => {
     expect(states.at(-1)).toEqual(IDLE_AGENT_STATE);
     expect(states).toContainEqual({
       working: false,
-      agentsWorking: 0,
       lastPlacedChatMessageId: "m1",
       awaitingReply: true,
       replyReminded: false,
     });
+  });
+
+  it("reports a working agent, also after the storage opens again", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ai-assistant-harness-"));
+    const openStorage = () => openNodeSqliteStorage(join(dir, "agent.sqlite"));
+    const register = defineExtension({
+      name: "register",
+      tools: [
+        defineTool({
+          name: "register",
+          description: "Register this conversation as an agent.",
+          parameters: Type.Object({}),
+          execute: async (_args, api, context) => {
+            await api.commit(async (tx) => {
+              const state = await tx.doc(AgentsDoc, api.conversationId);
+              state.agents.push({
+                name: "flights",
+                conversationId: api.conversationId,
+                title: "Comparing flights",
+                threadId: null,
+                workStartedAt: 5,
+                reportedAnswers: [],
+              });
+            }, context);
+            return { output: [] };
+          },
+        }),
+      ],
+    });
+    const gate = Promise.withResolvers<undefined>();
+    const wait: FauxResponseFactory = async (_transcript, options) => {
+      const aborted = Promise.withResolvers<undefined>();
+      options?.signal?.addEventListener("abort", () => {
+        aborted.resolve(undefined);
+      });
+      await Promise.race([gate.promise, aborted.promise]);
+      return fauxAssistantMessage("done");
+    };
+    const expected = [
+      {
+        name: "flights",
+        title: "Comparing flights",
+        threadId: null,
+        startedAt: new Date(5),
+      },
+    ];
+    try {
+      const faux = fauxProvider();
+      faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("register", {}), {
+          stopReason: "toolUse",
+        }),
+        wait,
+      ]);
+      const first = setup(openStorage, faux);
+      const work = vi.fn();
+      first.watchWork(work);
+      await first.start([register]);
+      await first.enqueue({ type: "input", content: "go", requestId: "m1" });
+      await expect.poll(() => first.liveStatuses()).toMatchObject(expected);
+      expect(work).toHaveBeenCalled();
+      await first.close();
+
+      const again = fauxProvider();
+      again.setResponses([wait]);
+      const second = setup(openStorage, again);
+      await second.start([register]);
+      await expect(second.liveStatuses()).resolves.toMatchObject(expected);
+      work.mockClear();
+      second.watchWork(work);
+      gate.resolve(undefined);
+      await expect.poll(() => second.liveStatuses()).toEqual([]);
+      expect(work).toHaveBeenCalled();
+      await second.close();
+    } finally {
+      gate.resolve(undefined);
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("lists a chat message as placed only once the agent takes it in", async () => {

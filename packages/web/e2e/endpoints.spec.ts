@@ -11,6 +11,7 @@ import { waitForHydration } from "./helpers/waitForHydration";
 const expect = test.expect;
 
 type ChatRequest = {
+  tools?: { function: { name: string } }[];
   messages: { role: string }[];
 };
 
@@ -56,8 +57,14 @@ function startStub() {
       const body = JSON.parse(text) as ChatRequest;
       const answered = body.messages.at(-1)?.role === "tool";
       response.setHeader("content-type", "text/event-stream");
-      if (answered) {
-        response.write(chunk({ role: "assistant", content: "Done." }));
+      const summary = !body.tools?.length;
+      if (answered || summary) {
+        response.write(
+          chunk({
+            role: "assistant",
+            content: summary ? "Earlier test messages." : "Done.",
+          }),
+        );
         response.write(chunk({}, "stop"));
       } else {
         response.write(

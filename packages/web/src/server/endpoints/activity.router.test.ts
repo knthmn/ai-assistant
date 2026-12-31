@@ -134,6 +134,7 @@ describe("activityRouter", () => {
       id: "0195f4b0-8c00-7000-8000-000000000001",
       level: "info" as const,
       text: "Completed",
+      threadId: null,
       createdAt: new Date(),
       sourceId: "must-not-leak",
     };

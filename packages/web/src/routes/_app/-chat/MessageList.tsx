@@ -20,6 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { type MessageDto, quoteExcerpt } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 
+import { ChatLiveStatus } from "./AgentLiveStatus";
 import { type ScrollPosition, scrollPositions } from "./chatSession";
 import { dayLabel, type TimelineItem, timelineItems } from "./chatView";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
@@ -73,7 +74,9 @@ export function MessageList({
   onLatestSeen,
   unreadAfter,
   label,
+  threadId = null,
 }: {
+  threadId?: string | null;
   label?: string | undefined;
   onSelect?: ((message: MessageDto) => void) | undefined;
   onInfo?: ((message: MessageDto) => void) | undefined;
@@ -170,6 +173,10 @@ export function MessageList({
   const oldest = messages[0]?.id;
   const newestMessage = messages.at(-1);
   const newest = newestMessage?.id;
+  const awaitingReply =
+    !replyFailed &&
+    (newestMessage?.author === "user" ||
+      pending.some((message) => message.state === "sending"));
   const lastPending = pending.at(-1)?.clientKey;
   const arrived = awayFrom === undefined ? 0 : countAfter(messages, awayFrom);
 
@@ -587,6 +594,13 @@ export function MessageList({
               }}
             />
           ))}
+          <ChatLiveStatus
+            threadId={threadId}
+            awaitingReply={awaitingReply}
+            onRetry={() => {
+              scrollRef.current?.focus({ preventScroll: true });
+            }}
+          />
         </div>
         <div
           role="status"

@@ -20,6 +20,7 @@ import type { Sandbox } from "@/server/sandbox/Sandbox";
 import type { SecretCipher } from "@/server/secrets/encryption";
 import type { SecretRuntime } from "@/server/secrets/SecretRuntime";
 import type { ActivityService } from "@/server/services/ActivityService";
+import type { AgentLiveStatusService } from "@/server/services/AgentLiveStatusService";
 import type { AssistantService } from "@/server/services/AssistantService";
 import type { AuthService } from "@/server/services/AuthService";
 import type { InstructionsService } from "@/server/services/InstructionsService";
@@ -49,6 +50,7 @@ import type { WebTransport } from "@/server/web/transport";
 export type ChatSignal =
   | { type: "messageAdded" }
   | { type: "threads" }
+  | { type: "status" }
   | { type: "updated"; messageId: string }
   | {
       type: "moved";
@@ -56,10 +58,7 @@ export type ChatSignal =
       from: ThreadRef[];
       to: ThreadRef;
     }
-  | Extract<
-      ChatEventDto,
-      { type: "status" | "replyFailed" | "read" | "linkPreview" }
-    >;
+  | Extract<ChatEventDto, { type: "replyFailed" | "read" | "linkPreview" }>;
 
 export type Cradle = {
   logger: Logger;
@@ -103,6 +102,7 @@ export type Cradle = {
   upload: UploadService;
   thumbnail: ThumbnailService;
   assistant: AssistantService;
+  agentLiveStatus: AgentLiveStatusService;
   auth: AuthService;
   webSettings: WebSettingsService;
   web: WebService;

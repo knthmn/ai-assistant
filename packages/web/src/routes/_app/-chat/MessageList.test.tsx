@@ -13,6 +13,7 @@ import { ComponentTestingProvider } from "@/components/testUtils";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { clearChatSession, scrollPositions } from "./chatSession";
+import { clearLiveStatus, receiveLiveStatus } from "./liveStatusStore";
 import { MessageList } from "./MessageList";
 
 const resizeCallbacks: (() => void)[] = [];
@@ -150,6 +151,44 @@ describe("MessageList", () => {
     restoreScrollTop = undefined;
     clearChatSession();
     Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
+  it.each<[string, boolean, Partial<ComponentProps<typeof MessageList>>]>([
+    ["the user wrote last", true, { messages: [message("0001", "user")] }],
+    ["the assistant wrote last", false, {}],
+    [
+      "a message is being sent",
+      true,
+      {
+        pending: [
+          {
+            clientKey: "k",
+            thread: "main",
+            text: "Next",
+            files: [],
+            replyTo: null,
+            state: "sending",
+          },
+        ],
+      },
+    ],
+    [
+      "the reply failed",
+      false,
+      { messages: [message("0001", "user")], replyFailed: true },
+    ],
+  ])("shows the working assistant when %s: %s", (_case, shown, extra) => {
+    act(() => {
+      receiveLiveStatus({ working: true, agents: [] });
+    });
+    try {
+      renderList(undefined, vi.fn(), extra);
+      expect(screen.queryAllByText("Assistant is working…")).toHaveLength(
+        shown ? 1 : 0,
+      );
+    } finally {
+      act(clearLiveStatus);
+    }
   });
 
   it("scrolls to and briefly highlights the focused message", () => {

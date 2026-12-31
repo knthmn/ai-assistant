@@ -21,6 +21,7 @@ const activityColumns = {
   id: activityTable.id,
   level: activityTable.level,
   text: activityTable.text,
+  threadId: activityTable.threadId,
   createdAt: activityTable.createdAt,
 };
 
@@ -32,6 +33,7 @@ type ActivityRow = Pick<
 export type ActivityAppendInput = {
   level: ActivityLevel;
   text: string;
+  threadId?: string | null | undefined;
   sourceId?: string | undefined;
 };
 
@@ -57,6 +59,7 @@ export class ActivityService {
         id: v7(),
         level: input.level,
         text: text.value,
+        threadId: input.threadId ?? null,
         sourceId: input.sourceId ?? null,
       })
       .onConflictDoNothing({ target: activityTable.sourceId })
@@ -172,6 +175,7 @@ function toDto(row: ActivityRow): ActivityDto {
     id: row.id,
     level: row.level,
     text: row.text,
+    threadId: row.threadId,
     createdAt: row.createdAt,
   };
 }

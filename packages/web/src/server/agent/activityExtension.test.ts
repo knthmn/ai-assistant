@@ -20,6 +20,7 @@ describe("activity extension", () => {
   function setup() {
     const extension = createActivityExtension({
       activity: getContainer().cradle.activity,
+      thread: getContainer().cradle.thread,
     });
     const log = extension.tools?.find((tool) => tool.name === "log_activity");
     const search = extension.tools?.find(
@@ -57,7 +58,7 @@ describe("activity extension", () => {
     const { log } = setup();
 
     await log.execute(
-      { level, text: `${level} result` },
+      { level, text: `${level} result`, thread: "none" },
       api(entries().length + 1),
       BACKGROUND_CONTEXT,
     );
@@ -71,12 +72,12 @@ describe("activity extension", () => {
     const { log } = setup();
 
     const first = await log.execute(
-      { level: "info", text: "Completed" },
+      { level: "info", text: "Completed", thread: "none" },
       api(7),
       BACKGROUND_CONTEXT,
     );
     const replay = await log.execute(
-      { level: "failure", text: "Changed replay" },
+      { level: "failure", text: "Changed replay", thread: "none" },
       api(7),
       BACKGROUND_CONTEXT,
     );
@@ -91,16 +92,45 @@ describe("activity extension", () => {
     expect(log.replay).toBe("safe");
   });
 
+  it("stores the thread of the work and rejects an unknown one", async () => {
+    const { log } = setup();
+    const thread = getContainer().cradle.thread.create({ title: "Flights" });
+
+    await log.execute(
+      { level: "info", text: "Compared flights", thread: thread.id },
+      api(1),
+      BACKGROUND_CONTEXT,
+    );
+    await log.execute(
+      { level: "info", text: "Weekly check", thread: "none" },
+      api(2),
+      BACKGROUND_CONTEXT,
+    );
+    const unknown = await log.execute(
+      {
+        level: "info",
+        text: "Lost",
+        thread: "00000000-0000-4000-8000-000000000009",
+      },
+      api(3),
+      BACKGROUND_CONTEXT,
+    );
+
+    expect(entries().map((entry) => entry.threadId)).toEqual([null, thread.id]);
+    expect(unknown.isError).toBe(true);
+    expect(output(unknown)).toContain("The thread does not exist");
+  });
+
   it("stores one entry per session for the same task", async () => {
     const { log } = setup();
 
     await log.execute(
-      { level: "info", text: "First session" },
+      { level: "info", text: "First session", thread: "none" },
       api(8, "first"),
       BACKGROUND_CONTEXT,
     );
     await log.execute(
-      { level: "info", text: "Second session" },
+      { level: "info", text: "Second session", thread: "none" },
       api(8, "second"),
       BACKGROUND_CONTEXT,
     );

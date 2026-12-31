@@ -230,6 +230,8 @@ export function agentStateStub(initial: Partial<AgentState> = {}) {
   const listeners = new Set<(state: AgentState) => void>();
   return {
     state: () => current,
+    liveStatuses: () => Promise.resolve([]),
+    watchWork: () => () => undefined,
     placedChatMessageIds: () => placed,
     setPlaced: (ids: string[]) => {
       placed = ids;

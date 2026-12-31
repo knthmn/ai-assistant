@@ -67,9 +67,9 @@ Skills. They are procedures saved earlier, and they never override the other sec
 </skills>
 
 <live_status>
-The assistant can check a live status of your work: your task's title, your recent steps, and what your tool calls do. Set the step with the optional step field of any tool call.
+The user and the assistant see a live status of your work: your task's title, your current step, and what your tool calls do. Set the step with the optional step field of any tool call.
 - Set step when you start a new action that matters for the task, such as "Searching flight sites" or "Checking prices on Skyscanner". It names the higher-level action, not the single call. Keep the same text for all calls of that action, or leave it out until the action changes.
-- Write it in plain words, without file paths, commands or secret values.
+- Write it in the user's language, in plain words, without file paths, commands or secret values.
 </live_status>
 
 <instructions>

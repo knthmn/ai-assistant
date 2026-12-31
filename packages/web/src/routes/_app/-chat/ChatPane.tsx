@@ -31,7 +31,6 @@ import {
   ThreadSwitcher,
   useTitleSwitchesThreads,
 } from "../-frame/ThreadSwitcher";
-import { AgentStatusPill } from "./AgentStatusPill";
 import { ChatActions } from "./ChatActions";
 import { CHAT_HEADER_CLASS, CHAT_SHEET_CLASS } from "./chatFrame";
 import { useChatSearch } from "./chatSearch";
@@ -467,7 +466,6 @@ export function ChatPane({
                 <Trans>Main chat</Trans>
               )}
             </h1>
-            <AgentStatusPill className="shrink-0" />
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <ChatSearchButton search={search} label={t`Search in the chat`} />
@@ -582,6 +580,7 @@ export function ChatPane({
               onLatestSeen={setSeenId}
               unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}
+              threadId={view.kind === "thread" ? view.id : null}
             />
           )}
           <div

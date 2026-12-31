@@ -3,6 +3,7 @@ import { asClass, type NameAndRegistrationPair } from "awilix";
 import { BrowserReminder } from "@/server/browser/BrowserReminder";
 import type { Cradle } from "@/server/cradle";
 import { ActivityService } from "@/server/services/ActivityService";
+import { AgentLiveStatusService } from "@/server/services/AgentLiveStatusService";
 import { AssistantService } from "@/server/services/AssistantService";
 import { AuthService } from "@/server/services/AuthService";
 import { InstructionsService } from "@/server/services/InstructionsService";
@@ -42,6 +43,7 @@ export const serviceRegistrations: NameAndRegistrationPair<Cradle> = {
   upload: asClass(UploadService).singleton(),
   thumbnail: asClass(ThumbnailService).singleton(),
   assistant: asClass(AssistantService).singleton(),
+  agentLiveStatus: asClass(AgentLiveStatusService).singleton(),
   auth: asClass(AuthService).singleton(),
   modelSettings: asClass(ModelSettingsService).singleton(),
   webSettings: asClass(WebSettingsService).singleton(),

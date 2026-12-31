@@ -3,10 +3,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import type { LinkPageDto } from "@/definitions/link.defn";
 import {
-  type AgentStatus,
   CHAT_STREAM_HEARTBEAT_MS,
   type ChatEventDto,
-  IDLE_AGENT_STATUS,
 } from "@/definitions/message.defn";
 import { threadRefOf } from "@/definitions/thread.defn";
 import { client, orpc } from "@/lib/orpc";
@@ -19,6 +17,13 @@ import {
   useReplyFailure,
 } from "./chatSession";
 import { messagesOptions, threadsOptions } from "./chatView";
+import {
+  liveStatusConnecting,
+  liveStatusHeard,
+  liveStatusPaused,
+  onLiveStatusRetry,
+  receiveLiveStatus,
+} from "./liveStatusStore";
 import { setLinkPreview } from "./mediaBrowser";
 import {
   insertMessage,
@@ -41,7 +46,6 @@ export function useChatStream(options: {
   enabled: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<AgentStatus>(IDLE_AGENT_STATUS);
   const [mainRead, setMainRead] = useState<{
     unread: boolean;
     readUpToId: string | null;
@@ -94,7 +98,7 @@ export function useChatStream(options: {
         (data) => updateMessage(data, event.message),
       );
     } else if (event.type === "status") {
-      setStatus({ working: event.working, agents: event.agents });
+      receiveLiveStatus(event);
     } else if (event.type === "read") {
       queryClient.setQueriesData<ThreadData>(
         { queryKey: orpc.chat.list.key() },
@@ -157,12 +161,16 @@ export function useChatStream(options: {
         wake();
       }
     }
+    function handleOffline() {
+      attempt.abort();
+    }
     function hidden() {
       return document.visibilityState === "hidden";
     }
     function handleVisibilityChange() {
       if (hidden()) {
         setMainRead(undefined);
+        liveStatusPaused();
         attempt.abort();
       } else {
         reconnectNow();
@@ -196,6 +204,7 @@ export function useChatStream(options: {
           await waitBeforeReconnect();
           continue;
         }
+        liveStatusConnecting({ missed });
         attempt = new AbortController();
         const current = attempt;
         const forwardStop = () => {
@@ -220,6 +229,7 @@ export function useChatStream(options: {
               current.abort();
             }, STALL_TIMEOUT_MS);
             if (event.type === "message") after = event.message.id;
+            liveStatusHeard();
             onEvent(event);
           }
         };
@@ -236,6 +246,7 @@ export function useChatStream(options: {
         clearTimeout(watchdog);
         stop.signal.removeEventListener("abort", forwardStop);
         if (stop.signal.aborted) return;
+        if (!hidden()) liveStatusConnecting({ missed });
         if (skipWait) {
           skipWait = false;
         } else {
@@ -246,18 +257,22 @@ export function useChatStream(options: {
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", reconnectNow);
+    window.addEventListener("offline", handleOffline);
+    const removeRetry = onLiveStatusRetry(reconnectNow);
     void listen();
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", reconnectNow);
+      window.removeEventListener("offline", handleOffline);
+      removeRetry();
       stop.abort();
       setMainRead(undefined);
+      liveStatusConnecting({ missed: true });
       setLastStreamEnd(Date.now());
     };
   }, [options.enabled]);
 
   return {
-    status,
     mainUnread: mainRead?.unread === true,
     mainReadUpToId: mainRead?.readUpToId,
     readFresh: mainRead !== undefined,

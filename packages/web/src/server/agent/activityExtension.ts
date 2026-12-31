@@ -14,8 +14,14 @@ import {
   activityLevels,
 } from "@/definitions/activity.defn";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
+import {
+  parseWorkThread,
+  WORK_THREAD_DESCRIPTION,
+  WORK_THREAD_NOT_FOUND_TEXT,
+} from "@/server/agent/threadLabel";
 import { toolSourceId } from "@/server/agent/toolSourceId";
 import type { ActivityService } from "@/server/services/ActivityService";
+import type { ThreadService } from "@/server/services/ThreadService";
 
 export const ACTIVITY_EXTENSION_NAME = "activity";
 
@@ -44,6 +50,7 @@ function activityLevelParameter(description: string) {
 
 type ActivityTools = {
   activity: Pick<ActivityService, "append" | "search">;
+  thread: Pick<ThreadService, "exists">;
 };
 
 export function createActivityExtension(deps: ActivityTools): Extension {
@@ -61,10 +68,21 @@ export function createActivityExtension(deps: ActivityTools): Extension {
             maxLength: ACTIVITY_TEXT_MAX_LENGTH,
             description: "A concise Markdown summary of the outcome.",
           }),
+          thread: Type.String({
+            minLength: 1,
+            description: `${WORK_THREAD_DESCRIPTION} The entry names it.`,
+          }),
         }),
         replay: "safe",
         execute: async (args, api, context) => {
+          const threadId = parseWorkThread(args.thread, (id) =>
+            deps.thread.exists(id),
+          );
+          if (threadId === undefined) {
+            return errorResult(WORK_THREAD_NOT_FOUND_TEXT);
+          }
           const result = deps.activity.append({
+            threadId,
             level: args.level,
             text: args.text,
             sourceId: await toolSourceId(api, "activity", context),

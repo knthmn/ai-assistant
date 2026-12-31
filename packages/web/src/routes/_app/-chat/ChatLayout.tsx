@@ -16,6 +16,7 @@ import { BrowserPanel } from "../-browser/BrowserPanel";
 import { useBrowserOpen, useChatCovered } from "../-browser/browserPanelState";
 import { visiblePageHeading } from "../-frame/pageHeading";
 import { useSidebarCollapsed } from "../-frame/sidebarState";
+import { LiveStatusLostAlert } from "./AgentLiveStatus";
 import { ChatPane } from "./ChatPane";
 import { takeComposerFocus } from "./chatSession";
 import { messagesOptions, newestId, threadsOptions } from "./chatView";
@@ -173,6 +174,7 @@ export function ChatLayout() {
             <BrowserPanel backLabel={panelOpen ? t`Back` : t`Main chat`} />
           )}
         </div>
+        {!covered && <LiveStatusLostAlert />}
         <MediaViewer
           mediaId={media}
           list={list}

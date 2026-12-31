@@ -12,28 +12,37 @@ The assistant hands most of its work to agents and keeps answering in the chat. 
 
 You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done." When the assistant gives an agent work that you wait for, it tells you in one short message.
 
-The chat does not show agents. Ask the assistant what its agents do.
+A thread shows the agents that work for it (see [Live status](#live-status)). No chat shows the other agents; ask the assistant what they do.
 
 ## How it works
 
 The assistant manages agents with the `agent` tool:
 
-- `start` with a name, a model tier, a task, and optionally a `title` and `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
-- `send` with a name and new instructions, and optionally a new tier or `title`. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions join its work after its current tool calls finish.
-- `interrupt` with a name and new instructions, and optionally a `title`. It stops the agent's running tool calls at once, and the agent continues the same task with the new instructions. See [Interrupts](#interrupts).
+- `start` with a name, a model tier, a task, a [thread](#thread-of-the-work), and optionally a `title` and `oneOff`. The name is short, lowercase and uses dashes, such as `email-triage`. The call returns at once.
+- `send` with a name, new instructions and a thread, and optionally a new tier or `title`. It also resumes a finished or cancelled agent, which remembers its earlier work. Sent to an agent that still works, the instructions join its work after its current tool calls finish.
+- `interrupt` with a name, new instructions and a thread, and optionally a `title`. It stops the agent's running tool calls at once, and the agent continues the same task with the new instructions. See [Interrupts](#interrupts).
+- `thread` with a name and a thread. It changes the thread of the agent's current work without new instructions.
 - `cancel` with a name. It stops the current work and the running commands of the agent. Instructions that the agent has not read yet are dropped too. The agent sends no report and waits until the next `send`.
-- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, the time of its last task and the first line of its first task. For a working agent that is not one-off it also shows its [live status](#live-status).
+- `status` with a name, or without one for all agents, the most recently used first. Each line shows the tier, whether the agent is one-off, whether it works, the time of its last task and the first line of its first task. For a working agent that is not one-off it also shows its [live status](#live-status). For a working agent it shows the thread.
 - `peek` with a name. It lists the agent's latest tool calls, newest first, one line each: the tool, its arguments cut to {{agents.peekArgumentsMax}} characters, and how long it took or how long it has been running. It also shows the first {{agents.peekAnswerMax}} characters of an answer the agent is writing. It lists {{agents.peekDefault}} calls by default; `count` sets up to {{agents.peekMax}}, and `before` with a call reference from an earlier `peek` lists older calls.
 
 ## Live status
 
-The app keeps a live status of each working agent for the assistant. The chat does not show it; ask the assistant.
+The app keeps a live status of each working agent. A [thread](threads.md) shows the agents that work for it below its messages, each with its title, current step and detail. When an agent finishes or fails, its report can wait until the assistant is free. Its row then says "Result on its way" until the assistant replies in that thread, or has read the report and finished without a reply there. If the agent gets new work in the meantime, the waiting result keeps its own row. When an agent stops without a report, such as after `cancel`, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. The chat does not show agents without a thread; ask the assistant about them.
 
 - **Title:** a short label of the task, such as "Comparing flights to Tokyo", that the assistant gives with `start`, `send` or `interrupt`. Without one, the status shows the first line of the agent's first task.
 - **Steps:** the actions that the agent names with an optional `step` field on its tool calls, such as "Checking prices on Skyscanner". The status shows the current step, how long it has run, and up to {{agents.stepsShown}} steps in total.
 - **Detail:** what the agent's tool calls do since the current step started, such as "reading 3 pages" with the domains. The app builds it, so an agent that never names a step still has a useful status.
 
 Subagents have no live status. While one runs, the agent's detail names it.
+
+### Thread of the work
+
+Work belongs to a [thread](threads.md) only when it is used to respond to your message there. The assistant decides this each time it starts an agent or gives it new instructions. Other work has no thread, such as a scheduled check or a request in main.
+
+- **You ask about scheduled work in a thread while it runs:** when your message gives the agent new instructions, its work moves to that thread. The same agent continues. If the assistant only answers you from `status` or `peek`, the work does not move.
+- **New instructions without a thread:** while the agent works for a thread, its work stays there until it finishes.
+- **The next work** gets its own thread, or none. An agent does not keep the thread of its earlier work.
 
 ## Interrupts
 

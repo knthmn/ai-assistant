@@ -269,6 +269,8 @@ export const chatRouter = {
             yield* newMessages();
           } else if (event.type === "threads") {
             yield threads();
+          } else if (event.type === "status") {
+            yield status();
           } else if (event.type === "updated") {
             yield* newMessages();
             const [updated] = message.listByIds([event.messageId]);
@@ -299,11 +301,15 @@ export const chatRouter = {
   summary: authedProcedure
     .output(eventIterator(ChatSummaryDto))
     .handler(async function* ({ context, signal }) {
-      const { chatEvents, auth, thread } = context.cradle;
+      const { chatEvents, auth, thread, assistant } = context.cradle;
       const openedAt = Date.now();
       const signals = subscribeSignals(chatEvents, signal);
       function summary() {
-        return { mainUnread: thread.mainUnread(), threads: thread.list({}) };
+        return {
+          mainUnread: thread.mainUnread(),
+          threads: thread.list({}),
+          status: assistant.status(),
+        };
       }
       let last = summary();
       try {
@@ -315,6 +321,7 @@ export const chatRouter = {
           } else if (
             event.type !== "messageAdded" &&
             event.type !== "threads" &&
+            event.type !== "status" &&
             event.type !== "moved"
           ) {
             continue;
@@ -323,7 +330,9 @@ export const chatRouter = {
           const changed = !isDeepStrictEqual(next, last);
           last = next;
           if (changed) yield next;
-          else if (event === "heartbeat") yield { mainUnread: next.mainUnread };
+          else if (event === "heartbeat") {
+            yield { mainUnread: next.mainUnread, status: next.status };
+          }
         }
       } finally {
         await signals.close();

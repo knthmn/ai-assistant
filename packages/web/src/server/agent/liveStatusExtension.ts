@@ -14,38 +14,25 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
+import {
+  AGENT_DETAIL_DOMAINS_MAX,
+  type AgentDetailDto,
+} from "@/definitions/agentStatus.defn";
 import type { Redactor } from "@/server/agent/redaction";
 
 export const LIVE_STATUS_EXTENSION_NAME = "live-status";
 const STEP_FIELD = "step";
 const STEP_MAX_LENGTH = 80;
 export const LIVE_STATUS_STEPS_MAX = 3;
-const DETAIL_DOMAINS_MAX = 3;
 const URL_PATTERN = /https?:\/\/[^\s'"<>()[\]{}|;,`]+/giu;
 const TRAILING_PUNCTUATION = /[.,:;!?]+$/u;
 const COUNTED_CALLS_MAX = 20;
 const BROWSER_COMMAND = /\bagent-browser\b/u;
 
-type LiveStatusDetail = {
-  kind:
-    | "search"
-    | "fetch"
-    | "browser"
-    | "command"
-    | "read"
-    | "edit"
-    | "subagent"
-    | "notes"
-    | "other";
-  count: number;
-  domains: string[];
-  name: string | null;
-};
-
 export type LiveStatus = {
   title: string;
   steps: string[];
-  detail: LiveStatusDetail | null;
+  detail: AgentDetailDto | null;
   startedAt: number;
   stepStartedAt: number;
 };
@@ -56,7 +43,7 @@ export type LiveStatusState = {
   run?: string;
   startedAt?: number;
   steps: StoredStep[];
-  detail?: LiveStatusDetail;
+  detail?: AgentDetailDto;
   counted?: string[];
 };
 
@@ -70,7 +57,7 @@ const LiveStatusDoc = defineDoc<LiveStatusState>({
   initial: () => ({ steps: [] }),
 });
 
-type ToolCallSummary = Omit<LiveStatusDetail, "count">;
+type ToolCallSummary = Omit<AgentDetailDto, "count">;
 
 function hostOf(url: string): string | undefined {
   try {
@@ -145,7 +132,7 @@ function mergeDomains(previous: readonly string[], added: readonly string[]) {
   for (const domain of added) {
     if (!merged.includes(domain)) merged.push(domain);
   }
-  return merged.slice(-DETAIL_DOMAINS_MAX);
+  return merged.slice(-AGENT_DETAIL_DOMAINS_MAX);
 }
 
 export function normalizeStep(step: unknown): string | undefined {
@@ -210,7 +197,7 @@ export function applyToolCall(
     state.detail = {
       kind: summary.kind,
       count: 1,
-      domains: summary.domains.slice(-DETAIL_DOMAINS_MAX),
+      domains: summary.domains.slice(-AGENT_DETAIL_DOMAINS_MAX),
       name: summary.name,
     };
   }
@@ -224,7 +211,7 @@ const STEP_DESCRIPTION = `Optional. Your current step, at most ${String(STEP_MAX
 
 export function withStepField<T extends ToolRegistration>(
   tool: T,
-  deps: { redactor: Pick<Redactor, "redact"> },
+  deps: { redactor: Pick<Redactor, "redact">; onChange?: () => void },
 ): T {
   const parameters = tool.parameters as T["parameters"] & {
     properties?: Record<string, unknown>;
@@ -281,6 +268,7 @@ export function withStepField<T extends ToolRegistration>(
             redact: (text) => deps.redactor.redact(text),
           });
         }, context);
+        deps.onChange?.();
       } catch (error) {
         if (context.abortSignal?.aborted === true) throw error;
       }
@@ -290,14 +278,15 @@ export function withStepField<T extends ToolRegistration>(
 }
 
 const STATUS_GUIDE = [
-  `The assistant can check a live status of your work: your task's title, your recent steps, and what your tool calls do. Set the step with the optional ${STEP_FIELD} field of any tool call.`,
+  `The user and the assistant see a live status of your work: your task's title, your current step, and what your tool calls do. Set the step with the optional ${STEP_FIELD} field of any tool call.`,
   `- Set ${STEP_FIELD} when you start a new action that matters for the task, such as "Searching flight sites" or "Checking prices on Skyscanner". It names the higher-level action, not the single call. Keep the same text for all calls of that action, or leave it out until the action changes.`,
-  "- Write it in plain words, without file paths, commands or secret values.",
+  "- Write it in the user's language, in plain words, without file paths, commands or secret values.",
 ].join("\n");
 
 export function createLiveStatusExtension(deps: {
   toolNames: readonly string[];
   redactor: Pick<Redactor, "redact">;
+  onChange?: () => void;
 }): Extension {
   return defineExtension({
     name: LIVE_STATUS_EXTENSION_NAME,
@@ -336,17 +325,33 @@ function buildLiveStatus(
   };
 }
 
-export async function readLiveStatus(
+type StatusSubject = {
+  conversationId: ConversationId;
+  title: string;
+  lastSentAt?: number;
+};
+
+export async function readCurrentStatus(
   reader: DocumentReader,
-  agent: { conversationId: ConversationId; title: string; lastSentAt?: number },
+  agent: StatusSubject,
   context: Context,
-): Promise<LiveStatus | undefined> {
+): Promise<LiveStatus> {
   const live = await reader.snapshot(LiveDoc, agent.conversationId, context);
-  if (live?.run === undefined) return undefined;
   const state = await reader.snapshot(
     LiveStatusDoc,
     agent.conversationId,
     context,
   );
-  return buildLiveStatus(agent, runKey(live.run.inputs), state, Date.now());
+  return buildLiveStatus(agent, runKey(live?.run?.inputs), state, Date.now());
+}
+
+export async function readLiveStatus(
+  reader: DocumentReader,
+  agent: StatusSubject,
+  context: Context,
+): Promise<LiveStatus | undefined> {
+  const live = await reader.snapshot(LiveDoc, agent.conversationId, context);
+  return live?.run === undefined
+    ? undefined
+    : readCurrentStatus(reader, agent, context);
 }

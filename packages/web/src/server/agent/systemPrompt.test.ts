@@ -121,6 +121,7 @@ describe("system prompt", () => {
               action: "start",
               tier: "small",
               name: "worker",
+              thread: "none",
               message: "Count the files.",
             }),
             { stopReason: "toolUse" },

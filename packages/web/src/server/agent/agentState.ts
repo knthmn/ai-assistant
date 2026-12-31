@@ -7,7 +7,6 @@ import type {
 
 export type AgentState = {
   working: boolean;
-  agentsWorking: number;
   lastPlacedChatMessageId: string | undefined;
   awaitingReply: boolean;
   replyReminded: boolean;
@@ -15,7 +14,6 @@ export type AgentState = {
 
 export const IDLE_AGENT_STATE: AgentState = {
   working: false,
-  agentsWorking: 0,
   lastPlacedChatMessageId: undefined,
   awaitingReply: false,
   replyReminded: false,
@@ -25,7 +23,7 @@ export const REPLY_REMINDER =
   "[notice] You have not sent a message since the user's last message. If the user needs a reply, send it with add_message. If not, end your turn.";
 
 export const CHAT_USER_ENTRY_KIND = "chat.user";
-const REPLY_TOOL_NAME = "add_message";
+export const REPLY_TOOL_NAME = "add_message";
 const CONVERSATION_TASK_KINDS = new Set(["pi.generation", "pi.tool"]);
 
 type InboxItem = { mode: string };
@@ -37,17 +35,12 @@ export function rootWorking(view: ConversationView): boolean {
   return (inbox?.items ?? []).some((item) => item.mode !== "write");
 }
 
-export function agentsWorking(
-  graph: TaskGraph,
-  rootId: ConversationId,
-): number {
-  const conversations = new Set<ConversationId>();
-  for (const node of Object.values(graph.tasks)) {
-    if (node.conversationId === rootId) continue;
-    if (!CONVERSATION_TASK_KINDS.has(node.kind)) continue;
-    conversations.add(node.conversationId);
-  }
-  return conversations.size;
+export function workingConversations(graph: TaskGraph): Set<ConversationId> {
+  return new Set(
+    Object.values(graph.tasks)
+      .filter((node) => CONVERSATION_TASK_KINDS.has(node.kind))
+      .map((node) => node.conversationId),
+  );
 }
 
 function isReplyResult(entry: EntryRecord): boolean {
@@ -159,7 +152,6 @@ export function rewindChatHistory(
 export function sameAgentState(a: AgentState, b: AgentState): boolean {
   return (
     a.working === b.working &&
-    a.agentsWorking === b.agentsWorking &&
     a.lastPlacedChatMessageId === b.lastPlacedChatMessageId &&
     a.awaitingReply === b.awaitingReply &&
     a.replyReminded === b.replyReminded

@@ -282,7 +282,7 @@ describe("chatRouter.stream", () => {
     await expect(next()).resolves.toEqual({
       type: "status",
       working: false,
-      agents: 0,
+      agents: [],
     });
   });
 
@@ -314,14 +314,14 @@ describe("chatRouter.stream", () => {
 
     const live = append("live");
     chatEvents.publish("chat", { type: "messageAdded" });
-    chatEvents.publish("chat", { type: "status", working: true, agents: 1 });
+    chatEvents.publish("chat", { type: "status" });
     chatEvents.publish("chat", { type: "replyFailed", messageId: live.id });
 
     await expect(next()).resolves.toEqual({ type: "message", message: live });
     await expect(next()).resolves.toEqual({
       type: "status",
-      working: true,
-      agents: 1,
+      working: false,
+      agents: [],
     });
     await expect(next()).resolves.toEqual({
       type: "replyFailed",
@@ -469,7 +469,7 @@ describe("chatRouter.stream", () => {
       await expect(next()).resolves.toEqual({
         type: "status",
         working: false,
-        agents: 0,
+        agents: [],
       });
     } finally {
       vi.useRealTimers();
@@ -604,10 +604,11 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: false,
       threads: [],
+      status: { working: false, agents: [] },
     });
     expect(chatPresence.isOpen()).toBe(false);
 
-    chatEvents.publish("chat", { type: "status", working: true, agents: 1 });
+    chatEvents.publish("chat", { type: "status" });
     const reply = message.append({
       author: "assistant",
       level: "normal",
@@ -616,6 +617,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: true,
       threads: [],
+      status: { working: false, agents: [] },
     });
 
     chatEvents.publish("chat", { type: "messageAdded" });
@@ -623,6 +625,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: false,
       threads: [],
+      status: { working: false, agents: [] },
     });
   });
 
@@ -648,7 +651,50 @@ describe("chatRouter.summary", () => {
     });
   });
 
-  it("sends only the unread state on a heartbeat without changes", async () => {
+  it("names archived threads", async () => {
+    const { message, thread } = getContainer().cradle;
+    const created = thread.create({ title: "Old trip" });
+    message.append({
+      author: "user",
+      level: "normal",
+      text: "Hi",
+      thread: created.id,
+    });
+    thread.update(created.id, { archived: true });
+    const next = await open();
+
+    await expect(next()).resolves.toMatchObject({
+      threads: [{ id: created.id, title: "Old trip" }],
+    });
+  });
+
+  it("sends the live status of the agents when it changes", async () => {
+    const { agentLiveStatus, chatEvents } = getContainer().cradle;
+    const next = await open();
+    await next();
+    const status = {
+      name: "flights",
+      threadId: "0198f2a0-0000-7000-8000-000000000000",
+      title: "Comparing flights",
+      step: "Checking prices",
+      detail: null,
+      startedAt: new Date(0),
+      reporting: false,
+      id: "flights",
+    };
+    const list = vi.spyOn(agentLiveStatus, "list").mockReturnValue([status]);
+    try {
+      chatEvents.publish("chat", { type: "status" });
+
+      await expect(next()).resolves.toMatchObject({
+        status: { working: false, agents: [status] },
+      });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it("sends only the unread state and the live status on a heartbeat without changes", async () => {
     vi.useFakeTimers();
     try {
       const next = await open();
@@ -656,7 +702,10 @@ describe("chatRouter.summary", () => {
 
       await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
 
-      await expect(next()).resolves.toEqual({ mainUnread: false });
+      await expect(next()).resolves.toEqual({
+        mainUnread: false,
+        status: { working: false, agents: [] },
+      });
     } finally {
       vi.useRealTimers();
     }
