@@ -123,17 +123,17 @@ test.describe("Page tabs", () => {
       "aria-current",
       "page",
     );
-    await tabs.getByRole("link", { name: "Secrets & accounts" }).click();
+    await tabs.getByRole("link", { name: "Account and Secrets" }).click();
 
     await expect(page).toHaveURL("/settings/accounts");
     await expect(page).toHaveTitle(
-      "Secrets & accounts · Settings · AI Assistant",
+      "Account and Secrets · Settings · AI Assistant",
     );
     await expect(
-      tabs.getByRole("link", { name: "Secrets & accounts" }),
+      tabs.getByRole("link", { name: "Account and Secrets" }),
     ).toBeFocused();
     await expect(
-      page.getByRole("heading", { name: "OAuth accounts", level: 2 }),
+      page.getByRole("heading", { name: "OAuth services", level: 2 }),
     ).toBeVisible();
 
     await tabs.getByRole("link", { name: "Triggers" }).click();

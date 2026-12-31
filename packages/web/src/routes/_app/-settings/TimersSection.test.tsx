@@ -59,7 +59,9 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 async function findTimer(name: string | RegExp) {
-  return within(await screen.findByRole("article", { name }));
+  const row = (await screen.findByRole("button", { name })).closest("li");
+  if (!row) throw new Error("Missing row");
+  return within(row);
 }
 
 describe("TimersSection", () => {
@@ -88,20 +90,16 @@ describe("TimersSection", () => {
     expect(recurring.getByText("0 8 * * *")).toBeVisible();
     expect(recurring.getByText("Repeats")).toBeVisible();
     expect(
-      recurring.getByText("Thursday, July 2, 2026 at 8:00 AM"),
+      recurring.getByTitle(/Thursday, July 2, 2026 at 8:00 AM/),
     ).toHaveAttribute("datetime", "2026-07-02T06:00:00.000Z");
-    expect(recurring.getByText(/^Next run /)).toBeVisible();
-    expect(recurring.getByText("Europe/Berlin")).toBeVisible();
-
-    const single = await findTimer(/^Call the dentist about the appointment/);
-    expect(single.getByRole("heading", { level: 3 }).textContent).toHaveLength(
-      80,
-    );
-    expect(
-      single.getByText(/The number is in \/workspace\/contacts\.md\./),
-    ).toBeVisible();
+    expect(screen.getByText(/Europe\/Berlin/)).toBeVisible();
+    const single = await findTimer(/^Call the dentist/);
     expect(single.getByText("Once")).toBeVisible();
-    expect(single.getByText("Friday, July 3, 2026 at 9:30 AM")).toBeVisible();
+    expect(single.getByTitle(/Friday, July 3, 2026 at 9:30 AM/)).toBeVisible();
+    fireEvent.click(single.getByRole("button", { name: /^Call the dentist/ }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "The number is in /workspace/contacts.md.",
+    );
   });
 
   it("shows the next run relative to now", async () => {
@@ -114,7 +112,7 @@ describe("TimersSection", () => {
       render(<TimersSection />, { wrapper });
 
       const item = await findTimer("Send the daily summary");
-      expect(item.getByText("Next run in 1 day")).toBeVisible();
+      expect(item.getByText(/in 1 day/)).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
@@ -134,9 +132,7 @@ describe("TimersSection", () => {
       await screen.findByRole("menuitem", { name: "Delete timer" }),
     );
     const dialog = await screen.findByRole("alertdialog");
-    expect(
-      within(dialog).getByText("Delete the timer “Send the daily summary”?"),
-    ).toBeVisible();
+    expect(within(dialog).getByText("Delete this timer?")).toBeVisible();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete timer" }),
     );

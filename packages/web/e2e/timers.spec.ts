@@ -42,7 +42,9 @@ test.describe("Agent timers", () => {
 
     await page.goto("/settings/triggers");
     await waitForHydration(page);
-    const item = page.getByRole("article", { name: note });
+    const item = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: note, exact: true }) });
     await expect(item.getByText("0 8 * * 1")).toBeVisible();
     await expect(item.getByText(/2099/)).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);

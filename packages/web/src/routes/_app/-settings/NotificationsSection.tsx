@@ -4,18 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import {
-  ItemCard,
-  ItemMenu,
-  useItemMenu,
-  ItemTitle,
-} from "@/components/layout/item";
-import {
-  Actions,
-  ItemGroup,
-  ItemSubheading,
-  PageSection,
-} from "@/components/layout/section";
+import { ItemMenu, useItemMenu } from "@/components/layout/item";
 import { LoadState, StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import { FieldError, FieldHelp, CheckboxField } from "@/components/ui/field";
@@ -31,6 +20,7 @@ import {
 } from "@/lib/push";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { SettingsSection } from "./SettingsList";
 import { RemovalStatus, useRemovalStatus } from "./settingsShared";
 
 const devicesQueryKey = ["pushDevices"] as const;
@@ -57,15 +47,8 @@ export function NotificationsSection() {
   const others = devices.data?.filter((device) => !device.current) ?? [];
 
   return (
-    <PageSection
-      title={<Trans>Notifications</Trans>}
-      description={
-        <Trans>
-          Get a notification for each new message from the assistant while the
-          chat is not open on any device.
-        </Trans>
-      }
-    >
+    <SettingsSection title={<Trans>Notifications</Trans>}>
+      {" "}
       {devices.data === undefined || support === undefined ? (
         <LoadState
           failed={devices.isError}
@@ -76,7 +59,9 @@ export function NotificationsSection() {
         />
       ) : (
         <>
-          <ThisDevice support={support} device={current} />
+          <div className="border-y py-3">
+            <ThisDevice support={support} device={current} />
+          </div>
           <RemovalStatus
             removal={removal.removal}
             statusRef={removal.ref}
@@ -84,17 +69,17 @@ export function NotificationsSection() {
             missing={<Trans>This device was removed in the meantime.</Trans>}
           />
           {others.length > 0 && (
-            <ItemGroup title={<Trans>Other devices</Trans>}>
+            <ul className="divide-y border-b">
               {others.map((device) => (
                 <li key={device.id}>
                   <OtherDevice device={device} onRemoved={removal.announce} />
                 </li>
               ))}
-            </ItemGroup>
+            </ul>
           )}
         </>
       )}
-    </PageSection>
+    </SettingsSection>
   );
 }
 
@@ -210,6 +195,7 @@ function ThisDevice({
     );
   }
 
+  const menu = useItemMenu();
   const name = device === undefined ? "" : deviceName(device);
 
   if (support === "unsupported") {
@@ -243,69 +229,67 @@ function ThisDevice({
   }
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <ItemSubheading id={headingId} level={3}>
-        <Trans>This device</Trans>
-      </ItemSubheading>
-      {denied ? (
-        <FieldError>
-          {support === "native" ? (
-            <Trans>
-              Notifications are blocked for this app. Allow them in the system
-              settings, then try again.
-            </Trans>
-          ) : (
-            <Trans>
-              Notifications are blocked for this site. Allow them in the browser
-              settings, then try again.
-            </Trans>
-          )}
-        </FieldError>
-      ) : null}
-      <StatusMessage ref={statusRef}>
-        {device === undefined ? (
-          <Trans>Notifications are off on this device.</Trans>
-        ) : (
-          <Trans>Notifications are on for {name}.</Trans>
-        )}
-      </StatusMessage>
-      {device === undefined ? (
-        <Actions>
-          <Button type="button" isPending={busy} onClick={turnOn}>
-            <Trans>Turn on notifications</Trans>
-          </Button>
-        </Actions>
-      ) : (
-        <>
-          <CheckboxField
-            checked={pendingContent ?? device.showContent}
-            aria-disabled={busy}
-            onCheckedChange={(checked) => {
-              setShowContent(device.id, checked);
-            }}
-            label={<Trans>Show message content in notifications</Trans>}
-          />
-          <Actions>
-            <Button
-              type="button"
-              variant="outline"
-              isPending={busy}
-              onClick={sendTest}
-            >
+    <section aria-labelledby={headingId} className="flex flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 id={headingId} className="font-medium">
+            <Trans>This device</Trans>
+          </h3>
+          {denied ? (
+            <FieldError>
+              {support === "native" ? (
+                <Trans>
+                  Notifications are blocked for this app. Allow them in the
+                  system settings, then try again.
+                </Trans>
+              ) : (
+                <Trans>
+                  Notifications are blocked for this site. Allow them in the
+                  browser settings, then try again.
+                </Trans>
+              )}
+            </FieldError>
+          ) : null}
+          <StatusMessage ref={statusRef}>
+            {device === undefined ? (
+              <Trans>Notifications are off on this device.</Trans>
+            ) : (
+              <Trans>Notifications are on for {name}.</Trans>
+            )}
+          </StatusMessage>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="pointer-coarse:h-11"
+          isPending={busy}
+          aria-label={
+            device ? t`Turn off notifications` : t`Turn on notifications`
+          }
+          onClick={() => {
+            if (device) turnOff(device.id);
+            else turnOn();
+          }}
+        >
+          {device ? t`Turn off` : t`Turn on`}
+        </Button>
+        {device && (
+          <ItemMenu control={menu} label={t`Actions for this device`}>
+            <MenuItem disabled={busy} onClick={sendTest}>
               <Trans>Send test notification</Trans>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              isPending={busy}
-              onClick={() => {
-                turnOff(device.id);
-              }}
-            >
-              <Trans>Turn off notifications</Trans>
-            </Button>
-          </Actions>
-        </>
+            </MenuItem>
+          </ItemMenu>
+        )}
+      </div>
+      {device && (
+        <CheckboxField
+          checked={pendingContent ?? device.showContent}
+          aria-disabled={busy}
+          onCheckedChange={(checked) => {
+            setShowContent(device.id, checked);
+          }}
+          label={<Trans>Show message content in notifications</Trans>}
+        />
       )}
     </section>
   );
@@ -363,62 +347,59 @@ function OtherDevice({
     device.lastSentAt === null ? null : dateFormat.format(device.lastSentAt);
 
   return (
-    <ItemCard labelledBy={headingId} className="gap-2">
-      <ItemTitle
-        id={headingId}
-        level={4}
-        menu={
-          <>
-            <ItemMenu label={t`Actions for ${name}`} control={menu}>
-              <MenuItem
-                variant="destructive"
-                disabled={busy}
-                onClick={() => {
-                  menu.focusOnClose("none");
-                  setConfirming(true);
-                }}
-              >
-                <Trans>Remove device</Trans>
-              </MenuItem>
-            </ItemMenu>
-            <ConfirmDialog
-              open={confirming}
-              onOpenChange={setConfirming}
-              finalFocus={menu.triggerRef}
-              title={t`Remove ${name}?`}
-              confirmLabel={t`Remove device`}
-              onConfirm={() => void remove()}
-            >
-              <Trans>
-                This device gets no more notifications until it turns them on
-                again.
-              </Trans>
-            </ConfirmDialog>
-          </>
-        }
+    <article
+      aria-labelledby={headingId}
+      className="flex items-center gap-3 py-3"
+    >
+      <div className="min-w-0 flex-1">
+        <h3 id={headingId} className="truncate font-medium" title={name}>
+          {name}
+        </h3>
+        <div className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+          <span>
+            {device.showContent ? (
+              <Trans>Message content shown</Trans>
+            ) : (
+              <Trans>Message content hidden</Trans>
+            )}
+          </span>
+          <span>
+            {lastSent === null ? (
+              <Trans>No notifications yet</Trans>
+            ) : (
+              <Trans>Last notification {lastSent}</Trans>
+            )}
+          </span>
+          <span className="sr-only">
+            <Trans>Turned on {turnedOn}</Trans>
+          </span>
+        </div>
+      </div>
+      <ItemMenu label={t`Actions for ${name}`} control={menu}>
+        <MenuItem
+          variant="destructive"
+          disabled={busy}
+          onClick={() => {
+            menu.focusOnClose("none");
+            setConfirming(true);
+          }}
+        >
+          <Trans>Remove device</Trans>
+        </MenuItem>
+      </ItemMenu>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        finalFocus={menu.triggerRef}
+        title={t`Remove ${name}?`}
+        confirmLabel={t`Remove device`}
+        onConfirm={() => void remove()}
       >
-        {name}
-      </ItemTitle>
-      <ul className="flex flex-col gap-0.5 text-sm text-muted-foreground">
-        <li>
-          {lastSent === null ? (
-            <Trans>No notifications yet</Trans>
-          ) : (
-            <Trans>Last notification {lastSent}</Trans>
-          )}
-        </li>
-        <li>
-          {device.showContent ? (
-            <Trans>Message content shown</Trans>
-          ) : (
-            <Trans>Message content hidden</Trans>
-          )}
-        </li>
-        <li>
-          <Trans>Turned on {turnedOn}</Trans>
-        </li>
-      </ul>
-    </ItemCard>
+        <Trans>
+          This device gets no more notifications until it turns them on again.
+        </Trans>
+      </ConfirmDialog>
+    </article>
   );
 }
 

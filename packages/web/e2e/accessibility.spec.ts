@@ -21,7 +21,8 @@ test.describe("Accessibility", () => {
   checkRoutes([
     { name: "home", path: "/" },
     { name: "general settings", path: "/settings/general" },
-    { name: "secrets and accounts settings", path: "/settings/accounts" },
+    { name: "model settings", path: "/settings/models" },
+    { name: "account and secrets settings", path: "/settings/accounts" },
     { name: "trigger settings", path: "/settings/triggers" },
     { name: "instructions", path: "/behavior/instructions" },
     { name: "notes", path: "/behavior/notes" },

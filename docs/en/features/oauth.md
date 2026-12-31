@@ -12,9 +12,9 @@ OAuth integrations link your accounts at other services, such as an email or cal
 
 1. Ask the assistant to set up access, for example "Set up access to my Gmail."
 2. Register an OAuth app (a client) at the service. The assistant can tell you how.
-3. Open Settings > Secrets & accounts. Under OAuth accounts, check the configuration of the integration and approve it.
-4. Register the redirect URI that Settings shows with the service. Enter the client ID and, if the service needs one, the client secret.
-5. Select Connect and sign in at the service. You can connect more than one account to one integration.
+3. Open Settings > Account and Secrets. Review and approve the configuration, then open the service under OAuth services.
+4. Register the redirect URI that Settings shows with the service. Select Edit client and enter the client ID and, if the service needs one, the client secret.
+5. Select Connect account and sign in at the service. You can connect more than one account to one integration.
 6. Tell the assistant in the chat that it is done.
 
 In Settings you can also rename, reconnect and disconnect accounts, turn off reveal access and remove an integration. Only you can disconnect accounts and remove integrations. Removal asks the service to revoke the tokens if the integration has a revocation endpoint. This can also affect other links that use the same client at the service.

@@ -52,13 +52,15 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 async function findWebhook(name: string) {
-  return within(await screen.findByRole("article", { name }));
+  const row = (await screen.findByRole("button", { name })).closest("li");
+  if (!row) throw new Error("Missing row");
+  return within(row);
 }
 
 async function openWebhook(name: string) {
   const item = await findWebhook(name);
   fireEvent.click(item.getByRole("button", { name }));
-  return item;
+  return within(await screen.findByRole("dialog", { name }));
 }
 
 describe("WebhooksSection", () => {
@@ -103,11 +105,11 @@ describe("WebhooksSection", () => {
 
     const item = await findWebhook("github-push");
     expect(item.getByText(/^Last request /)).toBeVisible();
-    expect(item.queryByText("Tell the user about pushes to main")).toBeNull();
+    expect(item.getByText("Tell the user about pushes to main")).toBeVisible();
     expect(item.queryByRole("button", { name: "Copy address" })).toBeNull();
   });
 
-  it("starts open when a signing secret is needed and can collapse", async () => {
+  it("opens a missing signing secret directly", async () => {
     mocks.list.mockResolvedValue([
       { ...webhook, secretSource: "user", secretSet: false, secretSetAt: null },
     ]);
@@ -115,11 +117,10 @@ describe("WebhooksSection", () => {
 
     const item = await findWebhook("github-push");
     expect(item.getByText("Needs a signing secret")).toBeVisible();
-    expect(item.getByLabelText("Signing secret")).toBeVisible();
-
-    fireEvent.click(item.getByRole("button", { name: "github-push" }));
-
-    expect(item.queryByLabelText("Signing secret")).toBeNull();
+    fireEvent.click(
+      item.getByRole("button", { name: "Enter secret for github-push" }),
+    );
+    expect(await screen.findByLabelText("Signing secret")).toBeVisible();
   });
 
   it("shows the webhook details", async () => {
@@ -176,10 +177,49 @@ describe("WebhooksSection", () => {
     expect(await screen.findByText("Webhook deleted.")).toBeVisible();
     expect(mocks.delete).toHaveBeenCalledWith({ id: "w1" });
     await waitFor(() => {
-      expect(screen.queryByRole("article")).toBeNull();
+      expect(screen.queryByRole("button", { name: "github-push" })).toBeNull();
     });
   });
 
+  it("keeps the dialog open after saving removes its row from the filtered list", async () => {
+    const needed: WebhookDto = {
+      ...webhook,
+      secretSource: "user",
+      secretSet: false,
+      secretSetAt: null,
+    };
+    mocks.list.mockResolvedValue([
+      needed,
+      ...Array.from({ length: 10 }, (_, i) => ({
+        ...webhook,
+        id: `other-${String(i)}`,
+        name: `Other ${String(i)}`,
+      })),
+    ]);
+    mocks.setSecret.mockResolvedValue({
+      ...needed,
+      secretSet: true,
+      secretSetAt: new Date(),
+    });
+    render(<WebhooksSection />, { wrapper });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Missing secret 1" }),
+    );
+    const item = await openWebhook("github-push");
+    fireEvent.change(item.getByLabelText("Signing secret"), {
+      target: { value: "example-signature" },
+    });
+    fireEvent.click(item.getByRole("button", { name: "Save secret" }));
+    expect(await item.findByText("Secret saved.")).toBeVisible();
+    expect(item.getByRole("button", { name: "Replace secret" })).toHaveFocus();
+    fireEvent.click(item.getByRole("button", { name: "Replace secret" }));
+    fireEvent.click(item.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(item.getByText("Close"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Webhooks" })).toHaveFocus();
+    });
+    expect(screen.queryByRole("button", { name: "github-push" })).toBeNull();
+  });
   it("asks for a user secret, saves it and never shows it", async () => {
     const needed: WebhookDto = {
       ...webhook,
@@ -195,7 +235,7 @@ describe("WebhooksSection", () => {
     });
     render(<WebhooksSection />, { wrapper });
 
-    const item = await findWebhook("github-push");
+    const item = await openWebhook("github-push");
     const input = item.getByLabelText("Signing secret");
     fireEvent.change(input, { target: { value: "short" } });
     fireEvent.click(item.getByRole("button", { name: "Save secret" }));
@@ -214,30 +254,27 @@ describe("WebhooksSection", () => {
     });
     expect(item.queryByLabelText("Signing secret")).toBeNull();
     expect(item.getByText(/^Signing secret set on /)).toBeVisible();
-    const menu = item.getByRole("button", { name: "Actions for github-push" });
+    const menu = item.getByRole("button", { name: "Replace secret" });
     expect(menu).toHaveFocus();
     expect(document.body.innerHTML).not.toContain("whsec_from_provider");
 
     fireEvent.click(menu);
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Replace secret" }),
-    );
+
     const replacement = item.getByLabelText("New signing secret");
     expect(replacement).toHaveAttribute("placeholder", "••••••••");
     await waitFor(() => {
       expect(replacement).toHaveFocus();
     });
     fireEvent.click(item.getByRole("button", { name: "Cancel" }));
-    expect(menu).toHaveFocus();
+    expect(item.getByRole("button", { name: "Replace secret" })).toHaveFocus();
 
     mocks.deleteSecret.mockResolvedValue({
       ...needed,
       secretSet: false,
       secretSetAt: null,
     });
-    fireEvent.click(menu);
     fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Delete secret" }),
+      await screen.findByRole("button", { name: "Delete secret" }),
     );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
@@ -257,7 +294,7 @@ describe("WebhooksSection", () => {
     );
     render(<WebhooksSection />, { wrapper });
 
-    const item = await findWebhook("github-push");
+    const item = await openWebhook("github-push");
     fireEvent.change(item.getByLabelText("Signing secret"), {
       target: { value: "long-enough" },
     });

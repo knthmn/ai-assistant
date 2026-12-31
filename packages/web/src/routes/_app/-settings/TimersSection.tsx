@@ -1,28 +1,21 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClockIcon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import {
-  ItemCard,
-  ItemMenu,
-  useItemMenu,
-  ItemTitle,
-} from "@/components/layout/item";
-import { ItemList, PageSection } from "@/components/layout/section";
 import {
   EmptyState,
   LoadState,
   StatusMessage,
 } from "@/components/layout/status";
-import { Badge } from "@/components/ui/badge";
-import { MenuItem } from "@/components/ui/menu";
+import { Button } from "@/components/ui/button";
 import type { TimerDto } from "@/definitions/timer.defn";
 import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { SettingsDialog, Part, Facts } from "./SettingsDialog";
+import { SettingsList, SettingsSection, SettingsRow } from "./SettingsList";
 import {
   type Removal,
   RemovalStatus,
@@ -30,9 +23,9 @@ import {
 } from "./settingsShared";
 
 const timersQueryKey = ["timers"] as const;
-const TITLE_MAX_LENGTH = 80;
 
 export function TimersSection() {
+  const { t } = useLingui();
   const timers = useQuery({
     queryKey: timersQueryKey,
     queryFn: () => client.timer.list(),
@@ -40,15 +33,26 @@ export function TimersSection() {
     refetchOnMount: "always",
   });
   const removal = useRemovalStatus();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, []);
+  const zone = timers.data?.[0]?.timeZone;
 
   return (
-    <PageSection
-      title={<Trans>Timers</Trans>}
-      description={
-        <Trans>
-          Timers that the assistant set for itself. When a timer is due, the
-          assistant gets its note and acts on it.
-        </Trans>
+    <SettingsSection
+      title={t`Timers`}
+      extra={
+        timers.data?.[0] && (
+          <span className="text-sm text-muted-foreground">
+            <Trans>Times in {zone}</Trans>
+          </span>
+        )
       }
     >
       <RemovalStatus
@@ -73,23 +77,23 @@ export function TimersSection() {
           </Trans>
         </EmptyState>
       ) : (
-        <ItemList>
-          {timers.data.map((timer) => (
-            <li key={timer.id}>
-              <TimerItem timer={timer} onRemoved={removal.announce} />
-            </li>
-          ))}
-        </ItemList>
+        <SettingsList
+          items={timers.data}
+          find={t`Find a timer`}
+          text={(timer) => [timer.note, timer.cron, timer.localAt].join(" ")}
+        >
+          {(timer) => (
+            <TimerItem
+              key={timer.id}
+              timer={timer}
+              now={now}
+              onRemoved={removal.announce}
+            />
+          )}
+        </SettingsList>
       )}
-    </PageSection>
+    </SettingsSection>
   );
-}
-
-function noteTitle(note: string): string {
-  const firstLine = note.split("\n", 1)[0] ?? "";
-  return firstLine.length > TITLE_MAX_LENGTH
-    ? `${firstLine.slice(0, TITLE_MAX_LENGTH - 1)}…`
-    : firstLine;
 }
 
 const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -114,28 +118,39 @@ function formatRelative(target: Date, now: number, locale: string): string {
 
 function TimerItem({
   timer,
+  now,
   onRemoved,
 }: {
   timer: TimerDto;
+  now: number;
   onRemoved: (removal: Removal) => void;
 }) {
   const queryClient = useQueryClient();
   const { t, i18n } = useLingui();
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [now] = useState(() => Date.now());
+
   const feedbackRef = useRef<HTMLParagraphElement>(null);
-  const menu = useItemMenu();
+  const [open, setOpen] = useState(false);
   const submittingRef = useRef(false);
-  const id = useId();
-  const headingId = `${id}-heading`;
-  const title = noteTitle(timer.note);
+  const title = timer.note.split("\n", 1)[0] || timer.note;
   const cron = timer.cron;
   const nextRun = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "full",
     timeStyle: "short",
     timeZone: timer.timeZone,
   }).format(timer.nextRunAt);
+  const date = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeZone: timer.timeZone,
+  });
+  const time = new Intl.DateTimeFormat(i18n.locale, {
+    timeStyle: "short",
+    timeZone: timer.timeZone,
+  }).format(timer.nextRunAt);
+  const day = date.format(timer.nextRunAt);
+  const when =
+    day === date.format(now) ? t`Today, ${time}` : t`${day}, ${time}`;
   const nextRunRelative = formatRelative(timer.nextRunAt, now, i18n.locale);
   const remove = useMutation({
     mutationFn: () => client.timer.delete({ id: timer.id }),
@@ -172,84 +187,101 @@ function TimerItem({
     }
   }
 
+  const schedule = cron ? (
+    <>
+      <Trans>Repeats</Trans>{" "}
+      <code className="text-xs wrap-anywhere">{cron}</code>
+    </>
+  ) : (
+    <Trans>Once</Trans>
+  );
+  const next = (
+    <time key="next" title={nextRun} dateTime={timer.nextRunAt.toISOString()}>
+      {when} ({nextRunRelative})
+    </time>
+  );
+  const created = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: timer.timeZone,
+  }).format(timer.createdAt);
+  const failure = (
+    <StatusMessage ref={feedbackRef} tone="error">
+      {failed ? <Trans>Could not delete the timer. Try again.</Trans> : null}
+    </StatusMessage>
+  );
+  const confirm = () => {
+    if (!remove.isPending) setConfirming(true);
+  };
   return (
-    <ItemCard labelledBy={headingId} className="gap-3">
-      <ItemTitle
-        id={headingId}
-        menu={
-          <>
-            <ItemMenu label={t`Actions for ${title}`} control={menu}>
-              <MenuItem
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() => {
-                  menu.focusOnClose("none");
-                  setConfirming(true);
-                }}
+    <SettingsRow
+      name={title}
+      onOpen={() => {
+        setOpen(true);
+      }}
+      menuItems={[
+        { label: t`Delete timer`, destructive: true, onClick: confirm },
+      ]}
+    >
+      <span className="text-sm text-muted-foreground tabular-nums">{next}</span>
+      <span className="text-sm text-muted-foreground">{schedule}</span>
+      {!open && failure}
+      {open && (
+        <SettingsDialog
+          title={t`Timer`}
+          onClose={() => {
+            setOpen(false);
+          }}
+          busy={remove.isPending}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                className="me-auto text-destructive"
+                isPending={remove.isPending}
+                onClick={confirm}
               >
                 <Trans>Delete timer</Trans>
-              </MenuItem>
-            </ItemMenu>
-            <ConfirmDialog
-              open={confirming}
-              onOpenChange={setConfirming}
-              finalFocus={menu.triggerRef}
-              title={t`Delete the timer “${title}”?`}
-              confirmLabel={t`Delete timer`}
-              onConfirm={() => void deleteTimer()}
-            >
-              <Trans>
-                The assistant is not woken by this timer again. It is not told
-                that you deleted it.
-              </Trans>
-            </ConfirmDialog>
-          </>
-        }
-      >
-        {title}
-      </ItemTitle>
-      <p className="flex items-start gap-2 text-sm">
-        <CalendarClockIcon
-          aria-hidden
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        />
-        <span className="flex flex-wrap gap-x-2">
-          <span className="font-medium">
-            <Trans>Next run {nextRunRelative}</Trans>
-          </span>
-          <time
-            dateTime={timer.nextRunAt.toISOString()}
-            className="text-muted-foreground"
-          >
-            {nextRun}
-          </time>
-        </span>
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        {timer.kind === "once" ? (
-          <Badge variant="muted">
-            <Trans>Once</Trans>
-          </Badge>
-        ) : (
-          <>
-            <Badge variant="muted">
-              <Trans>Repeats</Trans>
-            </Badge>
-            <Badge variant="code" render={<code />}>
-              {cron}
-            </Badge>
-          </>
-        )}
-        <span className="text-xs text-muted-foreground">{timer.timeZone}</span>
-      </div>
-      {title === timer.note ? null : (
-        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
-          {timer.note}
-        </p>
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setOpen(false);
+                }}
+              >
+                <Trans>Close</Trans>
+              </Button>
+            </>
+          }
+        >
+          <Facts
+            rows={[
+              [t`Next run`, nextRun],
+              [t`Time zone`, timer.timeZone],
+              [t`Schedule`, schedule],
+              [t`Created`, created],
+            ]}
+          />
+          <Part title={t`Note for the assistant`}>
+            <p className="whitespace-pre-wrap">{timer.note}</p>
+          </Part>
+          {failure}
+        </SettingsDialog>
       )}
-      <StatusMessage ref={feedbackRef} tone="error">
-        {failed ? <Trans>Could not delete the timer. Try again.</Trans> : null}
-      </StatusMessage>
-    </ItemCard>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t`Delete this timer?`}
+        confirmLabel={t`Delete timer`}
+        onConfirm={() => void deleteTimer()}
+      >
+        <span className="block font-medium">{title}</span>
+        {next} {timer.timeZone}. {schedule}.{" "}
+        <Trans>
+          The timer does not run again. The assistant is not told that you
+          deleted it.
+        </Trans>
+      </ConfirmDialog>
+    </SettingsRow>
   );
 }

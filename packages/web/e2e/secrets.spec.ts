@@ -25,8 +25,8 @@ function seedSecret(
     const now = Date.now();
     database
       .prepare(
-        `insert into secret (id, key, mode, hosts, placeholder, pending_mode, pending_hosts, revision, created_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+        `insert into secret (id, key, mode, hosts, placeholder, pending, revision, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
       )
       .run(
         crypto.randomUUID(),
@@ -34,10 +34,17 @@ function seedSecret(
         policy.mode,
         JSON.stringify(policy.hosts),
         `AIA_SECRET_${randomBytes(16).toString("hex")}`,
-        policy.pending?.mode ?? null,
+
         policy.pending === undefined
           ? null
-          : JSON.stringify(policy.pending.hosts),
+          : JSON.stringify({
+              ...policy.pending,
+              key: name,
+              source: null,
+              description: "",
+              group: "",
+              delete: false,
+            }),
         now,
         now,
       );
@@ -54,23 +61,18 @@ test.describe("Agent secrets", () => {
 
     await page.goto("/settings/accounts");
     await waitForHydration(page);
-    const item = page.getByRole("article", { name });
-    await expect(item.getByText("Reveal to the machine")).toBeVisible();
-    const note = item.getByRole("note");
-    await expect(note).toContainText("can read this value.");
-    await note.getByRole("button", { name: "Details" }).click();
-    await expect(note).toContainText(
-      "can read this value and send it anywhere",
-    );
-
+    const open = page.getByRole("button", { name, exact: true });
+    await open.click();
+    const item = page.getByRole("dialog", { name });
+    await expect(item).toContainText("can read the value and send it anywhere");
     await item.getByLabel("Value").fill(value);
-    await item.getByRole("button", { name: "Save value" }).click();
-    await expect(item.getByText("Value saved.")).toBeVisible();
+    await item.getByRole("button", { name: "Approve and save" }).click();
+    await expect(page.getByText("Value saved.")).toBeVisible();
 
     await page.reload();
     await waitForHydration(page);
-    await expect(item.getByText("Reveal to the machine")).toBeHidden();
-    await item.getByRole("button", { name, exact: true }).click();
+    await expect(item).toBeHidden();
+    await open.click();
     await expect(item.getByText(/^Set on /)).toBeVisible();
     expect(await page.content()).not.toContain(value);
     const response = await page.request.post("/api/rpc/secret/list", {
@@ -83,13 +85,13 @@ test.describe("Agent secrets", () => {
     expect(listed).not.toContain(value);
     expect(listed).not.toContain("AIA_SECRET_");
 
-    await item.getByRole("button", { name: `Actions for ${name}` }).click();
-    await page.getByRole("menuitem", { name: "Delete value" }).click();
+    await item.getByRole("button", { name: "Clear value" }).click();
     const dialog = page.getByRole("alertdialog", {
-      name: `Delete the value of ${name}?`,
+      name: `Clear the value of ${name}?`,
     });
-    await dialog.getByRole("button", { name: "Delete value" }).click();
-    await expect(item.getByText("Value deleted.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Clear value" }).click();
+    await expect(page.getByText("Value cleared.")).toBeVisible();
+    await open.click();
     await expect(item.getByText("Not set")).toBeVisible();
   });
 
@@ -105,17 +107,18 @@ test.describe("Agent secrets", () => {
 
     await page.goto("/settings/accounts");
     await waitForHydration(page);
-    const item = page.getByRole("article", { name });
-    const proposal = item.getByRole("region", {
-      name: "The assistant asks to change how this secret is used",
-    });
+    await page.getByRole("button", { name: `Review ${name}:` }).click();
+    const proposal = page.getByRole("dialog");
     await expect(proposal.getByText("other.example.com")).toBeVisible();
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
-    await proposal.getByRole("button", { name: "Reject change" }).click();
-    await expect(item.getByText("Change rejected.")).toBeVisible();
+    await proposal.getByRole("button", { name: "Reject" }).click();
+    await expect(page.getByText("Change rejected.")).toBeVisible();
     await expect(proposal).toBeHidden();
-    await expect(item.getByText("api.example.com")).toBeVisible();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(
+      page.getByRole("dialog").getByText("api.example.com"),
+    ).toBeVisible();
   });
 
   test("rejects a value update without the CSRF header", async ({

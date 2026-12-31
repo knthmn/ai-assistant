@@ -49,7 +49,7 @@ export const secretRouter = {
   approve: authedProcedure
     .errors(reviewErrors)
     .input(SecretRevisionInput)
-    .output(SecretDto)
+    .output(SecretDto.nullable())
     .handler(({ context, input, errors }) =>
       unwrapOrThrowORPC(context.cradle.secret.approve(input), errors),
     ),

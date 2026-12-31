@@ -129,7 +129,7 @@ test.describe("OpenAI-compatible endpoints", () => {
     const { port } = server.address() as AddressInfo;
     const name = `Stub ${testInfo.project.name}`;
 
-    await page.goto("/settings/general");
+    await page.goto("/settings/models");
     await waitForHydration(page);
     await page.getByRole("button", { name: "Add provider" }).click();
     const dialog = page.getByRole("dialog", { name: "Add provider" });
@@ -164,7 +164,9 @@ test.describe("OpenAI-compatible endpoints", () => {
     await postChatMessage(page, greeting);
     await page.goto("/");
     await waitForHydration(page);
-    await expect(page.getByText(`Stub saw ${greeting}`)).toBeVisible({
+    await expect(
+      page.getByRole("article").getByText(`Stub saw ${greeting}`),
+    ).toBeVisible({
       timeout: 30_000,
     });
     expect(stub.authorizations).toContain("Bearer unused");

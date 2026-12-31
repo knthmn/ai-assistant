@@ -18,7 +18,7 @@ import {
   oauthIntegrationTable,
 } from "./oauth.schema";
 import { pushDeviceTable } from "./push.schema";
-import { secretTable } from "./secret.schema";
+import { secretTable, retiredSecretKeyTable } from "./secret.schema";
 import { timerTable } from "./timer.schema";
 import { webhookRequestTable, webhookTable } from "./webhook.schema";
 
@@ -38,6 +38,7 @@ export const schema = {
   passkey: passkeyTable,
   pushDevice: pushDeviceTable,
   secret: secretTable,
+  retiredSecretKey: retiredSecretKeyTable,
   session: sessionTable,
   setupToken: setupTokenTable,
   timer: timerTable,

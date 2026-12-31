@@ -6,15 +6,16 @@ order: 15
 
 # Secrets
 
-Secrets hold API keys, tokens and passwords for the assistant's integrations. The assistant declares the secrets it needs. You enter the values in Settings. The assistant never sees an inject value, and it never gets a value in the chat.
+Secrets hold API keys, tokens and passwords for integrations. Ask the assistant to set up access, then open Settings > Account and Secrets. Never send a value in chat.
 
-## How to use it
+## What needs approval
 
-Ask the assistant to set up an integration, for example "Connect to my Notion workspace." The assistant tells you which secrets to enter. Open Settings > Secrets & accounts. Under Agent secrets, check the mode and the hosts in Sent only to, then enter each value and save it. Saving a value for a secret that has no value, the first value or a new value after a deletion, approves the mode and hosts that the assistant declared. Then tell the assistant that it is done. Settings never shows a saved value again.
+- **Review requests** for secrets and [OAuth services](oauth.md) in one list. Check the key, change and consequences. Closing the dialog keeps the request pending. Select Reject to discard the request or Keep it to reject a deletion. If the request changes or the assistant withdraws it, an open review cannot approve it.
+- **First value.** For lists over 10 entries, use the Missing filter to find secrets that need a value. Before selecting Approve and save, check the key, the mode and the hosts allowed for inject. This also applies after clearing a value. A proposed first value counts as a request, not a missing value.
+- **Save your own value** to discard a proposed first value or replacement. Other pending changes, including deletion, still apply to the new value if you approve them.
+- **Clearing a value** takes effect immediately, cancels all pending changes for that secret and keeps its declaration. Settings never shows stored values.
 
-Never send a secret in the chat. Settings shows a warning when you save a reveal value.
-
-When the assistant changes the mode or the hosts of a secret that has a value, Settings shows the change. Approve it to make it active. Until then, the current use stays.
+Tell the assistant when you are done. The app does not send a push notification or create an Activity entry for a request.
 
 ## How it works
 
@@ -22,15 +23,27 @@ When the assistant changes the mode or the hosts of a secret that has a value, S
 
 The assistant declares a secret with `declare_secret`:
 
-- `key`: a stable key for commands, such as `notion` or `anki-password`. Letters, digits, dots, dashes and underscores.
+- `key`: a unique key for commands, such as `notion` or `anki-password`. Letters, digits, dots, dashes and underscores.
 - `description`: a short text for you, such as "AnkiWeb password". Settings shows it as the title.
-- `group`: the integration, such as "AnkiWeb". Settings shows the secrets of one group together.
+- `group`: the integration, such as "AnkiWeb".
 - `mode`: `inject` or `reveal`.
 - `hosts`: for `inject`, the HTTPS host names where the value may go, at most {{secrets.hostsMax}}.
 
 `list_secrets` shows the declared secrets with their mode, hosts, whether a value is set and pending changes. No tool returns a value. The app keeps at most {{secrets.max}} secrets. A value has {{secrets.valueMinLength}} characters to {{secrets.valueMaxSize}}.
 
-A new secret, any change of a secret without a value, and a change of the description or the group apply at once. A change of the mode or the hosts of a secret that has a value waits for your approval. To withdraw a pending change, the assistant declares the secret again as it is now.
+### Managing
+
+- `declare_secret` updates a declaration. To rename a key, pass the current `key` and a different `newKey`. To change its display name, edit `description`.
+- `delete_secret` removes the declaration and its value, freeing a slot. It does not revoke credentials at the provider.
+- A declaration without a value can change or be deleted immediately. With a value, changing mode, adding destinations, renaming the key or deleting the declaration requires approval. A mixed edit waits as a whole. Changing the description or group or narrowing the hosts alone applies immediately. For example, `*.example.com` includes `api.example.com` but not `example.com`.
+- The old key is retired permanently when a rename or deletion takes effect. Commands using it fail. The assistant updates references in skills, notes and scheduled work and reports any it cannot fix.
+- `withdraw_secret_change` cancels a pending request. Withdraw a pending value or deletion before editing a declaration. A new declaration edit supersedes any pending declaration edit, even if it only changes the name. Re-declaring the active settings cancels a declaration edit.
+
+### Proposing a value
+
+`set_secret_value` takes a declared `key`. Omit `command` to generate a random value, or provide a command that writes just the new token to standard output on the assistant's machine. Never put a value in the command itself. The tool does not return the output to the model. Both first values and replacements proposed by the assistant require approval. Until approval, commands use the previous value or fail if none is set.
+
+Approval controls use by the app, not the command that obtained the token. A command can leave copies on the machine or change state at the provider even if you reject the proposal. Use Settings for credentials you already have.
 
 ### Using
 
@@ -57,11 +70,11 @@ Values are encrypted with AES-256-GCM in `persist/db/app.sqlite` (see [Encryptio
 
 ### What it protects against
 
-- Inject values in the VM. The VM sees only a placeholder.
+- Exposing inject values to commands through secret bindings. The VM gets a placeholder.
 - An inject value sent to a host that is not approved, over plain HTTP or through a redirect.
 - Accidental leaks of exact values into the transcript and to the model provider.
 - A copied database or backup without the encryption key.
-- Changes of mode or hosts without your approval. Once a secret has a value, Settings approves exactly the change that you saw.
+- Changes of mode or widening the allowed hosts without your approval. Once a secret has a value, Settings approves exactly the change that you saw.
 
 ### What it does not protect against
 
@@ -73,6 +86,6 @@ Values are encrypted with AES-256-GCM in `persist/db/app.sqlite` (see [Encryptio
 - Guessing. Inject protects only values that are hard to guess, such as API tokens. Use inject with long random values, not with short passwords.
 - Changed or encoded values, screenshots, images and binary output. Redaction finds exact text only.
 - Values that the assistant copied to `/workspace` or the VM disk, and requests already sent. Deleting a secret does not revoke it at the provider.
-- Old values after a restart. Replaced values are redacted only until the server restarts.
+- Old values after a restart. Replaced values and discarded proposals are redacted only until the server restarts.
 - A compromised server. Encryption protects the values at rest only. Without the key, the values are lost.
 - Secrets in notes and skills. The app stores them as written. Only tool output that the model gets is redacted.

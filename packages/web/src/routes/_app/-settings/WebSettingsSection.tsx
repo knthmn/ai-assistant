@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { PageSection } from "@/components/layout/section";
 import { LoadState, StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +28,8 @@ import type {
   WebSettingsUpdateInput,
 } from "@/definitions/webSettings.defn";
 import { client } from "@/lib/orpc";
+
+import { SettingsSection } from "./SettingsList";
 
 const queryKey = ["webSettings"] as const;
 
@@ -72,6 +73,7 @@ export function WebSettingsForm({
   const feedbackRef = useRef<HTMLParagraphElement>(null);
   const submittingRef = useRef(false);
   const mutation = useMutation({
+    gcTime: 0,
     mutationFn: (input: WebSettingsUpdateInput) =>
       client.webSettings.update(input),
   });
@@ -107,6 +109,7 @@ export function WebSettingsForm({
       });
       feedbackRef.current?.focus();
     } finally {
+      mutation.reset();
       submittingRef.current = false;
     }
   }
@@ -117,7 +120,7 @@ export function WebSettingsForm({
   return (
     <WebSearchSection>
       <form
-        className="flex max-w-xl flex-col gap-5"
+        className="flex flex-col gap-4 border-t pt-4 md:max-w-md pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:h-11"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
@@ -125,7 +128,7 @@ export function WebSettingsForm({
       >
         <Field>
           <FieldLabel htmlFor="web-search-provider">
-            <Trans>Default search provider</Trans>
+            <Trans>Search with</Trans>
           </FieldLabel>
           <Select
             name="web-search-provider"
@@ -228,8 +231,12 @@ export function WebSettingsForm({
         </Field>
 
         <div className="flex flex-col items-start gap-3">
-          <Button type="submit" isPending={mutation.isPending}>
-            <Trans>Save web search settings</Trans>
+          <Button
+            type="submit"
+            aria-label={t`Save web search settings`}
+            isPending={mutation.isPending}
+          >
+            <Trans>Save</Trans>
           </Button>
           <StatusMessage
             ref={feedbackRef}
@@ -249,12 +256,9 @@ export function WebSettingsForm({
 
 function WebSearchSection({ children }: { children: ReactNode }) {
   return (
-    <PageSection
-      title={<Trans>Web search</Trans>}
-      description={<Trans>Choose how the assistant searches the web.</Trans>}
-    >
+    <SettingsSection title={<Trans>Web search</Trans>}>
       {children}
-    </PageSection>
+    </SettingsSection>
   );
 }
 

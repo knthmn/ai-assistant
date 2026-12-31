@@ -3,15 +3,16 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 
 import { Disclosure } from "@/components/layout/item";
-import { Actions, InsetPanel } from "@/components/layout/section";
-import { Button } from "@/components/ui/button";
 import {
   changesOAuthCredentials,
+  changesOAuthIdentity,
+  type OAuthIntegrationDto,
   oauthConfigurationEqual,
   OAuthConfiguration,
 } from "@/definitions/oauth.defn";
 
-import { WarningNote, WildcardHostWarning } from "./SettingsWarning";
+import { Attention, Part } from "./SettingsDialog";
+import { WildcardHostWarning } from "./SettingsWarning";
 
 const fields = Object.keys(
   OAuthConfiguration.shape,
@@ -27,14 +28,17 @@ function hostOf(url: string | null) {
 }
 
 export function newSecretHosts(
-  active: OAuthConfiguration,
+  active: OAuthConfiguration | null,
   pending: OAuthConfiguration,
 ) {
   if (pending.clientAuth === "none") return [];
   const known = new Set(
-    [hostOf(active.tokenEndpoint), hostOf(active.revocationEndpoint)].filter(
-      (host) => host !== null,
-    ),
+    !active || active.clientAuth === "none"
+      ? []
+      : [
+          hostOf(active.tokenEndpoint),
+          hostOf(active.revocationEndpoint),
+        ].filter((host) => host !== null),
   );
   const proposed = [
     hostOf(pending.tokenEndpoint),
@@ -152,144 +156,173 @@ export function OAuthConfigurationDetails({
   );
 }
 
-export function OAuthConfigurationChange({
-  active,
-  pending,
-  accountCount,
-  clientSecretSet,
-  isPending,
-  onApprove,
-  onReject,
-}: {
-  active: OAuthConfiguration | null;
-  pending: OAuthConfiguration;
-  accountCount: number;
-  clientSecretSet: boolean;
-  isPending: boolean;
-  onApprove: () => void;
-  onReject: () => void;
-}) {
-  const changes = fields.filter(
-    (key) =>
-      active !== null && !oauthConfigurationEqual(active[key], pending[key]),
+export function changedFields(
+  active: OAuthConfiguration,
+  pending: OAuthConfiguration,
+) {
+  return fields.filter(
+    (key) => !oauthConfigurationEqual(active[key], pending[key]),
   );
-  const enablesReveal = pending.allowReveal && !active?.allowReveal;
-  const wildcard = pending.apiHosts.some((host) => host.startsWith("*."));
-  const disconnects =
-    active !== null &&
-    accountCount > 0 &&
-    changesOAuthCredentials(active, pending);
-  const secretHosts =
-    active !== null && clientSecretSet ? newSecretHosts(active, pending) : [];
-  const secretHostList = secretHosts.join(", ");
+}
 
+export function OAuthServiceIdentity({
+  integration,
+}: {
+  integration: OAuthIntegrationDto;
+}) {
+  const key = integration.key;
   return (
-    <InsetPanel
-      title={
-        active === null ? (
-          <Trans>Configuration to approve</Trans>
-        ) : (
-          <Trans>Configuration change to approve</Trans>
-        )
-      }
-    >
-      <p className="text-sm text-pretty text-muted-foreground">
-        {active === null ? (
-          <Trans>
-            The integration cannot connect accounts until you approve it.
-          </Trans>
-        ) : (
-          <Trans>
-            The current configuration stays active until you approve this
-            change.
-          </Trans>
+    <span className="flex flex-col gap-1 wrap-anywhere">
+      <span>
+        <Trans>
+          Service key: <code>{key}</code>
+        </Trans>
+      </span>
+      {integration.accounts.map(({ id, name, ref }) => (
+        <span key={id}>
+          {name} <code>{ref}</code>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function OAuthConfigurationChange({
+  integration,
+  pending,
+}: {
+  integration: OAuthIntegrationDto;
+  pending: OAuthConfiguration;
+}) {
+  const { activeConfiguration: active, scopes, clientSecretSet } = integration;
+  const accountCount = integration.accounts.length;
+  const changes = active ? changedFields(active, pending) : [];
+  const secretHosts = clientSecretSet ? newSecretHosts(active, pending) : [];
+  const secretHostList = secretHosts.join(", ");
+  const settingsCount = fields.length - keyFields.length;
+  return (
+    <>
+      <Part title={<Trans>If you approve</Trans>}>
+        {pending.allowReveal && <OAuthRevealWarning />}
+        {active !== null &&
+          accountCount > 0 &&
+          changesOAuthCredentials(active, pending) && (
+            <Attention danger>
+              <Plural
+                value={accountCount}
+                one="Approving this change disconnects the linked account. It must reconnect before the assistant can use it again."
+                other="Approving this change disconnects all # linked accounts. Each account must reconnect before the assistant can use it again."
+              />
+            </Attention>
+          )}
+        {active &&
+          accountCount > 0 &&
+          changesOAuthIdentity(active, pending) && (
+            <Attention>
+              <Trans>Account identities are reset.</Trans>
+            </Attention>
+          )}
+        {secretHosts.length > 0 && (
+          <Attention>
+            <Trans>
+              Approving this change sends the saved client secret to{" "}
+              {secretHostList}. Check that this host belongs to the service.
+            </Trans>
+          </Attention>
         )}
-      </p>
+        {pending.apiHosts.some((host) => host.startsWith("*.")) && (
+          <WildcardHostWarning />
+        )}
+        {active === null ? (
+          <Trans>Save the client registration, then connect an account.</Trans>
+        ) : (
+          <Trans>The current settings stay active until you approve.</Trans>
+        )}
+      </Part>
+      <OAuthServiceIdentity integration={integration} />
       {active === null ? (
-        <>
-          <OAuthConfigurationDetails configuration={pending} only={keyFields} />
-          <Disclosure summary={<Trans>All configuration settings</Trans>}>
+        <OAuthConfigurationDetails configuration={pending} only={keyFields} />
+      ) : (
+        <Part title={<Trans>Changes</Trans>}>
+          <dl className="flex flex-col divide-y border-y">
+            {changes.map((key) => (
+              <div
+                key={key}
+                className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-2"
+              >
+                <dt className="font-medium sm:col-span-2">
+                  <FieldName name={key} />
+                </dt>
+                <dd className="min-w-0 text-muted-foreground">
+                  <Trans>Now</Trans>
+                  <div className="font-mono text-xs/5 break-all whitespace-pre-wrap">
+                    <DisplayValue name={key} value={active[key]} />
+                  </div>
+                </dd>
+                <dd className="min-w-0">
+                  <Trans>New</Trans>
+                  <div className="font-mono text-xs/5 break-all whitespace-pre-wrap">
+                    <DisplayValue name={key} value={pending[key]} />
+                  </div>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {!changes.includes("apiHosts") && (
             <OAuthConfigurationDetails
               configuration={pending}
-              only={fields.filter((key) => !keyFields.includes(key))}
+              only={["apiHosts"]}
             />
-          </Disclosure>
-        </>
-      ) : (
-        <dl className="flex flex-col gap-3 text-sm">
-          {changes.map((key) => (
-            <div
-              key={key}
-              className="grid gap-1 sm:grid-cols-[minmax(10rem,auto)_1fr] sm:gap-4"
-            >
-              <dt className="text-muted-foreground">
-                <FieldName name={key} />
-              </dt>
-              <dd className="min-w-0">
-                <div className="font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
-                  <Trans>Current:</Trans>{" "}
-                  <DisplayValue name={key} value={active[key]} />
-                </div>
-                <div className="font-mono text-xs break-all whitespace-pre-wrap">
-                  <Trans>Proposed:</Trans>{" "}
-                  <DisplayValue name={key} value={pending[key]} />
-                </div>
-              </dd>
-            </div>
-          ))}
-        </dl>
+          )}
+        </Part>
       )}
-      {disconnects ? (
-        <WarningNote>
-          <Plural
-            value={accountCount}
-            one="Approving this change disconnects the linked account. It must reconnect before the assistant can use it again."
-            other="Approving this change disconnects all # linked accounts. Each account must reconnect before the assistant can use it again."
-          />
-        </WarningNote>
-      ) : null}
-      {secretHosts.length > 0 ? (
-        <WarningNote>
-          <Trans>
-            Approving this change sends the saved client secret to{" "}
-            {secretHostList}. Check that this host belongs to the service.
-          </Trans>
-        </WarningNote>
-      ) : null}
-      {enablesReveal ? <OAuthRevealWarning /> : null}
-      {wildcard ? <WildcardHostWarning /> : null}
-      <Actions>
-        <Button type="button" isPending={isPending} onClick={onApprove}>
-          <Trans>Approve configuration</Trans>
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isPending}
-          focusableWhenDisabled
-          onClick={onReject}
+      <div>
+        <Disclosure
+          summary={
+            <Plural
+              value={scopes.length}
+              one="Asks for # permission"
+              other="Asks for # permissions"
+            />
+          }
         >
-          <Trans>Reject configuration</Trans>
-        </Button>
-      </Actions>
-    </InsetPanel>
+          <ScopeList scopes={scopes} />
+        </Disclosure>
+        <Disclosure
+          summary={
+            active === null ? (
+              <Plural
+                value={settingsCount}
+                one="# setting"
+                other="# settings"
+              />
+            ) : (
+              <Trans>All proposed settings</Trans>
+            )
+          }
+        >
+          <OAuthConfigurationDetails
+            configuration={pending}
+            only={
+              active === null
+                ? fields.filter((key) => !keyFields.includes(key))
+                : fields
+            }
+          />
+        </Disclosure>
+      </div>
+    </>
   );
 }
 
 export function OAuthRevealWarning() {
   return (
-    <WarningNote
-      summary={
-        <Trans>
-          Commands on the assistant’s machine can read the access token.
-        </Trans>
-      }
-    >
+    <Attention danger>
       <Trans>
-        Reveal access lets commands on the assistant’s machine read a current
-        access token and send it anywhere. The app cannot erase copies already
-        given to programs.
+        Commands on the assistant’s machine can read the access token and send
+        it anywhere. The API hosts do not limit it, and the app cannot take
+        copies back.
       </Trans>
-    </WarningNote>
+    </Attention>
   );
 }

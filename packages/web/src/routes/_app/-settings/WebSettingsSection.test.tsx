@@ -75,7 +75,7 @@ describe("WebSettingsSection", () => {
 
     load.resolve(defaults);
     expect(
-      await screen.findByRole("combobox", { name: "Default search provider" }),
+      await screen.findByRole("combobox", { name: "Search with" }),
     ).toBeInTheDocument();
   });
 
@@ -90,7 +90,7 @@ describe("WebSettingsSection", () => {
     mocks.get.mockResolvedValueOnce(defaults);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
-      await screen.findByRole("combobox", { name: "Default search provider" }),
+      await screen.findByRole("combobox", { name: "Search with" }),
     ).toBeInTheDocument();
   });
 
@@ -98,7 +98,7 @@ describe("WebSettingsSection", () => {
     renderSection();
 
     const provider = await screen.findByRole("combobox", {
-      name: "Default search provider",
+      name: "Search with",
     });
     expect(provider.textContent).toBe("Exa");
     const key = screen.getByLabelText("Exa API key (optional)");
@@ -129,11 +129,11 @@ describe("WebSettingsSection", () => {
 
   it("clears an unsaved key when the provider changes", async () => {
     renderSection();
-    await screen.findByRole("combobox", { name: "Default search provider" });
+    await screen.findByRole("combobox", { name: "Search with" });
     const key = screen.getByLabelText("Exa API key (optional)");
     fireEvent.change(key, { target: { value: "unsaved-secret" } });
 
-    await chooseOption("Default search provider", "Brave");
+    await chooseOption("Search with", "Brave");
 
     expect(screen.getByLabelText("Brave API key")).toHaveValue("");
     expect(screen.getByText("Brave search needs an API key.")).toBeVisible();
@@ -141,8 +141,8 @@ describe("WebSettingsSection", () => {
 
   it("saves a provider switch without replacing a blank key", async () => {
     renderSection();
-    await screen.findByRole("combobox", { name: "Default search provider" });
-    await chooseOption("Default search provider", "Brave");
+    await screen.findByRole("combobox", { name: "Search with" });
+    await chooseOption("Search with", "Brave");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Save web search settings" }),
@@ -164,7 +164,7 @@ describe("WebSettingsSection", () => {
       configured: { exa: false, brave: true },
     });
     renderSection();
-    await screen.findByRole("combobox", { name: "Default search provider" });
+    await screen.findByRole("combobox", { name: "Search with" });
 
     fireEvent.click(screen.getByRole("button", { name: "Remove saved key" }));
     expect(
