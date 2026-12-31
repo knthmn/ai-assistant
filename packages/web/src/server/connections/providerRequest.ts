@@ -8,6 +8,7 @@ import {
   oauthIntegrationTable as integrations,
   oauthAccountTable as accounts,
 } from "@/server/database/oauth.schema";
+import { OAuthProtocolError } from "@/server/oauth/oauthHttp";
 import { tokenIdentity } from "@/server/oauth/store";
 
 import {
@@ -165,6 +166,14 @@ export function providerRequest(
             throw changed;
         },
       }).catch((error: unknown) => {
+        if (
+          input.binary &&
+          error instanceof OAuthProtocolError &&
+          error.code === "invalid_response"
+        )
+          throw new ClientError(
+            "Invalid attachment or file exceeds the 24 MiB download limit.",
+          );
         if (error === changed && !rechecked) return null;
         throw error;
       });

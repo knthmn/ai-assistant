@@ -6,7 +6,14 @@ import {
   type MailClient,
   type Message,
 } from "./contracts";
-import { nextQuery, outlookApi, pageQuery, segment } from "./outlookApi";
+import {
+  immutableId,
+  nextQuery,
+  outlookApi,
+  outlookThrottle,
+  pageQuery,
+  segment,
+} from "./outlookApi";
 import {
   attachment,
   attachmentFields,
@@ -46,6 +53,21 @@ const full = summary.extend({
   "attachments@odata.nextLink": z.string().optional(),
 });
 const fields = Object.keys(summary.shape).join(",");
+const batchSize = 20;
+const messageBatch = z.object({
+  responses: z.array(
+    z.object({
+      id: z.string(),
+      status: z.int(),
+      headers: z.record(z.string(), z.string()).optional(),
+      body: z.unknown().optional(),
+    }),
+  ),
+});
+const folderHelp =
+  "Use folder:<id> alone to list a folder without text filtering.";
+const searchNote =
+  "Outlook text search can miss Junk Email and Deleted Items. Check folder:junkemail and folder:deleteditems separately, without search terms.";
 const fullQuery = {
   $select: `${fields},body,webLink`,
   $expand: `attachments($select=${attachmentFields})`,
@@ -148,6 +170,50 @@ export const createOutlookMail: CreateClient<MailClient> = (request) => {
     return items;
   }
 
+  async function searchMessages(query: string, limit: number, token?: string) {
+    const result = await call("/messages", page(id), {
+      query: {
+        $select: "id",
+        $top: limit,
+        $search: JSON.stringify(query),
+        ...pageQuery(token),
+      },
+    });
+    const messages: Message[] = [];
+    for (let offset = 0; offset < result.value.length; offset += batchSize) {
+      const requests = result.value
+        .slice(offset, offset + batchSize)
+        .map((hit, index) => ({
+          id: String(index),
+          method: "GET",
+          url: `/me/messages/${segment(hit.id)}?$select=${fields}`,
+          headers: { Prefer: immutableId },
+        }));
+      const { responses } = await call("/$batch", messageBatch, {
+        method: "POST",
+        body: { requests },
+      });
+      const limited = responses.filter((response) => response.status === 429);
+      if (limited.length)
+        throw outlookThrottle(
+          limited.map(({ headers }) => new Headers(headers).get("retry-after")),
+        );
+      const byId = new Map(
+        responses.map((response) => [response.id, response]),
+      );
+      for (const request of requests) {
+        const response = byId.get(request.id);
+        if (response?.status !== 200)
+          throw new ClientError(
+            "Could not read all Outlook matches. Search again.",
+          );
+        messages.push(describe(summary.parse(response.body)));
+      }
+    }
+    const next = nextQuery(result["@odata.nextLink"], "/messages");
+    return { note: searchNote, messages, ...(next ? { next } : {}) };
+  }
+
   async function folders() {
     const labels: { name: string; id: string }[] = [];
     const queue = [{ path: "/mailFolders", prefix: "" }];
@@ -196,21 +262,30 @@ export const createOutlookMail: CreateClient<MailClient> = (request) => {
 
   return {
     ...outlookMailCompose(request),
-    async search({ query, pageToken, limit, labels }) {
+    async search({ query, pageToken, limit = 10, labels }) {
       if (labels) return { labels: await folders() };
-      const result = await call("/messages", page(summary), {
+      const text = query?.trim();
+      let path = "/messages";
+      if (text) {
+        const outsideQuotes = text.replaceAll(/"[^"]*"/gu, '""');
+        if (!/(?:^|\s)folder:/iu.test(outsideQuotes))
+          return searchMessages(text, limit, pageToken);
+        const folderId = /^folder:(\S+)$/iu.exec(text)?.[1];
+        if (!folderId) throw new ClientError(folderHelp);
+        path = `/mailFolders/${segment(folderId)}/messages`;
+      }
+      const result = await call(path, page(summary), {
         query: {
           $select: fields,
-          $top: limit ?? 10,
-          ...(query
-            ? { $search: JSON.stringify(query) }
-            : { $orderby: "receivedDateTime desc" }),
+          $top: limit,
+          $orderby: "receivedDateTime desc",
           ...pageQuery(pageToken),
         },
       });
-      const next = nextQuery(result["@odata.nextLink"], "/messages");
+      const next = nextQuery(result["@odata.nextLink"], path);
       return {
         messages: result.value.map(describe),
+        ...(text ? { note: "Folder listing, not filtered by text." } : {}),
         ...(next ? { next } : {}),
       };
     },

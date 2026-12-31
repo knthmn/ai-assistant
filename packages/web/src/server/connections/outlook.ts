@@ -10,6 +10,7 @@ import { OAuthConfiguration } from "@/definitions/oauth.defn";
 import { OAuthProtocolError, type OAuthHttp } from "@/server/oauth/oauthHttp";
 
 import { ClientError } from "./clients/contracts";
+import { outlookThrottle } from "./clients/outlookApi";
 import { createOutlookCalendar } from "./clients/outlookCalendar";
 import { createOutlookMail } from "./clients/outlookMail";
 import type { Provider } from "./provider";
@@ -121,12 +122,7 @@ export const outlookProvider: Provider = {
   failure({ status, headers }, { service }) {
     const error = (message: string) =>
       new ClientError(message, undefined, status);
-    if (status === 429) {
-      const delay = headers.get("retry-after");
-      const wait =
-        delay && /^\d{1,9}$/u.test(delay) ? `in ${delay} seconds` : "later";
-      return error(`Outlook is busy. Try again ${wait}.`);
-    }
+    if (status === 429) return outlookThrottle([headers.get("retry-after")]);
     if (status === 403)
       return error(
         `Access denied. Check ${service} permissions or ask your Microsoft administrator.`,

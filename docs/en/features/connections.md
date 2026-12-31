@@ -88,7 +88,8 @@ The permissions in Notion and the shared pages also apply. If Notion refuses a r
 
 ### Outlook mail and calendar
 
-- **Search:** Use queries like `from:sam subject:invoice`. Outlook returns up to 1,000 messages, newest first.
+- **Search:** Try `subject:invoice` or `from:sam subject:invoice`. Outlook returns at most 1,000 matches per search, newest first. Text searches can miss Junk Email and Deleted Items.
+- **List a folder:** Use `folder:junkemail`, `folder:deleteditems` or `folder:<id>` as the entire `mail_search` query. Folder listings cannot filter by text. To find folder IDs, set `labels` to true. To continue, pass `next` as `pageToken` with the same query.
 - **Organize:** Add `folder:<id>` to move a message. Its ID stays the same unless you move it to another mailbox. Add or remove `category:<name>` by name. New categories have no color. For replies, use `replyTo` instead of `to` and `subject`.
 - **Attachments:** An attached email downloads as `.eml`. Open cloud links in Outlook instead. Large sends use a temporary draft. If an upload fails, the app tries to delete that draft and reports its ID if cleanup fails. If sending fails, check Drafts and Sent Items before retrying.
 - **Send:** Replacing a draft returns a new ID. Direct sends return no ID. Acceptance does not confirm delivery.

@@ -133,7 +133,7 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "mail_search",
         description:
-          "Use Gmail or Outlook search syntax (Outlook: from:sam subject:invoice, up to 1,000 results), or set labels to list labels or Outlook folders. Use next as pageToken.",
+          "Use Gmail or Outlook syntax (Outlook: from:sam subject:invoice, up to 1,000 results). Set labels to list labels or folders. Outlook text search can miss Junk and Deleted. Use folder:junkemail, folder:deleteditems or folder:<id> alone to list without text filtering. Use next as pageToken.",
         parameters: parameters({
           connection,
           ...page,

@@ -167,7 +167,7 @@ List built-in account references, names, switches, missing services and status. 
 - step: Optional. Your current step, at most 80 characters. See live_status.
 
 ## mail_search
-Use Gmail or Outlook search syntax (Outlook: from:sam subject:invoice, up to 1,000 results), or set labels to list labels or Outlook folders. Use next as pageToken.
+Use Gmail or Outlook syntax (Outlook: from:sam subject:invoice, up to 1,000 results). Set labels to list labels or folders. Outlook text search can miss Junk and Deleted. Use folder:junkemail, folder:deleteditems or folder:<id> alone to list without text filtering. Use next as pageToken.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 - step: Optional. Your current step, at most 80 characters. See live_status.
 

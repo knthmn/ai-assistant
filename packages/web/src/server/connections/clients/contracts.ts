@@ -56,6 +56,7 @@ export type MailInput = {
 export interface MailClient {
   search(input: Page & { query?: string; labels?: boolean }): Promise<{
     messages?: Message[];
+    note?: string;
     labels?: { name: string; id: string }[];
     next?: string;
   }>;

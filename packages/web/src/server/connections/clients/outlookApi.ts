@@ -3,8 +3,20 @@ import type * as z from "zod";
 import { ClientError, type ProviderRequest } from "./contracts";
 
 const origin = "https://graph.microsoft.com";
-export const graphRoot = `${origin}/v1.0/me`;
+const version = `${origin}/v1.0`;
+export const graphRoot = `${version}/me`;
+export const immutableId = 'IdType="ImmutableId"';
 export const directFileLimit = 2 * 1024 * 1024;
+
+export function outlookThrottle(delays: (string | null)[]) {
+  let longest = -1;
+  for (const delay of delays) {
+    if (delay && /^\d{1,9}$/u.test(delay))
+      longest = Math.max(longest, Number(delay));
+  }
+  const wait = longest < 0 ? "later" : `in ${String(longest)} seconds`;
+  return new ClientError(`Outlook is busy. Try again ${wait}.`, undefined, 429);
+}
 
 export function segment(value: string) {
   if (!value || value === "." || value === ".." || /[\\\r\n]/u.test(value))
@@ -42,7 +54,7 @@ export function outlookApi(request: ProviderRequest) {
       headers?: Record<string, string>;
     } = {},
   ) {
-    const url = new URL(graphRoot + path);
+    const url = new URL((path === "/$batch" ? version : graphRoot) + path);
     for (const [key, value] of Object.entries(options.query ?? {}))
       if (value !== undefined) url.searchParams.append(key, String(value));
     const { Prefer, ...headers } = options.headers ?? {};
@@ -51,7 +63,7 @@ export function outlookApi(request: ProviderRequest) {
       method: options.method ?? "GET",
       headers: {
         "Content-Type": "application/json",
-        Prefer: ['IdType="ImmutableId"', Prefer].filter(Boolean).join(", "),
+        Prefer: [immutableId, Prefer].filter(Boolean).join(", "),
         ...(options.etag ? { "If-Match": options.etag } : {}),
         ...headers,
       },

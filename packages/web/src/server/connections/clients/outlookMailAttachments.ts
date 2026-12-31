@@ -7,7 +7,7 @@ import {
   type FileData,
   type ProviderRequest,
 } from "./contracts";
-import { graphRoot, outlookApi, segment } from "./outlookApi";
+import { graphRoot, immutableId, outlookApi, segment } from "./outlookApi";
 
 const reference = "#microsoft.graph.referenceAttachment";
 const item = "#microsoft.graph.itemAttachment";
@@ -63,19 +63,16 @@ export async function downloadAttachment(
   const tooLarge = new ClientError(
     "Attachment exceeds the 24 MiB download limit.",
   );
-  if (raw.size > maxAttachmentBytes) throw tooLarge;
   const response = await request({
     method: "GET",
     url: `${graphRoot}${path}/$value`,
-    headers: { Prefer: 'IdType="ImmutableId"' },
+    headers: { Prefer: immutableId },
     binary: true,
   });
   if (response.status !== 200)
     throw new ClientError("Attachment download failed.");
   const data = new Uint8Array(await response.arrayBuffer());
   if (data.byteLength > maxAttachmentBytes) throw tooLarge;
-  if (raw["@odata.type"] === file && data.byteLength !== raw.size)
-    throw new ClientError("Incomplete attachment. Read the message again.");
   return { name: describeAttachment(raw).name, data };
 }
 

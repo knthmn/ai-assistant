@@ -1,4 +1,10 @@
-import { mkdir, truncate, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -16,6 +22,7 @@ import {
   createFakeOAuthServer,
   oauthJsonResponse,
 } from "@/server/oauth/fakeOAuthServer";
+import { OAuthProtocolError } from "@/server/oauth/oauthHttp";
 import { OAuthTestHttp } from "@/server/oauth/oauthLifecycleTestUtils";
 import { useTestDependencies } from "@/server/testUtils";
 
@@ -416,6 +423,85 @@ describe("Outlook connections", () => {
     expect(limited).toContain("in 15 seconds");
     expect(limited).not.toContain("private");
     expect(http.requests).toHaveLength(3);
+  });
+  it("warns about excluded folders even on the first chunk of long search results", async () => {
+    (await finish(await start()))._unsafeUnwrap();
+    http.handler = ({ url }) =>
+      oauthJsonResponse(
+        url.endsWith("/$batch")
+          ? {
+              responses: [
+                {
+                  id: "0",
+                  status: 200,
+                  body: {
+                    id: "AAkAExample",
+                    parentFolderId: "folder",
+                    isRead: true,
+                    isDraft: false,
+                    categories: [],
+                    toRecipients: Array.from({ length: 1200 }, () => ({
+                      emailAddress: {
+                        address: "recipient-with-a-long-address@example.org",
+                      },
+                    })),
+                  },
+                },
+              ],
+            }
+          : { value: [{ id: "AQMkExample" }] },
+      );
+    const result = await run("mail_search", { query: "subject:invoice" });
+    expect(result).toContain("Partial result");
+    expect(result).toContain("folder:junkemail");
+    expect(result).toContain("folder:deleteditems");
+  });
+  it("saves the original bytes and reports their actual size, not Graph's estimate", async () => {
+    (await finish(await start()))._unsafeUnwrap();
+    const root = deps().paths.workspace;
+    await mkdir(root, { recursive: true });
+    const bytes = Uint8Array.from({ length: 328 }, (_, i) => i % 256);
+    http.handler = ({ url }) =>
+      oauthJsonResponse(
+        url.endsWith("/$value")
+          ? bytes
+          : {
+              "@odata.type": "#microsoft.graph.fileAttachment",
+              id: "a",
+              name: "invoice.csv",
+              size: 730,
+            },
+      );
+    const result = await run("mail_download", {
+      messageId: "one",
+      attachmentId: "a",
+    });
+    expect(result).toContain('"size":328');
+    const name = (await readdir(root)).find((file) =>
+      file.endsWith("-invoice.csv"),
+    );
+    if (!name) throw new Error("No saved attachment");
+    expect(result).toContain(`/workspace/${name}`);
+    expect((await readFile(join(root, name))).equals(bytes)).toBe(true);
+  });
+  it("reports the byte limit when Graph exceeds it during download", async () => {
+    (await finish(await start()))._unsafeUnwrap();
+    http.handler = ({ url }) => {
+      if (url.endsWith("/$value"))
+        throw new OAuthProtocolError("invalid_response", "private");
+      return oauthJsonResponse({
+        "@odata.type": "#microsoft.graph.fileAttachment",
+        id: "a",
+        size: 730,
+      });
+    };
+    const result = await run("mail_download", {
+      messageId: "one",
+      attachmentId: "a",
+    });
+    expect(http.requests.at(-1)?.init.responseLimit).toBe(24 * 1024 * 1024);
+    expect(result).toContain("24 MiB");
+    expect(result).not.toContain("private");
   });
   it("separates binary reads, bearer requests and unauthenticated upload chunks and rechecks access", async () => {
     (await finish(await start()))._unsafeUnwrap();

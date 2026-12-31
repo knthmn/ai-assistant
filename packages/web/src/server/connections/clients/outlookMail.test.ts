@@ -36,6 +36,8 @@ function simulate(
   };
 }
 
+const mutable = "AQMkExample-Message_1==";
+const immutable = "AAkAExample-Message_1=";
 const recipient = (address: string) => ({ emailAddress: { address } });
 const message = {
   id: "m1",
@@ -82,16 +84,21 @@ describe("Outlook mail", () => {
     const query = "from:sam subject:invoice";
     const result = simulate(
       {
-        value: [message],
+        value: [{ id: mutable }],
         "@odata.nextLink":
           "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=second&$select=body",
+      },
+      {
+        responses: [
+          { id: "0", status: 200, body: { ...message, id: immutable } },
+        ],
       },
       { value: [] },
     );
     const first = await result.mail.search({ query, limit: 5 });
     expect(first.messages).toEqual([
       {
-        id: "m1",
+        id: immutable,
         threadId: "c1",
         from: "sam@example.org",
         to: "me@example.org",
@@ -105,12 +112,164 @@ describe("Outlook mail", () => {
     expect(result.query(0).get("$top")).toBe("5");
     expect(result.query(0).has("$orderby")).toBe(false);
     expect(first.next).toBeTruthy();
-    await result.mail.search({ query, pageToken: first.next ?? "" });
-    expect(result.query(1).get("$skiptoken")).toBe("second");
-    expect(result.query(1).get("$select")).toBe(result.query(0).get("$select"));
-    expect(result.calls[1]?.headers?.["Prefer"]).toContain(
-      'IdType="ImmutableId"',
+    expect(first.note).toContain("Junk Email and Deleted Items");
+    const second = await result.mail.search({
+      query,
+      pageToken: first.next ?? "",
+    });
+    expect(result.query(2).get("$skiptoken")).toBe("second");
+    expect(result.query(2).get("$select")).toBe("id");
+    expect(second.messages).toEqual([]);
+    expect(second.note).toContain("folder:junkemail");
+    expect(second.note).toContain("folder:deleteditems");
+    expect(result.calls).toHaveLength(3);
+  });
+
+  test("resolves search IDs before a move so the same ID reads the moved message", async () => {
+    const result = simulate(
+      { value: [{ id: mutable }] },
+      {
+        responses: [
+          { id: "0", status: 200, body: { ...message, id: immutable } },
+        ],
+      },
+      { id: immutable },
+      { ...message, id: immutable, parentFolderId: "archive" },
     );
+    const { messages } = await result.mail.search({ query: "invoice" });
+    const messageId = messages?.[0]?.id ?? "";
+    expect(messageId).toBe(immutable);
+    expect(result.calls[1]).toMatchObject({
+      method: "POST",
+      url: "https://graph.microsoft.com/v1.0/$batch",
+    });
+    expect(result.body(1)).toHaveProperty(
+      "requests.0.url",
+      expect.stringContaining(
+        "/me/messages/AQMkExample-Message_1%3D%3D?$select=id,",
+      ),
+    );
+    expect(result.body(1)).toMatchObject({
+      requests: [
+        {
+          method: "GET",
+          id: "0",
+          headers: { Prefer: 'IdType="ImmutableId"' },
+        },
+      ],
+    });
+    expect(
+      await result.mail.organize({ messageId, remove: ["INBOX"] }),
+    ).toEqual({ id: messageId });
+    const [moved] = await result.mail.read({ messageId });
+    expect(moved?.labels).toContain("folder:archive");
+    expect(result.steps().slice(2)).toEqual([
+      "POST /messages/AAkAExample-Message_1%3D/move",
+      "GET /messages/AAkAExample-Message_1%3D",
+    ]);
+  });
+
+  test("orders out-of-order batch replies by search rank and limits each batch to 20", async () => {
+    const value = Array.from({ length: 21 }, (_, i) => ({
+      id: `AQMkExample${String(i)}`,
+    }));
+    const replies = value.map((_, i) => ({
+      id: String(i % 20),
+      status: 200,
+      body: { ...message, id: `AAkAExample${String(i)}` },
+    }));
+    const result = simulate(
+      { value },
+      { responses: replies.slice(0, 20).reverse() },
+      { responses: replies.slice(20) },
+    );
+    const page = await result.mail.search({ query: "invoice", limit: 21 });
+    expect(page.messages?.map((m) => m.id)).toEqual(
+      replies.map((r) => r.body.id),
+    );
+    expect(result.body(1)).toHaveProperty("requests.length", 20);
+    expect(result.body(2)).toHaveProperty("requests.length", 1);
+    expect(result.body(2)).toHaveProperty(
+      "requests.0.url",
+      expect.stringContaining("/AQMkExample20?"),
+    );
+  });
+
+  test("reports the longest wait for a throttled search batch", async () => {
+    const result = simulate(
+      { value: [{ id: mutable }, { id: "second" }, { id: "third" }] },
+      {
+        responses: [
+          { id: "0", status: 200, body: message },
+          { id: "1", status: 429, headers: { "retry-after": "15" } },
+          { id: "2", status: 429, headers: { "Retry-After": "42" } },
+        ],
+      },
+    );
+    await expect(
+      result.mail.search({ query: "invoice" }),
+    ).rejects.toMatchObject({
+      status: 429,
+      message: "Outlook is busy. Try again in 42 seconds.",
+    });
+    expect(result.calls).toHaveLength(2);
+  });
+
+  test("does not expose stale IDs or raw errors when a batch item fails", async () => {
+    const result = simulate(
+      { value: [{ id: mutable }] },
+      { responses: [{ id: "0", status: 404, body: { error: "private" } }] },
+    );
+    await expect(result.mail.search({ query: "invoice" })).rejects.toThrow(
+      /^Could not read all Outlook matches. Search again.$/u,
+    );
+  });
+
+  test.each(["junkemail", "deleteditems", "AQMkExample-Folder_1=="])(
+    "lists %s by folder ID without using the search index",
+    async (folderId) => {
+      const query = `folder:${folderId}`;
+      const result = simulate(
+        {
+          value: [{ ...message, id: immutable, parentFolderId: folderId }],
+          "@odata.nextLink": "?$skip=7",
+        },
+        { value: [] },
+      );
+      const page = await result.mail.search({ query });
+      expect(page.messages?.[0]?.id).toBe(immutable);
+      expect(page.note).toContain("not filtered by text");
+      await result.mail.search({ query, pageToken: page.next ?? "" });
+      const list = `GET /mailFolders/${encodeURIComponent(folderId)}/messages`;
+      expect(result.steps()).toEqual([list, list]);
+      expect(result.query(0).has("$search")).toBe(false);
+      expect(result.query(0).get("$orderby")).toBe("receivedDateTime desc");
+      expect(result.query(1).get("$skip")).toBe("7");
+      expect(result.calls[0]?.headers?.["Prefer"]).toContain(
+        'IdType="ImmutableId"',
+      );
+    },
+  );
+
+  test("keeps folder text inside a quoted subject in the query", async () => {
+    const query = 'subject:"shared folder: invoices"';
+    const result = simulate({ value: [] });
+    await result.mail.search({ query });
+    expect(result.query(0).get("$search")).toBe(JSON.stringify(query));
+  });
+
+  test("never silently drops search terms or folder restrictions", async () => {
+    const result = simulate();
+    for (const query of [
+      "folder:",
+      "invoice folder:junkemail",
+      "folder:deleteditems invoice",
+    ]) {
+      await expect(result.mail.search({ query })).rejects.toThrow(
+        "without text filtering",
+      );
+    }
+    expect(result.calls).toHaveLength(0);
   });
 
   test("lists nested folders with usable move IDs", async () => {
@@ -203,15 +362,32 @@ describe("Outlook mail", () => {
     expect((await result.mail.download(download)).name).toBe("Invoice.eml");
   });
 
-  test("rejects oversized metadata before downloading and detects partial bytes", async () => {
+  test.each([
+    [64_197, 63_863],
+    [730, 328],
+    [156_373, 127_753],
+    [24 * 1024 * 1024 + 1, 1024],
+  ])(
+    "keeps every byte when Graph reports %i bytes for a %i-byte file",
+    async (size, length) => {
+      const data = Uint8Array.from({ length }, (_, index) => index % 256);
+      const result = simulate({ ...file, size }, new Response(data));
+      const saved = await result.mail.download(download);
+      expect(Buffer.from(saved.data).equals(data)).toBe(true);
+    },
+  );
+
+  test("rejects oversized body bytes and partial responses regardless of metadata", async () => {
     const result = simulate(
-      { ...file, size: 24 * 1024 * 1024 + 1 },
       file,
-      new Response("no"),
+      new Response(new Uint8Array(24 * 1024 * 1024 + 1)),
+      file,
+      new Response("no", { status: 206 }),
     );
     await expect(result.mail.download(download)).rejects.toThrow("24 MiB");
-    expect(result.calls).toHaveLength(1);
-    await expect(result.mail.download(download)).rejects.toThrow("Incomplete");
+    await expect(result.mail.download(download)).rejects.toThrow(
+      "download failed",
+    );
   });
 
   test("merges categories with the current version and marks read before moving", async () => {
