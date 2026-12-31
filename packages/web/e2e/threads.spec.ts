@@ -578,6 +578,35 @@ test.describe("Thread navigation", () => {
     await expect(pair).toHaveText([older, latest]);
   });
 
+  for (const viewport of [
+    { width: 1280, height: 600 },
+    { width: 844, height: 390 },
+  ]) {
+    test(`shortened titles stay inside the scrolling list at ${viewport.width}px`, async ({
+      page,
+    }) => {
+      const tag = randomUUID().slice(0, 8);
+      const prefix = `Travel plans for the summer holidays ${tag}`;
+      const title = `${prefix} north`;
+      addThread(title);
+      addThread(`${prefix} south`);
+      for (let i = 0; i < 42; i++) addThread(`Trip ${tag} ${String(i)}`);
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await waitForHydration(page);
+      const list = await openThreadList(page);
+      const row = list.getByRole("link", { name: title, exact: true });
+      await expect(row.getByText(/… north$/)).toBeAttached();
+      await expect(row).not.toBeInViewport();
+      const height = () =>
+        page.evaluate(() => document.documentElement.scrollHeight);
+      expect(await height()).toBeLessThanOrEqual(viewport.height);
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toBeInViewport({ ratio: 0.99 });
+      expect(await height()).toBeLessThanOrEqual(viewport.height);
+    });
+  }
+
   test("uses the keyboard to find and rename a thread, preserving rejected input", async ({
     page,
   }) => {

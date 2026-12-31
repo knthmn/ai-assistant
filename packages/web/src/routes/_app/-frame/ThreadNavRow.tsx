@@ -77,7 +77,7 @@ export function ThreadNavRow({
         onKeyDown={onKeyDown}
         className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1.5 ps-3 text-sm focus-ring outline-none"
       >
-        <span className="min-w-0 flex-1">
+        <span className="relative min-w-0 flex-1">
           {short !== title && <span className="sr-only">{title}</span>}
           <span
             ref={titleText}
