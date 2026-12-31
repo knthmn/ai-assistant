@@ -11,15 +11,17 @@ import { ThreadNav } from "./ThreadNav";
 
 const ROW_CLASS = cn(NAV_ROW_CLASS, "font-medium");
 
-export function MainChatLink({
-  onLinkClick,
-}: {
+type NavProps = {
   onLinkClick?: NavLinkClick | undefined;
-}) {
+  replace?: boolean;
+};
+
+export function MainChatLink({ onLinkClick, replace = false }: NavProps) {
   const unread = useNavigationState()?.mainUnread === true;
   return (
     <Link
       to="/"
+      replace={replace}
       activeOptions={{ exact: true, includeSearch: false }}
       className={cn(ROW_CLASS, "shrink-0")}
       onClick={onLinkClick}
@@ -33,17 +35,20 @@ export function MainChatLink({
   );
 }
 
-export function SidebarNav({
-  onLinkClick,
-}: {
-  onLinkClick?: NavLinkClick | undefined;
-}) {
+export function SidebarNav({ onLinkClick, replace = false }: NavProps) {
   const { t, i18n } = useLingui();
   const browser = useBrowserLink(onLinkClick);
   return (
-    <nav aria-label={t`Main`} className="flex min-h-0 flex-1 flex-col">
-      <MainChatLink onLinkClick={onLinkClick} />
-      <Link {...browser.props} className={cn(ROW_CLASS, "shrink-0")}>
+    <nav
+      aria-label={t`Main`}
+      className="-m-1 flex min-h-0 flex-1 flex-col overflow-y-auto p-1 [&>section]:min-h-64"
+    >
+      <MainChatLink onLinkClick={onLinkClick} replace={replace} />
+      <Link
+        {...browser.props}
+        replace={replace}
+        className={cn(ROW_CLASS, "shrink-0")}
+      >
         <GlobeIcon aria-hidden className="size-5" strokeWidth={1.75} />
         <span className="flex-1">
           <Trans>Browser</Trans>
@@ -54,11 +59,16 @@ export function SidebarNav({
           </span>
         )}
       </Link>
-      <ThreadNav onLinkClick={onLinkClick} />
+      <ThreadNav onLinkClick={onLinkClick} replace={replace} />
       <ul className="mt-2 shrink-0 border-t pt-2">
         {navItems.map((item) => (
           <li key={item.to}>
-            <Link to={item.to} className={ROW_CLASS} onClick={onLinkClick}>
+            <Link
+              to={item.to}
+              replace={replace}
+              className={ROW_CLASS}
+              onClick={onLinkClick}
+            >
               <item.icon aria-hidden className="size-5" strokeWidth={1.75} />
               {i18n._(item.label)}
             </Link>

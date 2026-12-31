@@ -175,6 +175,73 @@ test.describe("Page tabs", () => {
 test.describe("App frame on a narrow screen", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test("Back dismisses the menu before leaving the current page", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await waitForHydration(page);
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL("/settings/general");
+    const menu = page.getByRole("dialog", { name: "AI Assistant" });
+    await expect(menu).toBeHidden();
+
+    await openNavigation(page);
+    await expect(menu).toBeVisible();
+    await page.goBack();
+    await expect(menu).toBeHidden();
+    await expect(page).toHaveURL("/settings/general");
+    await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+
+    await page.goBack();
+    await expect(page).toHaveURL("/");
+    await expect(menu).toBeHidden();
+  });
+
+  test("a section link opens its default tab from another tab", async ({
+    page,
+  }) => {
+    await page.goto("/settings/triggers");
+    await waitForHydration(page);
+    await openNavigation(page);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL("/settings/general");
+    await page.goBack();
+    await expect(page).toHaveURL("/settings/triggers");
+    await expect(page.getByRole("dialog")).toBeHidden();
+  });
+
+  test("cancelling a menu navigation returns to unsaved instructions", async ({
+    page,
+  }) => {
+    await page.goto("/behavior/instructions");
+    await waitForHydration(page);
+    const field = page.getByLabel("Instructions for the assistant");
+    await field.fill("Write briefly.");
+    await openNavigation(page);
+    await page.getByRole("link", { name: "New thread", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page).toHaveURL("/behavior/instructions");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Write briefly.");
+    const warned = await page.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    expect(warned).toBe(true);
+
+    await openNavigation(page);
+    await page.getByRole("link", { name: /^Main chat/ }).click();
+    await page.getByRole("button", { name: "Leave without saving" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Main chat" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL("/");
+  });
+
   test("closes the menu with Escape", async ({ page }) => {
     await page.goto("/");
     await waitForHydration(page);

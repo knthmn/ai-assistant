@@ -20,7 +20,7 @@ const expect = test.expect;
 
 function openDatabase() {
   const dataDir = readFileSync(DATA_DIR_FILE, "utf8");
-  return new DatabaseSync(getPaths(dataDir).appDatabaseFile);
+  return new DatabaseSync(getPaths(dataDir).appDatabaseFile, { timeout: 5000 });
 }
 
 function seedMessage(text: string, threadId: string | null = null) {
@@ -487,6 +487,43 @@ test.describe("Chat threads covering main", () => {
     await expect(
       page.getByRole("link", { name: "Close thread" }),
     ).toBeVisible();
+  });
+});
+
+test.describe("Landscape phone sidebar", () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+  test("keeps threads and page links reachable", async ({ page }) => {
+    const prefix = `Plan ${randomUUID().slice(0, 8)}`;
+    const ids = Array.from({ length: 12 }, (_, i) =>
+      seedThread(`${prefix} ${i}`),
+    );
+    try {
+      await page.goto("/");
+      await waitForHydration(page);
+      const nav = page.getByRole("navigation", { name: "Main" });
+      const thread = nav.getByRole("link", {
+        name: `${prefix} 0`,
+        exact: true,
+      });
+      await thread.scrollIntoViewIfNeeded();
+      await expect(thread).toBeInViewport({ ratio: 0.99 });
+      await thread.tap();
+      await expect(page).toHaveURL(`/threads/${ids[0]}`);
+      await expect(
+        page.getByRole("heading", { name: `${prefix} 0`, exact: true }),
+      ).toBeVisible();
+      await nav.getByRole("link", { name: "Settings", exact: true }).tap();
+      await expect(page).toHaveURL("/settings/general");
+    } finally {
+      const database = openDatabase();
+      try {
+        const remove = database.prepare("delete from chat_thread where id = ?");
+        for (const id of ids) remove.run(id);
+      } finally {
+        database.close();
+      }
+    }
   });
 });
 

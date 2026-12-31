@@ -1,23 +1,40 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useMatch, useNavigate } from "@tanstack/react-router";
+import {
+  useHydrated,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { MenuIcon, XIcon } from "lucide-react";
-import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { useChatCovered } from "../-browser/browserPanelState";
 import { anyUnread, useNavigationState } from "../-chat/chatSession";
+import {
+  isTopOverlay,
+  overlayValue,
+  withOverlay,
+} from "../-chat/overlayHistory";
 import { AppLogo } from "./AppLogo";
 import { WIDE_SCREEN_QUERY } from "./breakpoints";
 import { isPlainClick } from "./navItems";
 import { visiblePageHeading } from "./pageHeading";
 import { SidebarNav } from "./SidebarNav";
 
+const MENU_KEY = "mobileMenu";
+
 type CloseReason = "navigate" | "wide" | null;
 
 export function MobileBar() {
-  const [open, setOpen] = useState(false);
+  const { history } = useRouter();
+  const marked = useLocation({
+    select: (location) => isTopOverlay(location.state, MENU_KEY),
+  });
+  const open = useHydrated() && marked;
   const statusId = useId();
   const closeReason = useRef<CloseReason>(null);
   const { t } = useLingui();
@@ -32,33 +49,65 @@ export function MobileBar() {
     if (!open) return;
     const wide = window.matchMedia(WIDE_SCREEN_QUERY);
     function closeWhenWide() {
-      if (!wide.matches) return;
+      if (!wide.matches || !isTopOverlay(history.location.state, MENU_KEY))
+        return;
       closeReason.current = "wide";
-      setOpen(false);
+      window.history.back();
     }
+    closeWhenWide();
     wide.addEventListener("change", closeWhenWide);
     return () => {
       wide.removeEventListener("change", closeWhenWide);
     };
-  }, [open]);
+  }, [history, open]);
 
   function handleOpenChange(next: boolean) {
-    if (next) closeReason.current = null;
-    setOpen(next);
+    if (!next) {
+      if (isTopOverlay(history.location.state, MENU_KEY)) window.history.back();
+      return;
+    }
+    closeReason.current = null;
+    void navigate({
+      to: ".",
+      search: true,
+      hash: true,
+      state: (previous) => withOverlay(previous, MENU_KEY, true),
+      resetScroll: false,
+      hashScrollIntoView: false,
+    });
   }
 
   function handleLinkClick(event: MouseEvent<HTMLAnchorElement>) {
     if (!isPlainClick(event)) return;
     const link = event.currentTarget;
-    if (link.getAttribute("aria-current") !== "page") {
-      closeReason.current = "navigate";
-      if (chatMain === undefined && link.pathname.startsWith("/threads")) {
-        event.preventDefault();
-        const href = link.pathname;
-        void navigate({ to: "/" }).then(() => navigate({ href }));
-      }
+    if (link.href === window.location.href) {
+      event.preventDefault();
+      handleOpenChange(false);
+      return;
     }
-    setOpen(false);
+    closeReason.current =
+      link.getAttribute("aria-current") === "page" ? null : "navigate";
+    if (chatMain !== undefined) return;
+
+    event.preventDefault();
+    const href = link.pathname + link.search + link.hash;
+    const unsubscribe = history.subscribe(({ action }) => {
+      unsubscribe();
+      if (action.type !== "BACK") return;
+      if (href.startsWith("/threads")) {
+        void navigate({
+          to: "/",
+          state: (previous) =>
+            Object.assign({}, previous, { openThread: href }),
+        }).then(() => {
+          if (overlayValue(history.location.state, "openThread") === href)
+            return navigate({ href });
+        });
+      } else {
+        void navigate({ href });
+      }
+    });
+    window.history.back();
   }
 
   if (inChatPanel || covered) return null;
@@ -129,7 +178,7 @@ export function MobileBar() {
                     <XIcon aria-hidden className="size-5" />
                   </Drawer.Close>
                 </div>
-                <SidebarNav onLinkClick={handleLinkClick} />
+                <SidebarNav onLinkClick={handleLinkClick} replace />
               </Drawer.Content>
             </Drawer.Popup>
           </Drawer.Viewport>
