@@ -630,8 +630,10 @@ export class OAuthService {
           const allowed = oauthCredential(
             integration.connection.provider,
           ).grantedKeys(tokens.value.scopes ?? []);
-          for (const key of toolPermissions)
-            if (!allowed.includes(key)) access[key] = false;
+          const declined = toolPermissions.filter(
+            (key) => access[key] && !allowed.includes(key),
+          );
+          for (const key of declined) access[key] = false;
           if (integration.connection.access.read !== access.read)
             changeRead(this.deps.database, integration.id, access.read);
           this.#updateIntegration(current, {
@@ -639,6 +641,9 @@ export class OAuthService {
               ...integration.connection,
               access,
               requested: access,
+              ...(integration.connection.provider === "google"
+                ? { declined }
+                : {}),
             },
             configurationVersion: current.configurationVersion + 1,
           });

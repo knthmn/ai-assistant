@@ -1,5 +1,7 @@
 import {
   apiServices,
+  filePermissions,
+  mailPermissions,
   type ConnectionDto,
   type ConnectionProvider,
 } from "@/definitions/connection.defn";
@@ -66,15 +68,20 @@ export function connectionDto(
           : account.lastError === "client_rejected"
             ? "client"
             : account.status,
-    missing: apiServices.filter(
-      (service) =>
-        provider.hosts[service] !== undefined &&
-        provider.permissions.some(
-          (key) =>
-            access[key] &&
-            !provider.granted(account.grantedScopes, service, key),
-        ),
-    ),
+    ...(info.declined?.length ? { declined: info.declined } : {}),
+    missing: apiServices.filter((service) => {
+      if (provider.hosts[service] === undefined) return false;
+      const keys =
+        service === "drive" || service === "sheets"
+          ? filePermissions
+          : mailPermissions;
+      return keys.some(
+        (key) =>
+          provider.permissions.includes(key) &&
+          (access[key] || info.declined?.includes(key)) &&
+          !provider.granted(account.grantedScopes, service, key),
+      );
+    }),
     ...(provider.credential.type === "oauth"
       ? {
           clientId: row.clientId ?? "",

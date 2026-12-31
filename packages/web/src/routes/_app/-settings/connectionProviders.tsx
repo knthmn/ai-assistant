@@ -52,8 +52,8 @@ export function useProviderText(provider: ConnectionProvider): ProviderText {
         write: t`Edit drafts, labels and events without guests.`,
         send: t`Send mail without asking you. With Change, also edit events with guests and answer invitations.`,
         commands: t`Let scripts call Google without seeing the token.`,
-        warning: t`With Change on, scripts can also send mail and invite people, even when Send is off.`,
-        disconnect: t`The assistant loses access to this mail and calendar. The saved client ID and secret are deleted.`,
+        warning: t`Scripts use all permissions Google grants, not just these switches.`,
+        disconnect: t`The assistant loses access to this account. The saved client ID and secret are deleted.`,
         kept: t`Nothing in the Google account is deleted.`,
       };
     case "outlook":

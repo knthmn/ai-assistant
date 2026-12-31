@@ -14,6 +14,8 @@ export const ConnectionAccess = z.object({
   read: z.boolean(),
   write: z.boolean(),
   send: z.boolean(),
+  fileRead: z.boolean().optional(),
+  fileWrite: z.boolean().optional(),
   commands: z.boolean(),
 });
 export type ConnectionAccess = z.infer<typeof ConnectionAccess>;
@@ -23,9 +25,20 @@ export const defaultAccess: ConnectionAccess = {
   send: false,
   commands: false,
 };
-export const toolPermissions = ["read", "write", "send"] as const;
+export const mailPermissions = ["read", "write", "send"] as const;
+export const filePermissions = ["fileRead", "fileWrite"] as const;
+export const toolPermissions = [
+  ...mailPermissions,
+  ...filePermissions,
+] as const;
 export type Permission = (typeof toolPermissions)[number];
-export const apiServices = ["mail", "calendar", "notion"] as const;
+export const apiServices = [
+  "mail",
+  "calendar",
+  "notion",
+  "drive",
+  "sheets",
+] as const;
 export type ApiService = (typeof apiServices)[number];
 export const ConnectionDto = OAuthRevisionInput.extend({
   ref: z.string(),
@@ -38,6 +51,7 @@ export const ConnectionDto = OAuthRevisionInput.extend({
   access: ConnectionAccess,
   status: z.enum(["connected", "reconnect", "client", "expired", "approval"]),
   missing: z.array(z.enum(apiServices)),
+  declined: z.array(z.enum(toolPermissions)).optional(),
   partial: z.array(z.enum(toolPermissions)).optional(),
   granted: z.array(z.enum(toolPermissions)).optional(),
 });
@@ -109,25 +123,35 @@ export function needsSignIn(
     granted !== undefined &&
     toolPermissions.some(
       (key) =>
-        access[key] &&
+        !!access[key] &&
         !connection.access[key] &&
+        !connection.declined?.includes(key) &&
         (!granted.includes(key) || connection.partial?.includes(key)),
     )
+  );
+}
+export function removedGrant(
+  connection: ConnectionDto,
+  access: ConnectionAccess,
+) {
+  return (
+    connection.granted?.some(
+      (key) =>
+        !access[key] &&
+        !(
+          connection.provider === "outlook" &&
+          key === "read" &&
+          access.write
+        ) &&
+        !(key === "fileRead" && access.fileWrite),
+    ) ?? false
   );
 }
 export function retainsAccess(
   connection: ConnectionDto,
   access: ConnectionAccess,
 ) {
-  return (
-    access.commands &&
-    (connection.granted?.some(
-      (key) =>
-        !access[key] &&
-        !(connection.provider === "outlook" && key === "read" && access.write),
-    ) ??
-      false)
-  );
+  return access.commands && removedGrant(connection, access);
 }
 
 export function secretDays(connection: ConnectionDto) {

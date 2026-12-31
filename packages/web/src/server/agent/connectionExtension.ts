@@ -17,6 +17,7 @@ import {
 import type { Cradle } from "@/server/cradle";
 
 import { outputCursor, parameters, run } from "./connectionResult";
+import { googleFileTools } from "./googleFileTools";
 import { notionTools } from "./notionTools";
 
 const id = Type.String({ minLength: 1, maxLength: 2048 });
@@ -431,6 +432,7 @@ export function createConnectionExtension(deps: Cradle) {
           }),
       }),
       ...notionTools(deps),
+      ...googleFileTools(deps),
     ],
   });
 }

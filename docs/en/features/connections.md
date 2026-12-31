@@ -1,6 +1,6 @@
 ---
 title: Connections
-description: How to connect Gmail, Google Calendar, Outlook and Notion, choose permissions and use mail, calendars, Notion pages, databases and comments. Read before using mail, calendar or Notion tools.
+description: How to connect Google, Outlook and Notion, choose permissions and use their tools. Read before using mail, calendar, Drive, Sheets or Notion tools.
 order: 16
 ---
 
@@ -11,7 +11,7 @@ Connect Google, Outlook or Notion in Settings for use in chat and background tas
 ## Connect Google
 
 1. In a browser, open Settings > Account and Secrets > Connections > Add connection > Google.
-2. In [Google Cloud](https://console.cloud.google.com/), create a project. Choose [Personal mode](https://support.google.com/cloud/answer/15549945) if only the project creator will sign in. Enable the Gmail API and Google Calendar API.
+2. In [Google Cloud](https://console.cloud.google.com/), create a project. Choose [Personal mode](https://support.google.com/cloud/answer/15549945) if only the project creator will sign in. Enable the APIs you need: Gmail, Google Calendar, Google Drive and Google Sheets. Reading Docs uses Drive, not the Docs API.
 3. Create a web OAuth client. Copy the redirect URI from Settings into its authorized redirect URIs. Enter the client ID and client secret in Settings, not in chat.
 4. Choose access and sign in. Repeat for each account. Each connection has its own client credentials and permissions. You cannot connect the same Google account twice.
 
@@ -49,9 +49,11 @@ For Google and Outlook, Android can save changes that need no sign-in.
 - **Change:** Create, replace and delete drafts, update labels, and create, edit or delete events without guests.
 - **Send:** Send new mail without confirmation. Replies also need Read to find the recipient. Sending an existing draft needs Change because it removes the draft.
 - **Change and Send:** Answer invitations or change events with guests, even to remove the last guest. The assistant asks Google to notify all guests. Rooms and your account do not count as guests.
-- **Use in commands:** Scripts can use the permissions Google granted. The other switches limit tools, not scripts. With Change on, scripts can send mail and invite people even when Send is off.
+- **Read files:** Search all of Drive, download files, read Google Docs as plain text and read Sheets (`drive.readonly`).
+- **Change files:** Upload, move and rename files, create folders and edit Sheets (`drive`). The tools cannot directly share or delete files, but moving or uploading to a shared folder can give others access.
+- **Use in commands:** Scripts can use every permission Google granted. With mail and calendar Change, scripts can send mail and invitations even when Send is off. With Change files, scripts can read, share and delete files even when Read files is off.
 
-If Google needs to grant new permissions, the switches wait for sign-in. A partial grant can allow mail but not calendar, or the reverse. Settings shows which service is missing.
+Both file switches start off. To add file access to an existing account, enable the APIs, open the connection, choose the file switches and sign in again. Google grants access to the whole Drive, not just files the assistant created. Sheets accepts the same grants. If you decline some permissions, Settings and `list_connections` show the missing services. Other granted services keep working.
 
 Turning off access blocks the next tool request. With commands enabled, **Save only** leaves the old Google permissions available to scripts. **Save and sign in** revokes the old token first. The connection stops working until you sign in again.
 
@@ -84,7 +86,15 @@ The permissions in Notion and the shared pages also apply. If Notion refuses a r
 - Use `mail_search` with Gmail or Outlook syntax, or list Gmail labels or Outlook folders. Use `mail_read` to get message and attachment IDs. `mail_download` saves a new file in `/workspace` without opening it. Pass absolute `/workspace` paths in `files` to `mail_draft` or `mail_send`. Use regular files, not links. The limit is {{connections.files}} per download or per message across attachments. Attach at most {{connections.fileCount}} files per message. Creating or replacing a draft never sends it.
 - Use `mail_organize` to add or remove labels. Remove `INBOX` to archive and `UNREAD` to mark read.
 - Use `calendar_list` to find events, `calendar_availability` for busy times, `calendar_save` to create or edit, `calendar_delete` to delete, and `calendar_respond` for invitations. For existing repeating events choose one occurrence or the whole series. The assistant cannot create repeating events or change how they repeat. Google can still return a deleted event by ID; the result marks it as cancelled. If Google hides attendees, the assistant can answer your invitation but cannot edit or delete the event.
-- For commands, bind `{"TOKEN":"connection:google/1"}` in `bash` secrets. The command receives a placeholder. The server supplies the token only on HTTPS requests to `gmail.googleapis.com` and `www.googleapis.com`. Reveal is not available.
+- For commands, bind `{"TOKEN":"connection:google/1"}` in `bash` secrets. The command receives a placeholder. The server supplies the token only on HTTPS requests to `gmail.googleapis.com`, `www.googleapis.com` (Calendar and Drive) and `sheets.googleapis.com`. Reveal is not available.
+
+### Google Drive and Sheets
+
+- `drive_search` accepts a Drive query such as `name contains 'bill'`. To list a folder's direct children, set `folderId` (`root` for My Drive). Follow folder IDs for subfolders. Pass `next` as `pageToken` until there is no next page.
+- `drive_read` returns metadata and previews up to {{connections.preview}} characters of Docs, text files and JSON. `drive_download` saves the full file to a unique path under `/workspace` and returns its path and size. Use `drive_upload` with an absolute path to a regular file there, not a link, and a destination folder ID. It creates a new file even when a name matches. The transfer limit is {{connections.files}} per file. Google limits Docs exports to {{connections.docsExport}}. Use Sheets tools for spreadsheets, not the download tool.
+- Use `drive_create_folder` in a parent folder. `drive_update` renames a file, moves it or both.
+- Use a Drive file ID as `spreadsheetId`. `sheets_read` lists tabs or reads formatted values in an A1 range like `'June bills'!A1:D20`. `sheets_write` updates a range, appends after the table (`action: "append"`, `range: "Bills!A:D"`) or clears the range. Pass rows of strings, numbers and booleans. With `sheets_write`, strings starting with `=` stay text. Omit values when clearing.
+- With Change files alone, use known IDs. Writes return no file or cell content.
 
 ### Outlook mail and calendar
 

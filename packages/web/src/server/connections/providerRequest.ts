@@ -1,4 +1,5 @@
 import { setTimeout } from "node:timers/promises";
+import { types } from "node:util";
 
 import { eq } from "drizzle-orm";
 
@@ -19,7 +20,13 @@ import {
 import type { Clients, RequestContext } from "./provider";
 import { providers } from "./providers";
 
-const labels = { read: "Read", write: "Change", send: "Send" };
+const labels = {
+  read: "Read",
+  write: "Change",
+  send: "Send",
+  fileRead: "Read files",
+  fileWrite: "Change files",
+};
 export function authorize(
   deps: Cradle,
   ref: string,
@@ -178,7 +185,13 @@ export function providerRequest(
         ...(input.body === undefined ? {} : { body: input.body }),
         ...(abort ? { signal: abort } : {}),
         ...(input.binary
-          ? { binary: true, responseLimit: maxAttachmentBytes }
+          ? {
+              binary: true,
+              responseLimit: Math.min(
+                input.binaryLimit ?? maxAttachmentBytes,
+                maxAttachmentBytes,
+              ),
+            }
           : { responseLimit: 36 * 1024 * 1024 }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         beforeSend: () => {
@@ -254,8 +267,10 @@ export function providerRequest(
         continue;
       }
       if (input.binary) {
-        if (!(response.body instanceof Uint8Array))
-          throw new ClientError("Invalid attachment response.");
+        if (!types.isUint8Array(response.body))
+          throw new ClientError(
+            "Could not read the file. Check its format and try again.",
+          );
         return new Response(new Uint8Array(response.body), {
           status: response.status,
         });

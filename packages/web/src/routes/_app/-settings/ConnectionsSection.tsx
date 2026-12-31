@@ -17,6 +17,7 @@ import {
   needsSignIn,
   retainsAccess,
   secretDays,
+  toolPermissions,
   type ConnectionAccess,
   type ConnectionDto,
   type ConnectionProvider,
@@ -126,6 +127,21 @@ function Status({ item, fix }: { item: ConnectionDto; fix: ConnectionFix }) {
     return (
       <Attention danger>{t`Sign in again to use this account.`}</Attention>
     );
+  if (item.missing.includes("drive")) {
+    const services = new Intl.ListFormat(i18n.locale).format(
+      item.missing.map(
+        (service) =>
+          ({
+            mail: t`Gmail`,
+            calendar: t`Calendar`,
+            drive: t`Drive`,
+            sheets: t`Sheets`,
+            notion: t`Notion`,
+          })[service],
+      ),
+    );
+    return <Attention>{t`Missing permissions for ${services}.`}</Attention>;
+  }
   return (
     <Attention>
       {item.missing.length === 2
@@ -142,11 +158,17 @@ function Enabled({ access }: { access: ConnectionAccess }) {
     access.read && t`Read`,
     access.write && t`Change`,
     access.send && t`Send`,
+    access.fileRead && t`Read files`,
+    access.fileWrite && t`Change files`,
     access.commands && t`Commands`,
   ].filter(Boolean);
   return (
     <span className="text-sm text-muted-foreground">
-      {labels.length ? labels.join(", ") : t`All access is off`}
+      {labels.length
+        ? labels
+            .map((label) => String(label).replaceAll(" ", "\u00a0"))
+            .join(", ")
+        : t`All access is off`}
     </span>
   );
 }
@@ -220,7 +242,7 @@ export function ConnectionsSection({
       )}
       {items &&
         (items.length === 0 ? (
-          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google or Outlook for mail and calendar, or Notion for pages and databases.`}</p>
+          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google for mail, calendar and files, Outlook for mail and calendar, or Notion for pages and databases.`}</p>
         ) : (
           <SettingsList
             items={items}
@@ -401,7 +423,9 @@ function ConnectionDialog({
   const tokenInput = useRef<HTMLInputElement>(null);
   const [tokenProblem, setTokenProblem] = useState<TokenProblem | null>(null);
   const [tokenFilled, setTokenFilled] = useState(pasted !== "");
-  const [access, setAccess] = useState(connection?.access ?? defaultAccess);
+  const initialAccess = { ...(connection?.access ?? defaultAccess) };
+  for (const key of connection?.declined ?? []) initialAccess[key] = true;
+  const [access, setAccess] = useState(initialAccess);
   const [clientId, setClientId] = useState(connection?.clientId ?? "");
   const watches = useQuery(watchesQuery);
   const source = watches.data?.sources.find(
@@ -437,7 +461,8 @@ function ConnectionDialog({
   const expiresInput = useRef<HTMLInputElement>(null);
   const dirty =
     !!connection &&
-    JSON.stringify(access) !== JSON.stringify(connection.access);
+    (access.commands !== initialAccess.commands ||
+      toolPermissions.some((key) => !!access[key] !== !!initialAccess[key]));
   const retained = !!connection && retainsAccess(connection, access);
   const adding = !!connection && needsSignIn(connection, access);
   const retainedSignIn =
@@ -844,6 +869,7 @@ function ConnectionDialog({
         )}
         {(kind === "access" || kind === "create") && (
           <AccessFields
+            connection={connection}
             provider={provider}
             value={access}
             set={setAccess}

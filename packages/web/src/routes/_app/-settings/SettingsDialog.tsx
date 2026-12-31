@@ -77,7 +77,7 @@ export function SettingsDialog({
           {children}
         </div>
         {footer && (
-          <div className="flex max-h-[40dvh] flex-wrap items-center justify-end gap-2 overflow-y-auto border-t px-5 py-3">
+          <div className="flex max-h-[40dvh] shrink-0 flex-wrap items-center justify-end gap-2 overflow-y-auto border-t px-5 py-3">
             {footer}
           </div>
         )}

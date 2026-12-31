@@ -14,8 +14,11 @@ import type {
   MailClient,
   NotionClient,
 } from "./clients/contracts";
-
+import type { createGoogleDrive } from "./clients/googleDrive";
+import type { createGoogleSheets } from "./clients/googleSheets";
 export type Clients = {
+  drive: ReturnType<typeof createGoogleDrive>;
+  sheets: ReturnType<typeof createGoogleSheets>;
   mail: MailClient;
   calendar: CalendarClient;
   notion: NotionClient;

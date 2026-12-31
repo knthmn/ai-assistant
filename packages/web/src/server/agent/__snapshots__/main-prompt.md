@@ -78,7 +78,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Browser (/app/docs/features/browser.md): The assistant's Chromium browser, how the user can watch it and take over, what stays between restarts and what the browser can reach. Read before using the browser.
 - Web search and page reading (/app/docs/features/web.md): The web_search and web_fetch tools, the search providers and the limits of page reading.
 - Secrets (/app/docs/features/secrets.md): How the assistant declares secrets, how the user enters them, how commands get them, host patterns, and what inject and reveal protect. Read before declaring or using a secret.
-- Connections (/app/docs/features/connections.md): How to connect Gmail, Google Calendar, Outlook and Notion, choose permissions and use mail, calendars, Notion pages, databases and comments. Read before using mail, calendar or Notion tools.
+- Connections (/app/docs/features/connections.md): How to connect Google, Outlook and Notion, choose permissions and use their tools. Read before using mail, calendar, Drive, Sheets or Notion tools.
 - OAuth accounts (/app/docs/features/oauth.md): How the assistant declares OAuth integrations, how the user approves them and links accounts, how commands use the tokens, and the approval rules. Read before declaring or using an OAuth integration.
 - Watches (/app/docs/features/watches.md): How Gmail, Outlook and Notion wake the assistant, the watch tool, filters, faster delivery and what happens to missed mail. Read before creating or changing a watch.
 - Webhooks (/app/docs/features/webhooks.md): Public webhook addresses that wake the assistant, the webhook tool, the handler API, limits and signing secrets. Read before creating or changing a webhook or its handler.
@@ -298,6 +298,32 @@ Comment on a page or block, or reply in a discussion from notion_read. Supply ex
 - page: Notion link or ID.
 - block: Notion link or ID.
 - discussion: Discussion ID from notion_read.
+
+## drive_search
+Find Google Drive files and folders. Use Drive query syntax (name contains 'bill') or omit query. Set folderId for direct children, including subfolders. Pass next as pageToken.
+- outputCursor: Continue a long result using the returned outputCursor with the same arguments.
+
+## drive_read
+Read Drive file details and preview text for Google Docs, text and JSON files. Use drive_download for full text and sheets_read for spreadsheets.
+
+## drive_download
+Save an untrusted Drive file (24 MiB) or a Google Doc as text (10 MB) to a new /workspace path. Returns path and byte size.
+
+## drive_upload
+Upload one regular /workspace file (24 MiB) as a new Drive file in folderId. Shared folders can give others access.
+
+## drive_create_folder
+Create a Drive folder in folderId (root for My Drive). The new folder inherits access.
+
+## drive_update
+Rename a Drive file with name or move it to folderId, or both. Moving can change inherited access.
+
+## sheets_read
+List tabs in a Google spreadsheet (Drive file ID), or read formatted values in an A1 range like 'Bills'!A1:D20.
+- outputCursor: Continue a long result using the returned outputCursor with the same arguments.
+
+## sheets_write
+Update an A1 range with rows of values, append rows to a table in that range, or clear the range (omit values). Strings are literal, not formulas. Check before retrying an append.
 
 ## memory_add_note
 Save a note in your memory. Returns its id. Search first to avoid duplicates.
