@@ -286,7 +286,7 @@ describe("agent extension", () => {
             execute: ({ text }, api) => {
               if (text === "storage") {
                 vi.spyOn(api, "commit").mockRejectedValueOnce(
-                  new Error("storage hunter2"),
+                  new Error("storage error"),
                 );
               }
               return Promise.resolve({ output: [], isError: text === "fail" });
@@ -410,8 +410,12 @@ describe("agent extension", () => {
           },
           redactor: { redact, redactPartial: redact },
           logger: {
-            warn: (fields: object, message: string) => {
-              warnings.push({ ...fields, message });
+            warn: (fields: object | string, message?: string) => {
+              warnings.push(
+                typeof fields === "string"
+                  ? { message: fields }
+                  : { ...fields, message },
+              );
             },
           } as Pick<Logger, "warn">,
         }),
@@ -2161,10 +2165,9 @@ describe("agent extension", () => {
       expect(
         messages.findLast((message) => message.role === "toolResult"),
       ).toMatchObject({ toolName: "add_message", isError: false });
-      expect(warnings).toMatchObject([
+      expect(warnings).toEqual([
         { message: "Could not update the live status after a reply" },
       ]);
-      expect(JSON.stringify(warnings)).not.toContain("hunter2");
       script.next();
     });
 

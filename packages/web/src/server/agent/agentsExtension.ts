@@ -50,11 +50,7 @@ import {
   type LiveStatus,
   readLiveStatus,
 } from "@/server/agent/liveStatusExtension";
-import {
-  type Redactor,
-  redactErrorForLog,
-  redactJson,
-} from "@/server/agent/redaction";
+import { type Redactor, redactJson } from "@/server/agent/redaction";
 import {
   NO_THREAD,
   parseWorkThread,
@@ -430,11 +426,7 @@ async function endAnsweredReports(
 
 function withReportReplies<T extends ToolRegistration>(
   tool: T,
-  {
-    onChange,
-    logger,
-    redactor,
-  }: Pick<AgentToolDeps, "onChange" | "logger" | "redactor">,
+  { onChange, logger }: Pick<AgentToolDeps, "onChange" | "logger">,
 ): T {
   return {
     ...tool,
@@ -449,11 +441,8 @@ function withReportReplies<T extends ToolRegistration>(
           context,
         );
         onChange?.();
-      } catch (error) {
-        logger.warn(
-          { err: redactErrorForLog(redactor, error) },
-          "Could not update the live status after a reply",
-        );
+      } catch {
+        logger.warn("Could not update the live status after a reply");
       }
       return result;
     },
