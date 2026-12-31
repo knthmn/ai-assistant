@@ -2,26 +2,9 @@ import "yet-another-react-lightbox/styles.css";
 import { useLingui } from "@lingui/react/macro";
 import { isDefinedError, ORPCError } from "@orpc/client";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { cn } from "cn";
-import {
-  CopyIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  InfoIcon,
-  type LucideIcon,
-  MessageSquareTextIcon,
-  Share2Icon,
-  XIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from "lucide-react";
-import {
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+
+import "./mediaViewer.css";
+import { useEffect, useRef, useState } from "react";
 import {
   type ContainerRect,
   type GenericSlide,
@@ -31,22 +14,17 @@ import {
   type Slide,
   type SlideImage,
   type SlotStyles,
-  useController,
   type ZoomRef,
 } from "yet-another-react-lightbox";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 
-import { Button, buttonVariants } from "@/components/ui/button";
 import {
-  attachmentDownloadUrl,
   attachmentThumbnailUrl,
   attachmentUrl,
-  isServedInline,
 } from "@/definitions/attachment.defn";
 import type { MediaItemDto, MediaPageDto } from "@/definitions/media.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import {
-  canCopyImage,
   canShareFile,
   copyImage,
   isShareCancel,
@@ -69,7 +47,13 @@ import {
   PDF_ZOOM_STEP,
 } from "./PdfSlide";
 import { type PreviewKind, previewKind } from "./previewKind";
-import { useMediaQuery } from "./useMediaQuery";
+import { FileBusyContext, SlideState } from "./SlideState";
+import {
+  ViewerControls,
+  type FileActions,
+  type LoadError,
+  type ZoomControl,
+} from "./ViewerControls";
 
 declare module "yet-another-react-lightbox" {
   interface SlideTypes {
@@ -88,13 +72,6 @@ interface ChatLoadingSlide extends GenericSlide {
   type: "chat-loading";
 }
 
-interface ZoomControl {
-  canZoomIn: boolean;
-  canZoomOut: boolean;
-  zoomIn: () => void;
-  zoomOut: () => void;
-}
-
 interface PdfPosition {
   id: string;
   page: number;
@@ -103,13 +80,10 @@ interface PdfPosition {
 
 export const MEDIA_VIEWER_PAGE_SIZE = 30;
 const EDGE_DISTANCE = 3;
-const FINE_POINTER_QUERY = "(pointer: fine)";
+
 const NOTICE_MS = 5000;
 const SHARE_PREFETCH_MAX_BYTES = 10 * 1024 * 1024;
-const BAR_CLASS =
-  "absolute inset-x-0 bg-media-bar text-foreground backdrop-blur-sm";
-
-type Notice = { tone: "info" | "error"; text: string };
+type Notice = NonNullable<FileActions["notice"]>;
 
 type PageParam =
   | { around: string }
@@ -121,8 +95,8 @@ const NO_LIST = {};
 const lightboxStyles: SlotStyles = {
   root: {
     "--yarl__portal_zindex": 50,
-    "--yarl__color_backdrop": "var(--background)",
-    "--yarl__container_background_color": "var(--background)",
+    "--yarl__color_backdrop": "var(--viewer)",
+    "--yarl__container_background_color": "var(--viewer)",
     "--yarl__color_button": "var(--foreground)",
     "--yarl__color_button_active": "var(--foreground)",
     "--yarl__color_button_disabled": "var(--muted-foreground)",
@@ -189,6 +163,9 @@ export function MediaLightbox({
   const current = items[found];
   const offset = pages.data?.pages[0]?.offset ?? 0;
   const total = pages.data?.pages.at(-1)?.total ?? 0;
+  const [measured, setMeasured] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
   const [infoOpen, setInfoOpen] = useState(false);
   const [zoom, setZoom] = useState({ level: 1, max: Number.POSITIVE_INFINITY });
   const [pdfZoom, setPdfZoom] = useState<{ id: string; scale: number }>();
@@ -258,36 +235,23 @@ export function MediaLightbox({
           },
         };
 
-  const sizedSlides = new Map<string, SizedSlide>(
-    items.flatMap((item) =>
-      item.width === null || item.height === null
-        ? []
-        : [
-            [
-              attachmentUrl(item.id),
-              {
-                src: attachmentUrl(item.id),
-                alt: item.name,
-                width: item.width,
-                height: item.height,
-                thumbnail: attachmentThumbnailUrl(item.id),
-              },
-            ] as const,
-          ],
-    ),
-  );
+  const images = new Map<string, MediaItemDto>();
   const slides: Slide[] =
     found === -1
       ? [{ type: "chat-loading" }]
       : items.map((item): Slide => {
           const kind = previewKind(item);
           if (kind !== "image") return { type: "chat-file", item, kind };
-          return (
-            sizedSlides.get(attachmentUrl(item.id)) ?? {
-              src: attachmentUrl(item.id),
-              alt: item.name,
-            }
-          );
+          const src = attachmentUrl(item.id);
+          images.set(src, item);
+          const { width, height } = item;
+          return {
+            src,
+            alt: item.name,
+            ...(width === null || height === null
+              ? measured[item.id]
+              : { width, height }),
+          };
         });
   const zoomControl: ZoomControl | undefined =
     currentKind === "image"
@@ -332,8 +296,9 @@ export function MediaLightbox({
   }
 
   return (
-    <>
+    <FileBusyContext value={actions.busy !== undefined}>
       <Lightbox
+        className="media-viewer"
         open
         close={close}
         index={index}
@@ -372,9 +337,14 @@ export function MediaLightbox({
           },
         }}
         render={{
+          buttonNext: () => null,
+          buttonPrev: () => null,
           buttonZoom: () => null,
           slide: ({ slide, offset, rect }) => {
-            if (slide.type === "chat-loading") return null;
+            if (slide.type === "chat-loading")
+              return loadError === undefined ? (
+                <p className="text-sm text-muted-foreground">{t`Loading…`}</p>
+              ) : null;
             if (slide.type === "chat-file") {
               const { item } = slide;
               return (
@@ -384,7 +354,6 @@ export function MediaLightbox({
                   kind={slide.kind}
                   active={offset === 0}
                   shareable={canShareFile(item)}
-                  shareBusy={actions.busy !== undefined}
                   onShare={(file) => {
                     void actions.share(file);
                   }}
@@ -401,9 +370,21 @@ export function MediaLightbox({
               );
             }
             if (!isImageSlide(slide)) return undefined;
-            const sized = sizedSlides.get(slide.src);
-            return sized === undefined ? undefined : (
-              <ProgressiveSlide slide={sized} offset={offset} rect={rect} />
+            const file = images.get(slide.src);
+            return file === undefined ? undefined : (
+              <ProgressiveSlide
+                key={file.id}
+                item={file}
+                slide={slide}
+                offset={offset}
+                rect={rect}
+                onMeasure={(width, height) => {
+                  setMeasured((previous) => ({
+                    ...previous,
+                    [file.id]: { width, height },
+                  }));
+                }}
+              />
             );
           },
           controls: () => (
@@ -414,6 +395,11 @@ export function MediaLightbox({
               total={total}
               zoom={zoomControl}
               pageLabel={pageLabel}
+              scale={
+                currentKind === "pdf" && current !== undefined
+                  ? pdfScale(current.id)
+                  : zoom.level
+              }
               actions={actions}
               loadError={loadError}
               onInfo={() => {
@@ -435,118 +421,79 @@ export function MediaLightbox({
           setInfoOpen(false);
         }}
       />
-    </>
+    </FileBusyContext>
   );
 }
 
 const NO_LOADING_ICON = { iconLoading: () => null };
 
-type SizedSlide = SlideImage & {
-  width: number;
-  height: number;
-  thumbnail: string;
-};
-
 function ProgressiveSlide({
+  item,
   slide,
   offset,
   rect,
+  onMeasure,
 }: {
-  slide: SizedSlide;
+  item: MediaItemDto;
+  slide: SlideImage;
   offset: number;
   rect: ContainerRect;
+  onMeasure: (width: number, height: number) => void;
 }) {
-  const [settled, setSettled] = useState(false);
-  const { width, height } = slide;
-  const scale = Math.min(rect.width / width, rect.height / height, 1);
-  const settle = () => {
-    setSettled(true);
-  };
+  const { t } = useLingui();
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  if (state === "failed")
+    return (
+      <SlideState
+        item={item}
+        text={t`Could not load the image.`}
+        retry={() => {
+          setState("loading");
+        }}
+      />
+    );
+  const { width, height } = item;
+  const scale =
+    width === null || height === null
+      ? undefined
+      : Math.min(rect.width / width, rect.height / height, 1);
   return (
     <>
-      {!settled && (
-        <img
-          src={slide.thumbnail}
-          alt=""
-          aria-hidden
-          draggable={false}
-          className="absolute"
-          style={{ width: width * scale, height: height * scale }}
-        />
-      )}
+      {state === "loading" &&
+        width !== null &&
+        height !== null &&
+        scale !== undefined && (
+          <img
+            src={attachmentThumbnailUrl(item.id)}
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="absolute"
+            style={{ width: width * scale, height: height * scale }}
+          />
+        )}
       <ImageSlide
         slide={slide}
         offset={offset}
         rect={rect}
-        render={NO_LOADING_ICON}
-        onLoad={settle}
-        onError={settle}
+        render={scale === undefined ? {} : NO_LOADING_ICON}
+        onLoad={(image) => {
+          if (
+            (slide.width === undefined || slide.height === undefined) &&
+            image.naturalWidth > 0 &&
+            image.naturalHeight > 0
+          ) {
+            onMeasure(image.naturalWidth, image.naturalHeight);
+          }
+          setState("ready");
+        }}
+        onError={() => {
+          setState("failed");
+        }}
       />
     </>
   );
 }
-
-interface LoadError {
-  text: string;
-  retry?: () => void;
-}
-
-function ViewerButton({
-  label,
-  icon: Icon,
-  onClick,
-  disabled,
-}: {
-  label: string;
-  icon: LucideIcon;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-adaptive"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <Icon aria-hidden />
-    </Button>
-  );
-}
-
-function ViewerLink({
-  label,
-  icon: Icon,
-  href,
-  download,
-}: {
-  label: string;
-  icon: LucideIcon;
-  href: string;
-  download?: string;
-}) {
-  return (
-    <a
-      href={href}
-      aria-label={label}
-      title={label}
-      className={buttonVariants({ variant: "ghost", size: "icon-adaptive" })}
-      {...(download === undefined
-        ? { target: "_blank", rel: "noopener" }
-        : { download })}
-    >
-      <Icon aria-hidden />
-    </a>
-  );
-}
-
-function stopSwipe(event: React.PointerEvent) {
-  event.stopPropagation();
-}
-
 function sharedFileOf(item: MediaItemDto) {
   return {
     url: attachmentUrl(item.id),
@@ -601,22 +548,6 @@ function useNotice() {
   return [notice, setNotice] as const;
 }
 
-function useSilentCarousel(bar: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    bar.current
-      ?.closest(".yarl__root")
-      ?.querySelector(".yarl__carousel")
-      ?.setAttribute("aria-live", "off");
-  }, [bar]);
-}
-
-interface FileActions {
-  busy: "share" | "copy" | undefined;
-  notice: Notice | undefined;
-  share: (file: MediaItemDto) => Promise<void>;
-  copy: (file: MediaItemDto) => Promise<void>;
-}
-
 function useFileActions(item: MediaItemDto | undefined): FileActions {
   const { t } = useLingui();
   const native = useIsNativeApp();
@@ -667,200 +598,4 @@ function useFileActions(item: MediaItemDto | undefined): FileActions {
   }
 
   return { busy, notice, share, copy };
-}
-
-function ViewerControls({
-  item,
-  kind,
-  position,
-  total,
-  zoom,
-  pageLabel,
-  actions,
-  loadError,
-  onInfo,
-  onShowInChat,
-}: {
-  item: MediaItemDto | undefined;
-  kind: PreviewKind | undefined;
-  position: number | undefined;
-  total: number;
-  zoom: ZoomControl | undefined;
-  pageLabel: string | undefined;
-  actions: FileActions;
-  loadError: LoadError | undefined;
-  onInfo: () => void;
-  onShowInChat: (item: MediaItemDto) => void;
-}) {
-  const { t } = useLingui();
-  const { close } = useController();
-  const native = useIsNativeApp();
-  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
-  const { busy, notice, share, copy } = actions;
-  const shareable = item !== undefined && canShareFile(item);
-  const barRef = useRef<HTMLDivElement>(null);
-  useSilentCarousel(barRef);
-
-  return (
-    <>
-      <div
-        ref={barRef}
-        onPointerDown={stopSwipe}
-        className={cn(
-          BAR_CLASS,
-          "top-0 flex flex-col gap-1 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2",
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1 ps-2">
-            <p role="status" className="text-sm font-medium">
-              {position !== undefined && total > 0
-                ? t`${position} of ${total}`
-                : ""}
-            </p>
-            {item !== undefined && (
-              <p className="truncate text-xs">{item.name}</p>
-            )}
-            {pageLabel !== undefined && (
-              <p className="text-xs tabular-nums">{pageLabel}</p>
-            )}
-          </div>
-          <div
-            role="group"
-            aria-label={t`File actions`}
-            className="flex shrink-0 items-center"
-          >
-            {item !== undefined && (
-              <>
-                <ViewerLink
-                  label={t`Download`}
-                  icon={DownloadIcon}
-                  href={attachmentDownloadUrl(item.id)}
-                  download={item.name}
-                />
-                {shareable && (
-                  <ViewerButton
-                    label={t`Share`}
-                    icon={Share2Icon}
-                    disabled={busy !== undefined}
-                    onClick={() => {
-                      void share(item);
-                    }}
-                  />
-                )}
-                {kind === "image" && canCopyImage() && (
-                  <ViewerButton
-                    label={t`Copy image`}
-                    icon={CopyIcon}
-                    disabled={busy !== undefined}
-                    onClick={() => {
-                      void copy(item);
-                    }}
-                  />
-                )}
-                <ViewerButton
-                  label={t`Show in chat`}
-                  icon={MessageSquareTextIcon}
-                  onClick={() => {
-                    onShowInChat(item);
-                  }}
-                />
-                {!native && finePointer && isServedInline(item.mediaType) && (
-                  <ViewerLink
-                    label={t`Open in new tab`}
-                    icon={ExternalLinkIcon}
-                    href={attachmentUrl(item.id)}
-                  />
-                )}
-                <ViewerButton
-                  label={t`Info`}
-                  icon={InfoIcon}
-                  onClick={onInfo}
-                />
-              </>
-            )}
-            {zoom !== undefined && (finePointer || kind === "pdf") && (
-              <>
-                <ViewerButton
-                  label={t`Zoom out`}
-                  icon={ZoomOutIcon}
-                  disabled={!zoom.canZoomOut}
-                  onClick={zoom.zoomOut}
-                />
-                <ViewerButton
-                  label={t`Zoom in`}
-                  icon={ZoomInIcon}
-                  disabled={!zoom.canZoomIn}
-                  onClick={zoom.zoomIn}
-                />
-              </>
-            )}
-            <ViewerButton
-              label={t`Close viewer`}
-              icon={XIcon}
-              onClick={close}
-            />
-          </div>
-        </div>
-        <div aria-live="polite" className="ps-2 text-sm empty:hidden">
-          {notice !== undefined && (
-            <p
-              className={
-                notice.tone === "error"
-                  ? "text-destructive-foreground"
-                  : undefined
-              }
-            >
-              {notice.text}
-            </p>
-          )}
-        </div>
-        {loadError !== undefined && (
-          <div role="alert" className="flex items-center gap-2 ps-2 text-sm">
-            <p className="text-destructive-foreground">{loadError.text}</p>
-            {loadError.retry !== undefined && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={loadError.retry}
-              >
-                {t`Retry`}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {item !== undefined && item.excerpt !== "" && (
-        <Caption key={item.id} text={item.excerpt} />
-      )}
-    </>
-  );
-}
-
-function Caption({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <div
-      onPointerDown={stopSwipe}
-      className={cn(
-        BAR_CLASS,
-        "bottom-0 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-      )}
-    >
-      <div className="mx-auto max-w-3xl">
-        <Button
-          type="button"
-          variant="text"
-          size="block"
-          aria-expanded={expanded}
-          onClick={() => {
-            setExpanded((value) => !value);
-          }}
-        >
-          <span className={expanded ? undefined : "line-clamp-2"}>{text}</span>
-        </Button>
-      </div>
-    </div>
-  );
 }

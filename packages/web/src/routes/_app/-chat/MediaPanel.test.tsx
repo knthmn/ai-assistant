@@ -56,7 +56,12 @@ vi.mock("@/lib/orpc", () => ({
     chat: {
       media: { infiniteOptions: infiniteOptions("media", mocks.media) },
       links: { infiniteOptions: infiniteOptions("links", mocks.links) },
-      threads: { queryOptions: () => ({}) },
+      threads: {
+        queryOptions: () => ({
+          queryKey: ["threads"],
+          queryFn: () => Promise.resolve([{ id: THREAD, title: "Plans" }]),
+        }),
+      },
       list: { infiniteOptions: () => ({}) },
     },
   },
@@ -221,7 +226,9 @@ describe("MediaPanel", () => {
     await screen.findByRole("button", { name: /photo-2\.png/u });
 
     fireEvent.click(screen.getByRole("tab", { name: "Docs" }));
-    expect(await screen.findByText(/No documents yet/u)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No documents in this thread yet/u),
+    ).toBeInTheDocument();
     expect(search(router)).toMatchObject({ tab: "docs" });
     expect(mocks.media).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -232,17 +239,17 @@ describe("MediaPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     await chooseOption("Type", "PDF");
-    await chooseOption("Sender", "Assistant");
-    await screen.findByText(/Nothing matches/u);
+    await chooseOption("Sender", "Sent by assistant");
+    await screen.findByText(/No documents match/u);
     expect(mocks.media).toHaveBeenLastCalledWith(
       expect.objectContaining({ kinds: ["pdf"], author: "assistant" }),
     );
     expect(search(router)).toMatchObject({ type: "pdf", sender: "assistant" });
 
     fireEvent.click(
-      screen.getByRole("link", { name: "Clear search and filters" }),
+      screen.getByRole("button", { name: "Clear search and filters" }),
     );
-    await screen.findByText(/No documents yet/u);
+    await screen.findByText(/No documents in this thread yet/u);
     expect(search(router)).toEqual({ tab: "docs", scope: THREAD });
   });
 
@@ -254,7 +261,7 @@ describe("MediaPanel", () => {
     });
     expect(link).toHaveAttribute("href", LINK.url);
     expect(link).toHaveAttribute("target", "_blank");
-    expect(screen.getByText(/example\.com ·/u)).toBeVisible();
+    expect(screen.getByText(/example\.com/u)).toBeVisible();
     expect(screen.getByRole("link", { name: "Show in chat" })).toHaveAttribute(
       "href",
       `/threads/${THREAD}?message=${LINK.messageId}`,
@@ -262,7 +269,8 @@ describe("MediaPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     await chooseOption("Show from", "All threads");
-    fireEvent.change(screen.getByLabelText("From"), {
+    fireEvent.click(screen.getByRole("button", { name: "Any date" }));
+    fireEvent.change(await screen.findByLabelText("From"), {
       target: { value: "2025-01-01" },
     });
     fireEvent.change(screen.getByLabelText("To"), {
@@ -283,11 +291,21 @@ describe("MediaPanel", () => {
       from: "2025-01-01",
       to: "2025-01-31",
     });
-    expect(
-      screen.getByRole("button", { name: "Filters, 3 active" }),
-    ).toBeVisible();
-
-    await chooseOption("Show from", "Main chat");
+    fireEvent.keyDown(screen.getByLabelText("From"), { key: "Escape" });
+    expect(await screen.findByText("Plans")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove filter: All threads" }),
+    );
+    await vi.waitFor(() => {
+      expect(search(router)).toMatchObject({ scope: "main" });
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove filter: Jan/u }),
+    );
+    await vi.waitFor(() => {
+      expect(search(router)).not.toHaveProperty("from");
+    });
     expect(search(router)).toMatchObject({ scope: "main" });
   });
 

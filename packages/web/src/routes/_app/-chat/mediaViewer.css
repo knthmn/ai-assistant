@@ -1,0 +1,16 @@
+.media-viewer .yarl__container {
+  padding: calc(
+      3.5rem + env(safe-area-inset-top) + var(--file-feedback-height, 0px)
+    )
+    4rem calc(3.5rem + env(safe-area-inset-bottom));
+}
+@media (width < 48rem) {
+  .media-viewer .yarl__container {
+    padding-inline: 0;
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
+.media-viewer:has(.yarl__slide_current [data-preview-failed])
+  [data-preview-action] {
+  display: none;
+}

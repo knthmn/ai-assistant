@@ -30,6 +30,7 @@ test.describe("Link previews", () => {
       .getByRole("article")
       .filter({ hasText: `Read this: ${url}` });
     await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveAttribute("data-message-id", /.+/u);
     await expect(bubble.locator("[data-link-preview]")).toHaveCount(0);
 
     const previewId = await seedLinkPreview(url, {

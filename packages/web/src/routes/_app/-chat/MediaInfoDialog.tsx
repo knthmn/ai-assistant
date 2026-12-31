@@ -32,7 +32,7 @@ export function MediaInfoDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] max-md:[&_[data-slot=dialog-close]]:size-11 pointer-coarse:[&_[data-slot=dialog-close]]:size-11">
         <DialogHeader>
           <DialogTitle>
             <Trans>File info</Trans>

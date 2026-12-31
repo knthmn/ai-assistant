@@ -16,15 +16,17 @@ With two or more files, the message box shows the count and total size. To see a
 
 A message shows its files below the text, in the order they were attached. Several images show in rows at one height, a video or audio file has a player above its name, and other files show as a list with name and size.
 
-Tap an image or a file name in the chat to open it in the media viewer. The viewer steps through all the files of the same thread: swipe or use the arrow keys. Pull down, press Esc or go back to close it. Each kind of file has its own preview:
+Tap an image or a file name in the chat to open it in the media viewer. The viewer steps through all the files of the same thread: swipe, use the arrow keys or select the arrows beside the file. On phones the arrows sit below the file, beside the file count. Pull down, press Esc or go back to close the viewer and return to your reading position. Each kind of file has its own preview:
 
 - **Images**: pinch, double-tap or press `+` and `-` to zoom.
-- **PDF**: the pages scroll down. Use the zoom buttons, pinch, or press `+` and `-` to zoom. The toolbar shows the current page.
+- **PDF**: the pages scroll down. Use the zoom buttons, pinch, or press `+` and `-` to zoom. The viewer shows the current page and zoom level. On phones the page number appears below the file name.
 - **Text and code**: the viewer shows the file as plain text, with colors for common code formats. It shows at most the first {{files.textPreviewMax}} of a file, with a note when the file is larger.
 - **Video and audio**: the browser's own player. Only the video and audio types above play; other types show as other files.
-- **Other files**: a card with the name, the size, **Download file** and **Share file**.
+- **Other files**: the name, size, **Download** and, where supported, **Share**.
 
-The toolbar has:
+If a preview fails, select **Retry** or **Download**. The bottom bar shows the sender, date and start of the message. Tap the message to expand it, then choose **Read all in chat** to open the full message.
+
+File actions are unavailable during a share or copy. On phones, **More actions** contains **Share**, **Copy image** and **Info**.
 
 - **Download**: saves the file. In the Android app, the file goes to Downloads.
 - **Share**: opens the system share sheet, when the device supports it.
@@ -39,9 +41,9 @@ To see all files and links of the chat, open **Media, links and docs** from the 
 
 - **Media**: images and videos as a grid.
 - **Docs**: all other files, with name, size and date.
-- **Links**: the web links in the messages of you and the assistant, with the link text, the domain and the date. A link with a [preview](chat.md#link-previews) also shows its image, title and description.
+- **Links**: the web links in the messages of you and the assistant, with the link text, the domain and the date. A link with a [preview](chat.md#link-previews) also shows its image and title, plus a description on desktop.
 
-Items are grouped by month, newest first. Search finds files by name and links by URL or link text. The filters choose the sender, the file type (on the Docs tab), a date range, and the main chat or this thread or all threads. Media and docs open in the media viewer, which then steps through the same filtered list. Links open in a new tab. Each item has **Show in chat**.
+Each tab shows the result count and groups items by month, newest first. Search finds files by name and links by URL or link text. The filters choose the sender, the file type (on the Docs tab), a date range, and the main chat or this thread or all threads. On phones, tap **Filters** to change the filters. Close the filters and tap a label below the search box to remove it, or choose **Clear filters** while the filters are open. With **All threads**, documents and links show the thread name. Media and docs open in the media viewer, which then steps through the same filtered list. Links open in a new tab. Choose **Show in chat** to go to the original message. For photos and videos on phones, open the viewer and tap the speech bubble in the toolbar. On desktop, hover over the thumbnail. Closing the file list returns to your place in the chat.
 
 ## How it works
 

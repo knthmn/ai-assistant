@@ -43,7 +43,6 @@
   --color-match-current: var(--match-current);
   --color-match-current-foreground: var(--match-current-foreground);
   --color-panel: color-mix(in oklch, var(--muted) 60%, transparent);
-  --color-media-bar: color-mix(in oklch, var(--background) 80%, transparent);
   --color-overlay: var(--overlay);
   --color-media-edge: var(--media-edge);
   --color-accent-foreground: var(--accent-foreground);
@@ -108,6 +107,7 @@
   --match-foreground: oklch(0.22 0.012 275);
   --match-current: oklch(0.8 0.16 70);
   --match-current-foreground: oklch(0.22 0.012 275);
+  --viewer: oklch(0.945 0.006 270);
   --overlay: oklch(0 0 0 / 40%);
   --media-edge: oklch(0 0 0 / 10%);
   --border: oklch(0.905 0.004 275);
@@ -154,6 +154,7 @@
   --match-foreground: oklch(0.94 0.0048 275);
   --match-current: oklch(0.8 0.16 70);
   --match-current-foreground: oklch(0.2 0.01 275);
+  --viewer: oklch(0.115 0.012 270);
   --overlay: oklch(0 0 0 / 55%);
   --media-edge: oklch(1 0 0 / 10%);
   --border: oklch(0.32 0.0144 275);

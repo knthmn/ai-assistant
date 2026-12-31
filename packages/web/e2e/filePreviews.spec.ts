@@ -100,7 +100,7 @@ test.describe("File previews", () => {
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
 
     await viewer.getByRole("button", { name: "Next file" }).click();
-    await expect(viewer.getByText(pdf, { exact: true })).toBeVisible();
+    await expect(viewer.getByTitle(pdf, { exact: true })).toBeVisible();
     await expect(
       viewer.getByRole("img", { name: "Page 1 of 1" }),
     ).toBeVisible();
@@ -117,12 +117,14 @@ test.describe("File previews", () => {
 
     await viewer.getByRole("button", { name: "Next file" }).click();
     await expect(
-      viewer.getByText(sound, { exact: true }).first(),
+      viewer.getByTitle(sound, { exact: true }).first(),
     ).toBeVisible();
     await expect(viewer.locator(`audio[aria-label="${sound}"]`)).toBeVisible();
 
     await viewer.getByRole("button", { name: "Next file" }).click();
-    await expect(viewer.getByText("This file has no preview.")).toBeVisible();
+    await expect(
+      viewer.getByText("No preview for this type of file."),
+    ).toBeVisible();
     const download = page.waitForEvent("download");
     await viewer.getByRole("link", { name: "Download file" }).click();
     expect((await download).suggestedFilename()).toBe(archive);

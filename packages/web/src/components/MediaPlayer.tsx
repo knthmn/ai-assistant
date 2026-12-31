@@ -5,6 +5,7 @@ type MediaPlayerProps = {
   label: string;
   className?: string;
   onPointerDown?: (event: React.PointerEvent<HTMLMediaElement>) => void;
+  onError?: () => void;
   onKeyDown?: (event: React.KeyboardEvent<HTMLMediaElement>) => void;
 };
 

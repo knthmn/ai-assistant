@@ -55,10 +55,11 @@ test.describe("Media, links and docs", () => {
 
     await tile.click();
     const viewer = page.getByRole("dialog", { name: "Media viewer" });
-    await expect(viewer.getByText(image, { exact: true })).toBeVisible();
-    await expect(viewer.getByRole("status")).toHaveText("1 of 1");
+    await expect(viewer.getByTitle(image, { exact: true })).toBeVisible();
+    await expect(viewer.getByRole("status")).toHaveText(`${image}, 1 of 1`);
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
+    await expect(tile).toBeFocused();
 
     await page.getByRole("tab", { name: "Docs" }).click();
     await expect(panel.getByRole("button", { name: doc })).toBeVisible();
