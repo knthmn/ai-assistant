@@ -19,6 +19,7 @@ const EXCLUDED_LABELS = ["DRAFT", "SENT", "OUTBOX"];
 const SPECIAL_LABELS = ["SPAM", "TRASH"];
 const PAGE_SIZE = 100;
 const INBOX = { id: "INBOX", name: "Inbox" };
+const SPAM_DESTINATIONS = [INBOX.id, "TRASH"];
 
 const historyId = z.string().regex(/^\d+$/u);
 const Profile = z.object({ historyId });
@@ -135,7 +136,10 @@ function reconcile(items: Observation[], current: string[]) {
   for (const item of items.toReversed()) {
     if (item.present) labels = new Set(item.present);
     for (const added of item.labels) labels.add(added);
-    if (item.arrival) for (const removed of item.removed) labels.add(removed);
+    for (const removed of item.removed) {
+      if (item.arrival) labels.add(removed);
+      else labels.delete(removed);
+    }
     item.present = [...labels];
     for (const added of item.labels) labels.delete(added);
     for (const removed of item.removed) labels.add(removed);
@@ -183,6 +187,8 @@ async function appearancesOf(
             item.present.some((label) => watched.has(label)) ||
             item.removed.some((label) => watched.has(label)))) ||
         item.labels.some((label) => watched.has(label)) ||
+        (item.removed.includes("SPAM") &&
+          SPAM_DESTINATIONS.some((label) => watched.has(label))) ||
         (item.removed.some((label) => watched.has(label)) &&
           watches.some((watch) => watch.pending(key))),
     );
@@ -232,6 +238,9 @@ async function appearancesOf(
         if (BigInt(event.position) <= BigInt(watch.startPosition)) continue;
         const present = new Set(event.present);
         const added = event.arrival ? present : new Set(event.labels);
+        if (!event.arrival && event.removed.includes("SPAM"))
+          for (const label of SPAM_DESTINATIONS)
+            if (present.has(label)) added.add(label);
         if (event.removed.length && watch.pending(key))
           for (const label of event.removed) {
             present.add(label);

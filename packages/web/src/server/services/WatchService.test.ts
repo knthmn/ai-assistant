@@ -165,6 +165,37 @@ describe("watches", () => {
     }
   });
 
+  it.each([true, false])(
+    "matches Gmail moves out of Spam in a single request (split history: %s)",
+    async (split) => {
+      await create({ name: "Inbox only" });
+      await create({ name: "Trash only", folders: ["Trash"] });
+      await create({ name: "Combined", folders: ["Inbox", "Spam", "Trash"] });
+      const inbox = gmail.receive({ labels: ["SPAM"] });
+      const trash = gmail.receive({ labels: ["SPAM"] });
+      await check();
+      expect(wakes()).toHaveLength(2);
+      expect(
+        wakes().every(
+          (item) =>
+            item.includes('watch "Combined"') &&
+            item.includes("sender may be forged"),
+        ),
+      ).toBe(true);
+      gmail.pageSize = 1;
+      gmail.moveOutOfSpam(inbox, "INBOX", split);
+      gmail.moveOutOfSpam(trash, "TRASH", split);
+      await check();
+      await check();
+      expect(wakes()).toHaveLength(4);
+      expect(wakes()[2]).toContain('watch "Inbox only"');
+      expect(wakes()[2]).toContain(`message ID: ${inbox}\nfolder: Inbox`);
+      expect(wakes()[3]).toContain('watch "Trash only"');
+      expect(wakes()[3]).toContain(`message ID: ${trash}\nfolder: Trash`);
+      expect(wakes().slice(2).join(" ")).not.toContain("sender may be forged");
+    },
+  );
+
   it("honors selection order on a simultaneous arrival and keeps folder text untrusted", async () => {
     gmail.labels.push({
       id: "Label_2",

@@ -100,6 +100,21 @@ export class FakeGmail {
     });
   }
 
+  moveOutOfSpam(id: string, destination: string, split: boolean): void {
+    const mail = this.mail.get(id);
+    if (!mail) throw new Error("Missing mail");
+    mail.labels.push(destination);
+    const labelsAdded = [
+      { message: { id, labelIds: [...mail.labels] }, labelIds: [destination] },
+    ];
+    mail.labels = mail.labels.filter((label) => label !== "SPAM");
+    const labelsRemoved = [{ message: { id }, labelIds: ["SPAM"] }];
+    if (split) {
+      this.#change({ labelsAdded });
+      this.#change({ labelsRemoved });
+    } else this.#change({ labelsAdded, labelsRemoved });
+  }
+
   readonly handler = async ({ url, init }: RecordedOAuthRequest) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname === "/revoke") return oauthJsonResponse({});
