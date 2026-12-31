@@ -33,6 +33,7 @@ export type Attachment = {
 };
 export type Message = {
   id: string;
+  idMayChangeOnMove?: boolean;
   threadId: string;
   from: string;
   to: string;

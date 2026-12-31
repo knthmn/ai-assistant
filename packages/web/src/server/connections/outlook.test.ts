@@ -426,35 +426,28 @@ describe("Outlook connections", () => {
   });
   it("warns about excluded folders even on the first chunk of long search results", async () => {
     (await finish(await start()))._unsafeUnwrap();
-    http.handler = ({ url }) =>
-      oauthJsonResponse(
-        url.endsWith("/$batch")
-          ? {
-              responses: [
-                {
-                  id: "0",
-                  status: 200,
-                  body: {
-                    id: "AAkAExample",
-                    parentFolderId: "folder",
-                    isRead: true,
-                    isDraft: false,
-                    categories: [],
-                    toRecipients: Array.from({ length: 1200 }, () => ({
-                      emailAddress: {
-                        address: "recipient-with-a-long-address@example.org",
-                      },
-                    })),
-                  },
-                },
-              ],
-            }
-          : { value: [{ id: "AQMkExample" }] },
-      );
+    http.handler = () =>
+      oauthJsonResponse({
+        value: [
+          {
+            id: "AQMkExample",
+            parentFolderId: "folder",
+            isRead: true,
+            isDraft: false,
+            categories: [],
+            toRecipients: Array.from({ length: 1200 }, () => ({
+              emailAddress: {
+                address: "recipient-with-a-long-address@example.org",
+              },
+            })),
+          },
+        ],
+      });
     const result = await run("mail_search", { query: "subject:invoice" });
     expect(result).toContain("Partial result");
     expect(result).toContain("folder:junkemail");
     expect(result).toContain("folder:deleteditems");
+    expect(result).toContain("may stop working after a move");
   });
   it("saves the original bytes and reports their actual size, not Graph's estimate", async () => {
     (await finish(await start()))._unsafeUnwrap();

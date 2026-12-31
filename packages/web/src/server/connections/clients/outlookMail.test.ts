@@ -53,6 +53,16 @@ const message = {
   receivedDateTime: "2026-02-01T10:00:00Z",
   body: { content: "Invoice 1" },
 };
+const hit = {
+  ...message,
+  id: mutable,
+  internetMessageId: "<invoice+1@example.org>",
+  changeKey: "CQAAExample1==",
+};
+const candidate = { ...hit, id: immutable };
+const matched = {
+  responses: [{ id: "0", status: 200, body: { value: [candidate] } }],
+};
 const file = {
   "@odata.type": "#microsoft.graph.fileAttachment",
   id: "a",
@@ -84,15 +94,11 @@ describe("Outlook mail", () => {
     const query = "from:sam subject:invoice";
     const result = simulate(
       {
-        value: [{ id: mutable }],
+        value: [hit],
         "@odata.nextLink":
           "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=second&$select=body",
       },
-      {
-        responses: [
-          { id: "0", status: 200, body: { ...message, id: immutable } },
-        ],
-      },
+      matched,
       { value: [] },
     );
     const first = await result.mail.search({ query, limit: 5 });
@@ -118,65 +124,91 @@ describe("Outlook mail", () => {
       pageToken: first.next ?? "",
     });
     expect(result.query(2).get("$skiptoken")).toBe("second");
-    expect(result.query(2).get("$select")).toBe("id");
+    expect(result.query(2).get("$select")).toContain(
+      "internetMessageId,changeKey",
+    );
     expect(second.messages).toEqual([]);
     expect(second.note).toContain("folder:junkemail");
     expect(second.note).toContain("folder:deleteditems");
     expect(result.calls).toHaveLength(3);
   });
 
-  test("resolves search IDs before a move so the same ID reads the moved message", async () => {
-    const result = simulate(
-      { value: [{ id: mutable }] },
-      {
-        responses: [
-          { id: "0", status: 200, body: { ...message, id: immutable } },
+  test.each(["archive", "junkemail"])(
+    "uses the folder ID after moving a search hit to %s, even when a direct read echoes its old ID",
+    async (destination) => {
+      const result = simulate(
+        hit,
+        { value: [hit] },
+        matched,
+        { id: immutable },
+        { ...candidate, parentFolderId: destination },
+      );
+      const [original] = await result.mail.read({ messageId: mutable });
+      expect(original?.id).toBe(mutable);
+      const { messages } = await result.mail.search({ query: "invoice" });
+      const messageId = messages?.[0]?.id ?? "";
+      expect(messageId).toBe(immutable);
+      expect(messages?.[0]?.idMayChangeOnMove).toBeUndefined();
+      expect(result.calls[2]).toMatchObject({
+        method: "POST",
+        url: "https://graph.microsoft.com/v1.0/$batch",
+      });
+      expect(result.body(2)).toMatchObject({
+        requests: [
+          {
+            method: "GET",
+            id: "0",
+            headers: { Prefer: 'IdType="ImmutableId"' },
+          },
         ],
-      },
-      { id: immutable },
-      { ...message, id: immutable, parentFolderId: "archive" },
-    );
-    const { messages } = await result.mail.search({ query: "invoice" });
-    const messageId = messages?.[0]?.id ?? "";
-    expect(messageId).toBe(immutable);
-    expect(result.calls[1]).toMatchObject({
-      method: "POST",
-      url: "https://graph.microsoft.com/v1.0/$batch",
-    });
+      });
+      expect(result.body(2)).toHaveProperty(
+        "requests.0.url",
+        expect.stringContaining("/me/mailFolders/f1/messages?"),
+      );
+      expect(
+        await result.mail.organize({
+          messageId,
+          add: [`folder:${destination}`],
+        }),
+      ).toEqual({ id: messageId });
+      const [moved] = await result.mail.read({ messageId });
+      expect(moved?.labels).toContain(`folder:${destination}`);
+      expect(result.steps().slice(3)).toEqual([
+        "POST /messages/AAkAExample-Message_1%3D/move",
+        "GET /messages/AAkAExample-Message_1%3D",
+      ]);
+    },
+  );
+
+  test("escapes folder and internet message IDs inside the batched filter", async () => {
+    const special = {
+      ...hit,
+      parentFolderId: "AQMkFolder==",
+      internetMessageId: "<o'hara+1&2@example.org>",
+    };
+    const result = simulate({ value: [special] }, { responses: [] });
+    await result.mail.search({ query: "invoice" });
+    const path = "/me/mailFolders/AQMkFolder%3D%3D/messages";
+    const params =
+      "%24select=id%2CparentFolderId%2CinternetMessageId%2CchangeKey&%24filter=internetMessageId%20eq%20%27%3Co%27%27hara%2B1%262%40example.org%3E%27&%24top=2";
     expect(result.body(1)).toHaveProperty(
       "requests.0.url",
-      expect.stringContaining(
-        "/me/messages/AQMkExample-Message_1%3D%3D?$select=id,",
-      ),
+      `${path}?${params}`,
     );
-    expect(result.body(1)).toMatchObject({
-      requests: [
-        {
-          method: "GET",
-          id: "0",
-          headers: { Prefer: 'IdType="ImmutableId"' },
-        },
-      ],
-    });
-    expect(
-      await result.mail.organize({ messageId, remove: ["INBOX"] }),
-    ).toEqual({ id: messageId });
-    const [moved] = await result.mail.read({ messageId });
-    expect(moved?.labels).toContain("folder:archive");
-    expect(result.steps().slice(2)).toEqual([
-      "POST /messages/AAkAExample-Message_1%3D/move",
-      "GET /messages/AAkAExample-Message_1%3D",
-    ]);
   });
 
   test("orders out-of-order batch replies by search rank and limits each batch to 20", async () => {
     const value = Array.from({ length: 21 }, (_, i) => ({
+      ...hit,
       id: `AQMkExample${String(i)}`,
+      parentFolderId: `folder${String(i)}`,
+      changeKey: `key${String(i)}`,
     }));
-    const replies = value.map((_, i) => ({
+    const replies = value.map((item, i) => ({
       id: String(i % 20),
       status: 200,
-      body: { ...message, id: `AAkAExample${String(i)}` },
+      body: { value: [{ ...item, id: `AAkAExample${String(i)}` }] },
     }));
     const result = simulate(
       { value },
@@ -185,19 +217,19 @@ describe("Outlook mail", () => {
     );
     const page = await result.mail.search({ query: "invoice", limit: 21 });
     expect(page.messages?.map((m) => m.id)).toEqual(
-      replies.map((r) => r.body.id),
+      replies.map((r) => r.body.value[0]?.id),
     );
     expect(result.body(1)).toHaveProperty("requests.length", 20);
     expect(result.body(2)).toHaveProperty("requests.length", 1);
     expect(result.body(2)).toHaveProperty(
       "requests.0.url",
-      expect.stringContaining("/AQMkExample20?"),
+      expect.stringContaining("/mailFolders/folder20/messages?"),
     );
   });
 
   test("reports the longest wait for a throttled search batch", async () => {
     const result = simulate(
-      { value: [{ id: mutable }, { id: "second" }, { id: "third" }] },
+      { value: [hit, { ...hit, id: "second" }, { ...hit, id: "third" }] },
       {
         responses: [
           { id: "0", status: 200, body: message },
@@ -215,14 +247,67 @@ describe("Outlook mail", () => {
     expect(result.calls).toHaveLength(2);
   });
 
-  test("does not expose stale IDs or raw errors when a batch item fails", async () => {
+  test.each([
+    ["multiple copies", { value: [candidate, { ...candidate, id: "other" }] }],
+    ["another page", { value: [candidate], "@odata.nextLink": "?$skip=1" }],
+    ["another version", { value: [{ ...candidate, changeKey: "other" }] }],
+    ["another folder", { value: [{ ...candidate, parentFolderId: "other" }] }],
+    [
+      "another message",
+      { value: [{ ...candidate, internetMessageId: "<other@example.org>" }] },
+    ],
+    ["unconverted ID", { value: [hit] }],
+    ["no matches", { value: [] }],
+  ] as const)(
+    "keeps the original ID with a warning for %s",
+    async (_, body) => {
+      const result = simulate(
+        { value: [hit] },
+        { responses: [{ id: "0", status: 200, body }] },
+      );
+      const page = await result.mail.search({ query: "invoice" });
+      expect(page.messages).toMatchObject([
+        { id: mutable, idMayChangeOnMove: true },
+      ]);
+      expect(page.note).toContain("may stop working after a move");
+      expect(page.note).toContain("mail_organize");
+    },
+  );
+
+  test("keeps unresolved hits in order when a lookup is skipped or fails", async () => {
     const result = simulate(
-      { value: [{ id: mutable }] },
-      { responses: [{ id: "0", status: 404, body: { error: "private" } }] },
+      {
+        value: [
+          { ...hit, id: "draft", internetMessageId: null },
+          hit,
+          { ...hit, id: "third" },
+          { ...hit, id: "no-key", changeKey: null },
+        ],
+      },
+      {
+        responses: [
+          {
+            id: "3",
+            status: 200,
+            body: { value: [{ ...candidate, changeKey: null }] },
+          },
+          { id: "2", status: 404, body: { error: "private" } },
+          { id: "1", status: 200, body: { value: [candidate] } },
+        ],
+      },
     );
-    await expect(result.mail.search({ query: "invoice" })).rejects.toThrow(
-      /^Could not read all Outlook matches. Search again.$/u,
-    );
+    const page = await result.mail.search({ query: "invoice" });
+    expect(result.body(1)).toMatchObject({
+      requests: [{ id: "1" }, { id: "2" }],
+    });
+    expect(page.messages).toMatchObject([
+      { id: "draft", idMayChangeOnMove: true },
+      { id: immutable },
+      { id: "third", idMayChangeOnMove: true },
+      { id: "no-key", idMayChangeOnMove: true },
+    ]);
+    expect(page.note).toContain("may stop working");
+    expect(JSON.stringify(page)).not.toContain("private");
   });
 
   test.each(["junkemail", "deleteditems", "AQMkExample-Folder_1=="])(

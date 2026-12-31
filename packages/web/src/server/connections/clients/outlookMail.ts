@@ -53,6 +53,16 @@ const full = summary.extend({
   "attachments@odata.nextLink": z.string().optional(),
 });
 const fields = Object.keys(summary.shape).join(",");
+const searchHit = summary.extend({
+  internetMessageId: z.string().nullish(),
+  changeKey: z.string().nullish(),
+});
+const lookup = searchHit.pick({
+  id: true,
+  parentFolderId: true,
+  internetMessageId: true,
+  changeKey: true,
+});
 const batchSize = 20;
 const messageBatch = z.object({
   responses: z.array(
@@ -78,6 +88,43 @@ function page<T>(schema: z.ZodType<T>) {
     value: z.array(schema),
     "@odata.nextLink": z.string().optional(),
   });
+}
+
+const candidates = page(lookup);
+function folderLookup(hit: z.output<typeof searchHit>, index: number) {
+  if (!hit.internetMessageId || !hit.changeKey) return [];
+  const query = new URLSearchParams({
+    $select: Object.keys(lookup.shape).join(","),
+    $filter: `internetMessageId eq '${hit.internetMessageId.replaceAll("'", "''")}'`,
+    $top: "2",
+  });
+  return [
+    {
+      id: String(index),
+      method: "GET",
+      url: `/me/mailFolders/${segment(hit.parentFolderId)}/messages?${query.toString().replaceAll("+", "%20")}`,
+      headers: { Prefer: immutableId },
+    },
+  ];
+}
+
+function resolveHit(hit: z.output<typeof searchHit>, body: unknown): Message {
+  const matches = candidates.safeParse(body).data;
+  const candidate = matches?.value[0];
+  if (
+    candidate &&
+    hit.internetMessageId &&
+    hit.changeKey &&
+    matches.value.length === 1 &&
+    !matches["@odata.nextLink"] &&
+    candidate.parentFolderId === hit.parentFolderId &&
+    candidate.internetMessageId === hit.internetMessageId &&
+    candidate.changeKey === hit.changeKey &&
+    candidate.id !== hit.id
+  ) {
+    return describe({ ...hit, id: candidate.id });
+  }
+  return { ...describe(hit), idMayChangeOnMove: true };
 }
 
 function display({
@@ -171,9 +218,9 @@ export const createOutlookMail: CreateClient<MailClient> = (request) => {
   }
 
   async function searchMessages(query: string, limit: number, token?: string) {
-    const result = await call("/messages", page(id), {
+    const result = await call("/messages", page(searchHit), {
       query: {
-        $select: "id",
+        $select: Object.keys(searchHit.shape).join(","),
         $top: limit,
         $search: JSON.stringify(query),
         ...pageQuery(token),
@@ -181,18 +228,14 @@ export const createOutlookMail: CreateClient<MailClient> = (request) => {
     });
     const messages: Message[] = [];
     for (let offset = 0; offset < result.value.length; offset += batchSize) {
-      const requests = result.value
-        .slice(offset, offset + batchSize)
-        .map((hit, index) => ({
-          id: String(index),
-          method: "GET",
-          url: `/me/messages/${segment(hit.id)}?$select=${fields}`,
-          headers: { Prefer: immutableId },
-        }));
-      const { responses } = await call("/$batch", messageBatch, {
-        method: "POST",
-        body: { requests },
-      });
+      const hits = result.value.slice(offset, offset + batchSize);
+      const requests = hits.flatMap(folderLookup);
+      const { responses } = requests.length
+        ? await call("/$batch", messageBatch, {
+            method: "POST",
+            body: { requests },
+          })
+        : { responses: [] };
       const limited = responses.filter((response) => response.status === 429);
       if (limited.length)
         throw outlookThrottle(
@@ -201,17 +244,18 @@ export const createOutlookMail: CreateClient<MailClient> = (request) => {
       const byId = new Map(
         responses.map((response) => [response.id, response]),
       );
-      for (const request of requests) {
-        const response = byId.get(request.id);
-        if (response?.status !== 200)
-          throw new ClientError(
-            "Could not read all Outlook matches. Search again.",
-          );
-        messages.push(describe(summary.parse(response.body)));
+      for (const [index, hit] of hits.entries()) {
+        const response = byId.get(String(index));
+        messages.push(
+          resolveHit(hit, response?.status === 200 ? response.body : undefined),
+        );
       }
     }
+    const note = messages.some((message) => message.idMayChangeOnMove)
+      ? `${searchNote} IDs marked idMayChangeOnMove may stop working after a move. After moving a message with mail_organize, use the ID it returns.`
+      : searchNote;
     const next = nextQuery(result["@odata.nextLink"], "/messages");
-    return { note: searchNote, messages, ...(next ? { next } : {}) };
+    return { note, messages, ...(next ? { next } : {}) };
   }
 
   async function folders() {
