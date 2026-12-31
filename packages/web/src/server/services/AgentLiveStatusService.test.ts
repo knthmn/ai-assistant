@@ -23,6 +23,8 @@ const status: AgentLiveStatusDto = {
   step: null,
   detail: null,
   startedAt: new Date("2026-01-01T00:00:00Z"),
+  reporting: false,
+  id: "flights",
 };
 
 describe("AgentLiveStatusService", () => {

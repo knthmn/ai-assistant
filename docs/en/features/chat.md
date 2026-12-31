@@ -33,7 +33,7 @@ To search the messages of main or of a thread, select Search in its header. In a
 
 A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. While your newest message in a chat has no reply and the assistant works, "Assistant is working…" shows below it. A thread also shows the [agents](agents.md) that work for it (see [Live status](agents.md#live-status)).
 
-If the connection to the server is lost while a status shows, "Not connected" replaces it, with the time of the last update and **Try again**. The app also keeps trying by itself.
+If the connection to the server is lost, "Not connected" shows below the messages, also in a chat where nothing works, with the time of the last update and **Try again**. It replaces any status there. The app also keeps trying by itself.
 
 ## How it works
 

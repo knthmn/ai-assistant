@@ -7,6 +7,13 @@ import {
 
 import type { ModelTier } from "@/definitions/models.defn";
 
+export type WaitingReport = {
+  reporter: TaskId;
+  threadId: string | null;
+  title: string;
+  startedAt: number;
+};
+
 export type AgentRecord = {
   name: string;
   conversationId: ConversationId;
@@ -22,6 +29,7 @@ export type AgentRecord = {
   lastReporter?: TaskId;
   interruptedBy?: TaskId;
   cancelledThrough?: TaskId;
+  waitingReports?: WaitingReport[];
   unreported?: { answer: EntryId } | { failure: string };
   reportedAnswers: EntryId[];
 };

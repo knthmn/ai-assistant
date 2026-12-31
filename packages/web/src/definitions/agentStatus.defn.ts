@@ -23,11 +23,13 @@ export const AgentDetailDto = z.object({
 export type AgentDetailDto = z.infer<typeof AgentDetailDto>;
 
 export const AgentLiveStatusDto = z.object({
+  id: z.string(),
   name: z.string(),
   threadId: z.uuid().nullable(),
   title: z.string(),
   step: z.string().nullable(),
   detail: AgentDetailDto.nullable(),
   startedAt: z.date(),
+  reporting: z.boolean(),
 });
 export type AgentLiveStatusDto = z.infer<typeof AgentLiveStatusDto>;

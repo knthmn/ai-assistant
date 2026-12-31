@@ -161,6 +161,9 @@ export function useChatStream(options: {
         wake();
       }
     }
+    function handleOffline() {
+      attempt.abort();
+    }
     function hidden() {
       return document.visibilityState === "hidden";
     }
@@ -254,11 +257,13 @@ export function useChatStream(options: {
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", reconnectNow);
+    window.addEventListener("offline", handleOffline);
     const removeRetry = onLiveStatusRetry(reconnectNow);
     void listen();
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", reconnectNow);
+      window.removeEventListener("offline", handleOffline);
       removeRetry();
       stop.abort();
       setMainRead(undefined);

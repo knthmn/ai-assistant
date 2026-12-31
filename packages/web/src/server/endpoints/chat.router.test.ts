@@ -679,6 +679,8 @@ describe("chatRouter.summary", () => {
       step: "Checking prices",
       detail: null,
       startedAt: new Date(0),
+      reporting: false,
+      id: "flights",
     };
     const list = vi.spyOn(agentLiveStatus, "list").mockReturnValue([status]);
     try {

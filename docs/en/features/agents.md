@@ -28,7 +28,7 @@ The assistant manages agents with the `agent` tool:
 
 ## Live status
 
-The app keeps a live status of each working agent. A [thread](threads.md) shows the agents that work for it below its messages, each with its title, current step and detail. When an agent stops, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. The chat does not show agents without a thread; ask the assistant about them.
+The app keeps a live status of each working agent. A [thread](threads.md) shows the agents that work for it below its messages, each with its title, current step and detail. When an agent finishes or fails, its report can wait until the assistant is free. Its row then says "Result on its way" until the assistant replies in that thread, or has read the report and finished without a reply there. If the agent gets new work in the meantime, the waiting result keeps its own row. When an agent stops without a report, such as after `cancel`, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. The chat does not show agents without a thread; ask the assistant about them.
 
 - **Title:** a short label of the task, such as "Comparing flights to Tokyo", that the assistant gives with `start`, `send` or `interrupt`. Without one, the status shows the first line of the agent's first task.
 - **Steps:** the actions that the agent names with an optional `step` field on its tool calls, such as "Checking prices on Skyscanner". The status shows the current step, how long it has run, and up to {{agents.stepsShown}} steps in total.

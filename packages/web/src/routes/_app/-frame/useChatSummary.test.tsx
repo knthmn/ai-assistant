@@ -35,6 +35,8 @@ const agent = {
   step: null,
   detail: null,
   startedAt: new Date(0),
+  reporting: false,
+  id: "flights",
 };
 
 function connection() {
@@ -134,11 +136,26 @@ describe("useChatSummary", () => {
     );
   }
 
+  function readableUntil(
+    readable: ReadableStream,
+    signal: AbortSignal | undefined,
+  ) {
+    const relay = new TransformStream();
+    void readable
+      .pipeTo(relay.writable, signal === undefined ? {} : { signal })
+      .catch(() => undefined);
+    return relay.readable;
+  }
+
   function connectBoth() {
     const chat = new TransformStream<ChatEventDto, ChatEventDto>();
     const summary = connection();
-    mocks.stream.mockResolvedValue(chat.readable);
-    mocks.summary.mockResolvedValue(summary.readable);
+    const open =
+      (readable: ReadableStream) =>
+      (_input: unknown, options?: { signal?: AbortSignal }) =>
+        Promise.resolve(readableUntil(readable, options?.signal));
+    mocks.stream.mockImplementation(open(chat.readable));
+    mocks.summary.mockImplementation(open(summary.readable));
     return {
       chat: chat.writable.getWriter(),
       summary: summary.writable.getWriter(),
@@ -176,6 +193,29 @@ describe("useChatSummary", () => {
         agents: [agent],
         stopped: [],
       });
+    },
+  );
+
+  it.each([true, false])(
+    "reports a lost connection as soon as the device is offline, covered: %s",
+    async (covered) => {
+      const writers = connectBoth();
+      const { result } = renderBoth(covered);
+      if (covered) void writers.summary.write(summaryStatus);
+      else void writers.chat.write(chatStatus);
+      await flush();
+      const mock = covered ? mocks.summary : mocks.stream;
+      mock.mockRejectedValue(new Error("offline"));
+      window.dispatchEvent(new Event("offline"));
+      await flush(LOST_AFTER_MS);
+      expect(result.current.connection).toBe("lost");
+
+      const back = connectBoth();
+      window.dispatchEvent(new Event("online"));
+      if (covered) void back.summary.write(summaryStatus);
+      else void back.chat.write(chatStatus);
+      await flush();
+      expect(result.current.connection).toBe("live");
     },
   );
 

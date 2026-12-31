@@ -22,6 +22,7 @@ import {
   type ToolExecutionApi,
   type ToolExecutionResult,
   ToolTask,
+  type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
@@ -36,6 +37,7 @@ import {
   agentTitle,
   currentThread,
 } from "@/server/agent/agentRegistry";
+import { REPLY_TOOL_NAME } from "@/server/agent/agentState";
 import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
@@ -48,7 +50,11 @@ import {
   type LiveStatus,
   readLiveStatus,
 } from "@/server/agent/liveStatusExtension";
-import { type Redactor, redactJson } from "@/server/agent/redaction";
+import {
+  type Redactor,
+  redactErrorForLog,
+  redactJson,
+} from "@/server/agent/redaction";
 import {
   NO_THREAD,
   parseWorkThread,
@@ -178,20 +184,17 @@ function createReporter(deps: ReporterDeps) {
         try {
           const child = await runtime.conversation(conversationId, context);
           if (child === undefined) {
-            await runtime.commit(
-              () => ({
-                status: "running",
-                checkpoint: {
-                  phase: "report",
-                  report: formatReport(
-                    name,
-                    "failed",
-                    "Its conversation is missing.",
-                  ),
-                },
-              }),
-              context,
-            );
+            await runtime.commit(async (tx) => {
+              const { agents } = await tx.doc(
+                AgentsDoc,
+                runtime.conversationId,
+              );
+              const agent = agents.find((entry) => entry.name === name);
+              if (agent !== undefined) await markReporting(tx, agent, task.id);
+              return reportNext(
+                formatReport(name, "failed", "Its conversation is missing."),
+              );
+            }, context);
             return;
           }
           await runtime.commit(async (tx) => {
@@ -221,12 +224,7 @@ function createReporter(deps: ReporterDeps) {
               agent !== undefined &&
               isCancelled(agent, task.id) &&
               (await undelivered(tx, conversationId, task.id));
-            return cancelled
-              ? {
-                  status: "running",
-                  checkpoint: { phase: "report", report: null },
-                }
-              : undefined;
+            return cancelled ? reportNext(null) : undefined;
           }, context);
           if (cancelled) return;
           const submission = await child.submit(
@@ -260,13 +258,8 @@ function createReporter(deps: ReporterDeps) {
             }
           }
           await runtime.commit(async (tx) => {
-            const next = (report: string | null) =>
-              ({
-                status: "running",
-                checkpoint: { phase: "report", report },
-              }) as const;
             if (settled.status === "unanswered") {
-              if (settled.reason === "aborted") return next(null);
+              if (settled.reason === "aborted") return reportNext(null);
               const failure = failureText(
                 deps.redactor,
                 settled.reason,
@@ -275,14 +268,15 @@ function createReporter(deps: ReporterDeps) {
               const state = await tx.doc(AgentsDoc, runtime.conversationId);
               const agent = state.agents.find((entry) => entry.name === name);
               if (agent === undefined) {
-                return next(formatReport(name, "failed", failure));
+                return reportNext(formatReport(name, "failed", failure));
               }
               if (await superseded(tx, agent, task.id)) {
                 agent.unreported ??= { failure };
-                return next(null);
+                return reportNext(null);
               }
               const earlier = await takeUnreported(tx, agent, deps.redactor);
-              return next(
+              await markReporting(tx, agent, task.id);
+              return reportNext(
                 formatReport(
                   name,
                   "failed",
@@ -292,20 +286,21 @@ function createReporter(deps: ReporterDeps) {
                 ),
               );
             }
-            if (settled.type !== "input") return next(null);
+            if (settled.type !== "input") return reportNext(null);
             const state = await tx.doc(AgentsDoc, runtime.conversationId);
             const agent = state.agents.find((entry) => entry.name === name);
-            if (agent === undefined) return next(null);
+            if (agent === undefined) return reportNext(null);
             if (agent.reportedAnswers.includes(settled.answer)) {
-              return next(null);
+              return reportNext(null);
             }
             if (await superseded(tx, agent, task.id)) {
               agent.unreported = { answer: settled.answer };
-              return next(null);
+              return reportNext(null);
             }
             agent.reportedAnswers.push(settled.answer);
             delete agent.unreported;
-            return next(
+            await markReporting(tx, agent, task.id);
+            return reportNext(
               formatReport(
                 name,
                 "finished",
@@ -330,7 +325,7 @@ function createReporter(deps: ReporterDeps) {
               {
                 type: "input",
                 content: report,
-                requestId: `agent-report:${String(task.id)}`,
+                requestId: reportRequestId(task.id),
                 whenBusy: BACKGROUND_INPUT_WHEN_BUSY,
                 entry: {
                   kind: AGENT_REPORT_KIND,
@@ -361,15 +356,108 @@ function createReporter(deps: ReporterDeps) {
             release();
           }
         }
-        await runtime.commit(
-          () => terminal({ status: "completed", result: null }),
-          context,
-        );
+        await runtime.commit(async (tx) => {
+          await endReport(tx, runtime.conversationId, task.id);
+          return terminal({ status: "completed", result: null });
+        }, context);
       },
     },
-    abort: (_task, runtime, context) =>
-      runtime.commit(() => terminal({ status: "aborted" }), context),
+    abort: (task, runtime, context) =>
+      runtime.commit(async (tx) => {
+        await endReport(tx, runtime.conversationId, task.id);
+        return terminal({ status: "aborted" });
+      }, context),
   });
+}
+
+function reportNext(report: string | null) {
+  return {
+    status: "running",
+    checkpoint: { phase: "report", report },
+  } as const;
+}
+
+function reportRequestId(reporter: TaskId): string {
+  return `agent-report:${String(reporter)}`;
+}
+
+async function markReporting(tx: Tx, agent: AgentRecord, reporter: TaskId) {
+  agent.waitingReports = [
+    ...(agent.waitingReports ?? []),
+    {
+      reporter,
+      threadId: await threadNow(tx, agent),
+      title: agentTitle(agent),
+      startedAt: agent.workStartedAt ?? Date.now(),
+    },
+  ];
+}
+
+async function endReport(
+  tx: Tx,
+  conversationId: ConversationId,
+  reporter: TaskId,
+) {
+  const { agents } = await tx.doc(AgentsDoc, conversationId);
+  for (const agent of agents) {
+    const waiting = agent.waitingReports;
+    if (waiting?.some((report) => report.reporter === reporter) === true) {
+      agent.waitingReports = waiting.filter(
+        (report) => report.reporter !== reporter,
+      );
+    }
+  }
+}
+
+async function endAnsweredReports(
+  tx: Tx,
+  conversationId: ConversationId,
+  threadId: string,
+) {
+  const { agents } = await tx.doc(AgentsDoc, conversationId);
+  const waiting = agents.flatMap((agent) => agent.waitingReports ?? []);
+  for (const report of waiting) {
+    if (report.threadId !== threadId) continue;
+    const submission = await tx.submissionByRequest(
+      conversationId,
+      reportRequestId(report.reporter),
+    );
+    if (submission !== undefined && submission.status !== "queued") {
+      await endReport(tx, conversationId, report.reporter);
+    }
+  }
+}
+
+function withReportReplies<T extends ToolRegistration>(
+  tool: T,
+  {
+    onChange,
+    logger,
+    redactor,
+  }: Pick<AgentToolDeps, "onChange" | "logger" | "redactor">,
+): T {
+  return {
+    ...tool,
+    async execute(args, api, context) {
+      const result = await tool.execute(args, api, context);
+      const { thread } = args as { thread?: unknown };
+      if (result.isError === true || typeof thread !== "string") return result;
+      try {
+        await api.commit(
+          (tx) =>
+            endAnsweredReports(tx, api.conversationId, thread.toLowerCase()),
+          context,
+        );
+        onChange?.();
+      } catch (error) {
+        logger.warn(
+          { err: redactErrorForLog(redactor, error) },
+          "Could not update the live status after a reply",
+        );
+      }
+      return result;
+    },
+  };
 }
 
 function instructionRequestId(reporter: TaskId): string {
@@ -628,8 +716,18 @@ export function createAgentsExtension(deps: AgentToolDeps) {
           const state = await tx.doc(AgentsDoc, api.conversationId);
           const agent = state.agents.find((entry) => entry.name === name);
           if (agent === undefined) return;
+          const previous = await threadNow(tx, agent);
           agent.threadId = threadId;
           delete agent.threadUntil;
+          if (
+            agent.lastReporter !== undefined &&
+            (await delivering(tx, agent.lastReporter))
+          ) {
+            return;
+          }
+          for (const report of agent.waitingReports ?? []) {
+            if (report.threadId === previous) report.threadId = threadId;
+          }
         }, context);
         deps.onChange?.();
         return text(
@@ -779,6 +877,13 @@ export function createAgentsExtension(deps: AgentToolDeps) {
       }),
     ],
     tasks: [AgentAnchor, reporter],
+    wraps: [
+      {
+        kind: "tool",
+        tool: REPLY_TOOL_NAME,
+        wrap: (wrapped) => withReportReplies(wrapped, deps),
+      },
+    ],
   });
 }
 

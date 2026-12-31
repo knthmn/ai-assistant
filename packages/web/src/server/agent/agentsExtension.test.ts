@@ -34,7 +34,14 @@ import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { ok } from "neverthrow";
 import type { Logger } from "pino";
 import { Type } from "typebox";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { AgentsDoc } from "@/server/agent/agentRegistry";
@@ -272,8 +279,18 @@ describe("agent extension", () => {
           defineTool({
             name: "add_message",
             description: "Send a chat message.",
-            parameters: Type.Object({ text: Type.String() }),
-            execute: () => Promise.resolve({ output: [] }),
+            parameters: Type.Object({
+              text: Type.String(),
+              thread: Type.Optional(Type.String()),
+            }),
+            execute: ({ text }, api) => {
+              if (text === "storage") {
+                vi.spyOn(api, "commit").mockRejectedValueOnce(
+                  new Error("storage hunter2"),
+                );
+              }
+              return Promise.resolve({ output: [], isError: text === "fail" });
+            },
           }),
           defineTool({
             name: "make_legacy",
@@ -1822,20 +1839,33 @@ describe("agent extension", () => {
   });
 
   describe("thread", () => {
-    async function threadOf(root: Conversation) {
+    async function statusesOf(root: Conversation) {
       const state = await harness?.snapshot(AgentsDoc, root.id, context);
       const graph = await harness?.watchTaskGraph(context);
       if (state === undefined || graph === undefined) {
         throw new Error("The agent did not open");
       }
-      const statuses = await readAgentStatuses(
+      return readAgentStatuses(
         harness as Harness,
         state.agents,
         graph.value,
         redact,
         context,
       );
-      return statuses.map(({ name, threadId }) => ({ name, threadId }));
+    }
+
+    async function threadOf(root: Conversation) {
+      const statuses = await statusesOf(root);
+      return statuses
+        .filter(({ reporting }) => !reporting)
+        .map(({ name, threadId }) => ({ name, threadId }));
+    }
+
+    async function reportingOf(root: Conversation) {
+      const statuses = await statusesOf(root);
+      return statuses
+        .filter(({ reporting }) => reporting)
+        .map(({ threadId }) => threadId);
     }
 
     const start = {
@@ -1876,6 +1906,266 @@ describe("agent extension", () => {
         first?.workStartedAt ?? Number.POSITIVE_INFINITY,
       );
       gate.resolve(undefined);
+    });
+
+    type ScriptedCall = [tool: string, args: ToolCall["arguments"]];
+
+    function scriptReport({
+      thread = FLIGHTS_THREAD,
+      during = [],
+      replies = [],
+    }: {
+      thread?: string;
+      during?: ScriptedCall[];
+      replies?: ScriptedCall[];
+    }) {
+      const waits: PromiseWithResolvers<undefined>[] = [];
+      let waiting = 0;
+      const pause = async () => {
+        const wait = Promise.withResolvers<undefined>();
+        waits.push(wait);
+        waiting++;
+        await wait.promise;
+      };
+      child = () => answer("done");
+      main = async ({ messages }) => {
+        const from = messages.findLastIndex(({ role }) => role === "user");
+        const done = messages
+          .slice(from)
+          .filter(({ role }) => role === "toolResult").length;
+        const asked = lastUser(messages) === "ask";
+        if (asked && done === 0) return call("agent", { ...start, thread });
+        await pause();
+        const next = asked ? during[done - 1] : replies[done];
+        return next === undefined ? answer("ok") : call(...next);
+      };
+      return {
+        paused: async (count: number) => {
+          await expect.poll(() => waiting).toBe(count);
+        },
+        next: () => waits.at(-1)?.resolve(undefined),
+      };
+    }
+
+    const reply = (thread: string, text = "Result"): ScriptedCall => [
+      "add_message",
+      { text, thread },
+    ];
+
+    it("shows that a result is on its way until the assistant replies in the thread", async () => {
+      const script = scriptReport({
+        during: [reply(FLIGHTS_THREAD, "Still busy")],
+        replies: [
+          reply("main"),
+          reply(FLIGHTS_THREAD, "fail"),
+          reply(FLIGHTS_THREAD),
+        ],
+      });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      await script.paused(1);
+      script.next();
+      await script.paused(2);
+      expect(await statusesOf(root)).toMatchObject([
+        { name: "job", threadId: FLIGHTS_THREAD, step: null, detail: null },
+      ]);
+      expect(await reports(root)).toEqual([]);
+
+      script.next();
+      await asked;
+      for (const count of [3, 4, 5]) {
+        await script.paused(count);
+        expect(await reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+        script.next();
+      }
+      await script.paused(6);
+      expect(await statusesOf(root)).toEqual([]);
+      script.next();
+      await root.waitForIdle(context);
+    });
+
+    it("stops showing a result when the assistant handles it without a reply", async () => {
+      const script = scriptReport({});
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      await script.paused(1);
+      script.next();
+      await asked;
+      await script.paused(2);
+      expect(await reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      script.next();
+
+      await expect.poll(() => statusesOf(root)).toEqual([]);
+      const state = await harness?.snapshot(AgentsDoc, root.id, context);
+      expect(state?.agents[0]?.waitingReports).toEqual([]);
+    });
+
+    it("shows no result on its way for work without a thread", async () => {
+      const script = scriptReport({ thread: "none" });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => childRequests.length).toBe(1);
+      await expect.poll(() => statusesOf(root)).toEqual([]);
+      await script.paused(1);
+      script.next();
+      await asked;
+      await script.paused(2);
+      script.next();
+    });
+
+    it("keeps a waiting result while the agent works for another thread", async () => {
+      const script = scriptReport({
+        during: [
+          [
+            "agent",
+            {
+              action: "send",
+              name: "job",
+              title: "Trains",
+              message: "Next",
+              thread: TRAINS_THREAD,
+            },
+          ],
+        ],
+      });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      const gate = Promise.withResolvers<undefined>();
+      child = async () => {
+        await gate.promise;
+        return answer("done again");
+      };
+      await script.paused(1);
+      script.next();
+      await script.paused(2);
+      expect(await statusesOf(root)).toMatchObject([
+        { title: "Trains", threadId: TRAINS_THREAD, reporting: false },
+        { title: "Do it", threadId: FLIGHTS_THREAD, reporting: true },
+      ]);
+
+      gate.resolve(undefined);
+      await expect
+        .poll(() => reportingOf(root))
+        .toEqual([FLIGHTS_THREAD, TRAINS_THREAD]);
+      const ids = (await statusesOf(root)).map(({ id }) => id);
+      expect(new Set(ids).size).toBe(2);
+      script.next();
+      await asked;
+      await script.paused(3);
+      script.next();
+      await script.paused(4);
+      script.next();
+      await root.waitForIdle(context);
+    });
+
+    it("moves a waiting result with the thread action", async () => {
+      const move = (thread: string): ScriptedCall => [
+        "agent",
+        { action: "thread", name: "job", thread },
+      ];
+      const script = scriptReport({
+        during: [move(TRAINS_THREAD), move("none")],
+      });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      await script.paused(1);
+      script.next();
+      await script.paused(2);
+      expect(await reportingOf(root)).toEqual([TRAINS_THREAD]);
+      script.next();
+      await script.paused(3);
+      expect(await reportingOf(root)).toEqual([]);
+      script.next();
+      await asked;
+      await script.paused(4);
+      script.next();
+    });
+
+    it("moves only the results of the agent's current thread", async () => {
+      const agentCall = (
+        action: string,
+        thread: string,
+        args: ToolCall["arguments"] = {},
+      ): ScriptedCall => ["agent", { action, name: "job", thread, ...args }];
+      const script = scriptReport({
+        during: [
+          agentCall("send", "none", { message: "Weekly check" }),
+          agentCall("thread", TRAINS_THREAD),
+        ],
+      });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      child = () => answer("checked");
+      await script.paused(1);
+      script.next();
+      await script.paused(2);
+      await expect
+        .poll(async () => {
+          const state = await harness?.snapshot(AgentsDoc, root.id, context);
+          return state?.agents[0]?.waitingReports?.map((r) => r.threadId);
+        })
+        .toEqual([FLIGHTS_THREAD, null]);
+      script.next();
+      await script.paused(3);
+      expect(await reportingOf(root)).toEqual([FLIGHTS_THREAD, TRAINS_THREAD]);
+
+      script.next();
+      await asked;
+      await script.paused(4);
+      script.next();
+      await script.paused(5);
+      script.next();
+      await root.waitForIdle(context);
+    });
+
+    it("forgets a waiting result when its reporter is aborted", async () => {
+      const script = scriptReport({});
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      const waiting = async () =>
+        (await harness?.snapshot(AgentsDoc, root.id, context))?.agents[0]
+          ?.waitingReports;
+      const reporter = (await waiting())?.[0]?.reporter;
+      if (reporter === undefined) throw new Error("No reporter");
+      await harness?.abortTask(reporter, context);
+
+      await expect.poll(waiting).toEqual([]);
+      expect(await statusesOf(root)).toEqual([]);
+      await script.paused(1);
+      script.next();
+      await asked;
+    });
+
+    it("keeps a sent reply successful when the status update fails", async () => {
+      const script = scriptReport({
+        replies: [reply(FLIGHTS_THREAD, "storage")],
+      });
+      const root = await open(new MemoryStorage());
+      const asked = say(root, "ask");
+      await expect.poll(() => reportingOf(root)).toEqual([FLIGHTS_THREAD]);
+      await script.paused(1);
+      script.next();
+      await asked;
+      await script.paused(2);
+      script.next();
+      await script.paused(3);
+
+      const { messages } = await root.context(context);
+      expect(
+        messages.findLast((message) => message.role === "toolResult"),
+      ).toMatchObject({ toolName: "add_message", isError: false });
+      expect(warnings).toMatchObject([
+        { message: "Could not update the live status after a reply" },
+      ]);
+      expect(JSON.stringify(warnings)).not.toContain("hunter2");
+      script.next();
     });
 
     it("rejects a message with the thread action", async () => {

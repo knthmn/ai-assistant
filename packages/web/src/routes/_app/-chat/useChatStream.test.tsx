@@ -62,6 +62,8 @@ const agent = {
   step: null,
   detail: null,
   startedAt: new Date(0),
+  reporting: false,
+  id: "flights",
 };
 
 const queryKey = messagesOptions("main").queryKey;

@@ -1105,6 +1105,8 @@ describe("AssistantService status", () => {
       step: null,
       detail: null,
       startedAt: new Date(0),
+      reporting: false,
+      id: "flights",
     };
     statuses = [status];
     await agentLiveStatus.update();

@@ -85,9 +85,16 @@ export function receiveLiveStatus({ working, agents }: AgentStatus) {
     });
     return;
   }
-  const names = new Set(agents.map((agent) => agent.name));
+  const known = new Set(state.agents.map((agent) => agent.id));
+  const continued = new Set(
+    agents
+      .filter((agent) => !agent.reporting || !known.has(agent.id))
+      .map((agent) => agent.name),
+  );
   const ended = continuous
-    ? state.agents.filter((agent) => !names.has(agent.name))
+    ? state.agents.filter(
+        (agent) => !agent.reporting && !continued.has(agent.name),
+      )
     : [];
   continuous = true;
   update({
@@ -95,7 +102,7 @@ export function receiveLiveStatus({ working, agents }: AgentStatus) {
     working,
     agents,
     stopped: [
-      ...state.stopped.filter((entry) => !names.has(entry.agent.name)),
+      ...state.stopped.filter((entry) => !continued.has(entry.agent.name)),
       ...ended.map((agent) => ({ agent, stoppedAt: now })),
     ],
     updatedAt: now,

@@ -159,7 +159,7 @@ function DetailText({ detail }: { detail: AgentDetailDto }) {
 }
 
 function AgentStatusRow({ row: { agent, stopped } }: { row: AgentRow }) {
-  const { title, step, detail } = agent;
+  const { title, step, detail, reporting } = agent;
   return (
     <li className="flex gap-2.5 text-sm">
       <span className="flex h-5 w-4 shrink-0 items-center">
@@ -183,6 +183,8 @@ function AgentStatusRow({ row: { agent, stopped } }: { row: AgentRow }) {
             >
               <Trans>No longer working</Trans>
             </span>
+          ) : reporting ? (
+            <Trans>Result on its way</Trans>
           ) : (
             <>
               {step !== null && (
@@ -243,17 +245,24 @@ export function AgentStatusList({
       }}
     >
       {rows.map((row) => (
-        <AgentStatusRow key={row.agent.name} row={row} />
+        <AgentStatusRow key={row.agent.id} row={row} />
       ))}
       {assistant && <AssistantRow />}
     </ul>
   );
 }
 
+type RowState = "working" | "reporting" | "stopped";
+
+function rowState({ agent, stopped }: AgentRow): RowState {
+  if (stopped) return "stopped";
+  return agent.reporting ? "reporting" : "working";
+}
+
 export function AgentChanges({ rows }: { rows: readonly AgentRow[] }) {
   const { t } = useLingui();
   const { connection } = useLiveStatus();
-  const previous = useRef<ReadonlyMap<string, boolean> | undefined>(undefined);
+  const previous = useRef<ReadonlyMap<string, RowState> | undefined>(undefined);
   const [text, setText] = useState("");
   useEffect(() => {
     if (connection !== "live") {
@@ -262,12 +271,21 @@ export function AgentChanges({ rows }: { rows: readonly AgentRow[] }) {
     }
     const before = previous.current;
     previous.current = new Map(
-      rows.map((row) => [row.agent.name, row.stopped]),
+      rows.map((row) => [row.agent.id, rowState(row)]),
     );
     if (before === undefined) return;
-    const changes = rows.flatMap(({ agent: { name, title }, stopped }) => {
-      if (before.get(name) === stopped) return [];
-      return [stopped ? t`No longer working: ${title}` : t`Working: ${title}`];
+    const changes = rows.flatMap((row) => {
+      const { id, title } = row.agent;
+      const current = rowState(row);
+      if (before.get(id) === current) return [];
+      switch (current) {
+        case "stopped":
+          return [t`No longer working: ${title}`];
+        case "reporting":
+          return [t`Result on its way: ${title}`];
+        case "working":
+          return [t`Working: ${title}`];
+      }
     });
     if (changes.length > 0) setText(changes.join(". "));
   }, [rows, connection, t]);
@@ -278,10 +296,21 @@ export function AgentChanges({ rows }: { rows: readonly AgentRow[] }) {
   );
 }
 
+export function LiveStatusLostAlert() {
+  const { connection } = useLiveStatus();
+  return (
+    <p role="alert" className="sr-only">
+      {connection === "lost" && <Trans>Not connected.</Trans>}
+    </p>
+  );
+}
+
 export function LiveStatusLost({
   onRetry,
+  announced = true,
 }: {
   onRetry?: (() => void) | undefined;
+  announced?: boolean;
 }) {
   const { i18n } = useLinguiCore();
   const { updatedAt, retrying } = useLiveStatus();
@@ -293,7 +322,7 @@ export function LiveStatusLost({
         );
   return (
     <div
-      role="alert"
+      role={announced ? "alert" : undefined}
       className="flex min-h-11 items-center justify-between gap-3 text-sm"
     >
       <p className="flex min-w-0 items-center gap-1.5 text-warning-foreground">
@@ -346,14 +375,19 @@ export function ChatLiveStatus({
   return (
     <>
       <AgentChanges rows={rows} />
-      {(rows.length > 0 || assistant) && (
-        <section aria-label={t`Working now`} className="[overflow-anchor:none]">
-          {status.connection === "lost" ? (
-            <LiveStatusLost onRetry={onRetry} />
-          ) : (
+      {status.connection === "lost" ? (
+        <div className="[overflow-anchor:none]">
+          <LiveStatusLost onRetry={onRetry} announced={false} />
+        </div>
+      ) : (
+        (rows.length > 0 || assistant) && (
+          <section
+            aria-label={t`Working now`}
+            className="[overflow-anchor:none]"
+          >
             <AgentStatusList rows={rows} assistant={assistant} />
-          )}
-        </section>
+          </section>
+        )
       )}
     </>
   );

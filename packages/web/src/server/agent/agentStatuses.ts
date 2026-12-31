@@ -22,30 +22,49 @@ export async function readAgentStatuses(
   context: Context,
 ): Promise<AgentLiveStatusDto[]> {
   const conversations = workingConversations(graph);
-  const isDelivering = (reporter: TaskId) => {
+  const inPhase = (reporter: TaskId, phase: string) => {
     const state = graph.tasks[String(reporter)]?.state;
-    return state !== undefined && "phase" in state && state.phase === "deliver";
+    return state !== undefined && "phase" in state && state.phase === phase;
   };
-  const working = agents.filter(
-    (agent) =>
-      conversations.has(agent.conversationId) ||
-      (agent.lastReporter !== undefined && isDelivering(agent.lastReporter)),
+  const isDelivering = (reporter: TaskId) => inPhase(reporter, "deliver");
+  const isWorking = (agent: AgentRecord) =>
+    conversations.has(agent.conversationId) ||
+    (agent.lastReporter !== undefined && isDelivering(agent.lastReporter));
+  const waiting = agents.flatMap((agent) =>
+    (agent.waitingReports ?? [])
+      .filter(
+        ({ reporter, threadId }) =>
+          threadId !== null && inPhase(reporter, "report"),
+      )
+      .map(({ reporter, threadId, title, startedAt }) => ({
+        id: `${agent.name}:${String(reporter)}`,
+        name: agent.name,
+        threadId,
+        title: redact(title),
+        step: null,
+        detail: null,
+        startedAt: new Date(startedAt),
+        reporting: true,
+      })),
   );
-  return Promise.all(
-    working.map(async (agent) => {
+  const working = await Promise.all(
+    agents.filter(isWorking).map(async (agent) => {
       const status = await readCurrentStatus(
         reader,
         { ...agent, title: redact(agentTitle(agent)) },
         context,
       );
       return {
+        id: agent.name,
         name: agent.name,
         threadId: currentThread(agent, isDelivering),
         title: status.title,
         step: status.steps.at(-1) ?? null,
         detail: status.detail,
         startedAt: new Date(agent.workStartedAt ?? status.startedAt),
+        reporting: false,
       };
     }),
   );
+  return [...working, ...waiting];
 }

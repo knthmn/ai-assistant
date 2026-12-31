@@ -23,7 +23,7 @@ export const REPLY_REMINDER =
   "[notice] You have not sent a message since the user's last message. If the user needs a reply, send it with add_message. If not, end your turn.";
 
 export const CHAT_USER_ENTRY_KIND = "chat.user";
-const REPLY_TOOL_NAME = "add_message";
+export const REPLY_TOOL_NAME = "add_message";
 const CONVERSATION_TASK_KINDS = new Set(["pi.generation", "pi.tool"]);
 
 type InboxItem = { mode: string };

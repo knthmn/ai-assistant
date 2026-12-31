@@ -34,10 +34,16 @@ export function useChatSummary(enabled: boolean) {
     const stop = new AbortController();
     let retry = new AbortController();
     let attempt = new AbortController();
-    const removeRetry = onLiveStatusRetry(() => {
+    function abortCurrent() {
+      attempt.abort();
+    }
+    function reconnectNow() {
       attempt.abort();
       retry.abort();
-    });
+    }
+    const removeRetry = onLiveStatusRetry(reconnectNow);
+    window.addEventListener("online", reconnectNow);
+    window.addEventListener("offline", abortCurrent);
 
     async function listen() {
       let missed = true;
@@ -87,6 +93,8 @@ export function useChatSummary(enabled: boolean) {
     void listen();
     return () => {
       removeRetry();
+      window.removeEventListener("online", reconnectNow);
+      window.removeEventListener("offline", abortCurrent);
       stop.abort();
       liveStatusConnecting({ missed: true });
     };

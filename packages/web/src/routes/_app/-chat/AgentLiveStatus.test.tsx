@@ -13,6 +13,7 @@ import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 
 import {
   ChatLiveStatus,
+  LiveStatusLostAlert,
   ThreadMark,
   useWorkingThreads,
 } from "./AgentLiveStatus";
@@ -29,6 +30,7 @@ const OTHER = "01900002-0000-7000-8000-0000000000b4";
 
 function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
   return {
+    id: change.name ?? "flights",
     name: "flights",
     threadId: THREAD,
     title: "Comparing flights",
@@ -40,6 +42,7 @@ function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
       name: null,
     },
     startedAt: new Date(0),
+    reporting: false,
     ...change,
   };
 }
@@ -64,6 +67,7 @@ function renderChat(threadId: string | null = THREAD, awaitingReply = false) {
   return render(
     <ComponentTestingProvider>
       <ChatLiveStatus threadId={threadId} awaitingReply={awaitingReply} />
+      <LiveStatusLostAlert />
       <Threads />
     </ComponentTestingProvider>,
   );
@@ -201,9 +205,60 @@ describe("ChatLiveStatus", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
 
     receive([agent()]);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     expect(screen.getByRole("listitem")).toBeInTheDocument();
   });
+
+  it("says that a result is on its way until the agent leaves", () => {
+    const { container } = renderChat();
+    const live = container.querySelector("[aria-live]");
+    receive([agent()]);
+    receive([agent({ step: null, detail: null, reporting: true })]);
+
+    expect(section()).toHaveTextContent("Comparing flightsResult on its way");
+    expect(live).toHaveTextContent("Result on its way: Comparing flights");
+    expect(screen.getByRole("status")).toHaveTextContent(THREAD);
+    pass(STOPPED_SHOWN_MS * 3);
+    expect(section()).toHaveTextContent("Result on its way");
+
+    receive([]);
+    expect(section()).toBeNull();
+    expect(screen.queryByText(/No longer working/u)).toBeNull();
+  });
+
+  it("keeps a waiting result apart from the agent's new work", () => {
+    renderChat();
+    const waiting = agent({ id: "flights:1", reporting: true });
+    const next = agent({ threadId: OTHER, title: "Comparing trains" });
+    receive([agent()]);
+    receive([next, waiting]);
+    expect(section()).toHaveTextContent("Comparing flightsResult on its way");
+    expect(screen.getByRole("status")).toHaveTextContent(`${OTHER} ${THREAD}`);
+
+    receive([agent({ title: "Booking" }), waiting]);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    receive([waiting]);
+    expect(section()).toHaveTextContent("BookingNo longer working");
+    expect(section()).toHaveTextContent("Result on its way");
+  });
+
+  it.each([null, THREAD])(
+    "says when the connection is lost in an idle chat, thread %s",
+    (threadId) => {
+      renderChat(threadId);
+      receive([]);
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+      act(() => {
+        liveStatusConnecting({ missed: true });
+      });
+      pass(LOST_AFTER_MS);
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Not connected.");
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+      receive([]);
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+    },
+  );
 
   it("shows the assistant only while a reply is due", () => {
     const { unmount } = renderChat(null, true);
