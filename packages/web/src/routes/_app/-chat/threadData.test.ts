@@ -128,7 +128,12 @@ describe("visiblePending", () => {
 });
 
 describe("focusStep", () => {
-  const base = { hasOlder: true, loadingOlder: false, olderFailed: false };
+  const base = {
+    hasOlder: true,
+    loadingOlder: false,
+    olderFailed: false,
+    waitForNewer: true,
+  };
   const loaded = ["0002", "0003"].map(message);
 
   it("shows a loaded message", () => {
@@ -141,6 +146,17 @@ describe("focusStep", () => {
     expect(focusStep({ ...base, target: "0009", messages: loaded })).toBe(
       "wait",
     );
+  });
+
+  it("does not wait for a stale search hit after loading the latest messages", () => {
+    expect(
+      focusStep({
+        ...base,
+        target: "0009",
+        messages: loaded,
+        waitForNewer: false,
+      }),
+    ).toBe("giveUp");
   });
 
   it("loads older messages until it finds the message", () => {
@@ -261,7 +277,6 @@ describe("markRead", () => {
 describe("focusLocation", () => {
   const other = "0198f2a0-0000-7000-8000-0000000000aa";
   const base = {
-    fromSearch: false,
     failed: false,
     found: true,
     focusRef: "main" as const,
@@ -270,7 +285,6 @@ describe("focusLocation", () => {
 
   it("shows a message of the current thread", () => {
     expect(focusLocation(base)).toBe("here");
-    expect(focusLocation({ ...base, fromSearch: true })).toBe("here");
   });
 
   it("waits for the location", () => {
@@ -281,12 +295,6 @@ describe("focusLocation", () => {
 
   it("follows a linked message to its thread", () => {
     expect(focusLocation({ ...base, focusRef: other })).toBe("navigate");
-  });
-
-  it("does not follow a search match that moved to another thread", () => {
-    expect(focusLocation({ ...base, fromSearch: true, focusRef: other })).toBe(
-      "notFound",
-    );
   });
 
   it("reports a missing message or a failed lookup", () => {

@@ -281,11 +281,14 @@ export function focusStep(input: {
   hasOlder: boolean;
   loadingOlder: boolean;
   olderFailed: boolean;
+  waitForNewer: boolean;
 }): FocusStep {
   const { target, messages } = input;
   if (messages.some((message) => message.id === target)) return "show";
   const newest = messages.at(-1)?.id;
-  if (newest !== undefined && target > newest) return "wait";
+  if (newest !== undefined && target > newest) {
+    return input.waitForNewer ? "wait" : "giveUp";
+  }
   if (!input.hasOlder || messages.length >= FOCUS_SEARCH_MAX_MESSAGES) {
     return "giveUp";
   }
@@ -296,7 +299,6 @@ export function focusStep(input: {
 export type FocusLocation = "wait" | "here" | "navigate" | "notFound";
 
 export function focusLocation(input: {
-  fromSearch: boolean;
   failed: boolean;
   found: boolean | undefined;
   focusRef: ThreadRef | undefined;
@@ -305,5 +307,5 @@ export function focusLocation(input: {
   if (input.failed || input.found === false) return "notFound";
   if (input.focusRef === undefined) return "wait";
   if (input.focusRef === input.currentRef) return "here";
-  return input.fromSearch ? "notFound" : "navigate";
+  return "navigate";
 }

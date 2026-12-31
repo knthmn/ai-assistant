@@ -471,6 +471,20 @@ export function useReplyFailure(): string | undefined {
   );
 }
 
+const mainSearch = new ValueStore(false);
+
+export function setMainSearchOpen(open: boolean) {
+  mainSearch.set(open);
+}
+
+export function useMainSearchOpen(): boolean {
+  return useSyncExternalStore(
+    mainSearch.subscribe,
+    () => mainSearch.get(),
+    () => mainSearch.empty,
+  );
+}
+
 export type NavigationState = {
   mainUnread: boolean;
   threads: readonly ThreadSummaryDto[];

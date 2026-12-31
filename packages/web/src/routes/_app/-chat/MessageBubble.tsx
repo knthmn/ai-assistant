@@ -44,6 +44,8 @@ const PRESS_CLASS =
   "data-pressing:select-none data-pressing:[-webkit-touch-callout:none]";
 const HIGHLIGHT_CLASS =
   "rounded-lg ring-2 ring-ring/60 ring-offset-4 ring-offset-background";
+const UNMARKED_MATCH_CLASS =
+  "not-has-data-search-match:rounded-lg not-has-data-search-match:ring-2 not-has-data-search-match:ring-ring not-has-data-search-match:ring-offset-4 not-has-data-search-match:ring-offset-background";
 const SWIPE_CLASS =
   "touch-pan-y touch-pinch-zoom transition-[translate] duration-200 ease-out data-swiping:transition-none motion-reduce:transition-none";
 
@@ -238,6 +240,7 @@ export function MessageBubble({
           PRESS_CLASS,
           FOCUS_CLASS,
           swipe !== undefined && SWIPE_CLASS,
+          searchHighlight?.current === true && UNMARKED_MATCH_CLASS,
           (highlighted || menuOpen) && HIGHLIGHT_CLASS,
         )}
       >
@@ -389,6 +392,7 @@ function UserBubble({
         PRESS_CLASS,
         FOCUS_CLASS,
         swipeable && SWIPE_CLASS,
+        searchHighlight?.current === true && UNMARKED_MATCH_CLASS,
         highlighted && HIGHLIGHT_CLASS,
       )}
     >

@@ -12,7 +12,6 @@ import {
   openNavigation,
   returnToMainChat,
 } from "./helpers/navigation";
-import { chooseOption } from "./helpers/select";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { DATA_DIR_FILE } from "./serverEnv.ts";
 
@@ -428,7 +427,7 @@ test.describe("Chat threads", () => {
     const move = message.getByRole("button", { name: "Move to thread" });
     await move.focus();
     await move.click();
-    await chooseOption(page, "Thread", "New thread");
+    await page.getByRole("radio", { name: /^New thread/u }).click();
     await page.getByRole("button", { name: "Move", exact: true }).click();
 
     await expect(page.getByText("Moved to a new thread.")).toBeVisible();
@@ -818,7 +817,9 @@ test.describe("Phone navigation", () => {
 
     await actions.click();
     await page.getByRole("menuitem", { name: "Search in this thread" }).click();
-    await expect(page.getByRole("searchbox")).toBeFocused();
+    await expect(
+      page.getByRole("searchbox", { name: "Search in this thread" }),
+    ).toBeFocused();
     await page.getByRole("button", { name: "Close search" }).click();
     await expect(actions).toBeFocused();
 

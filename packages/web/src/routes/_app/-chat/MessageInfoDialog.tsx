@@ -1,56 +1,57 @@
-import { useLingui } from "@lingui/react";
-import { Trans } from "@lingui/react/macro";
-import { type RefObject, useId, useState } from "react";
+import { useLingui as useLinguiContext } from "@lingui/react";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { CopyableValue } from "@/components/layout/copyable-value";
-import { Detail, DetailList } from "@/components/layout/item";
+import { Detail } from "@/components/layout/item";
 import { StatusMessage } from "@/components/layout/status";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import type { MessageDto } from "@/definitions/message.defn";
 import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { formatFileSize } from "@/lib/formatFileSize";
 
+import {
+  ChatDialog,
+  ChatDialogBody,
+  ChatDialogHeader,
+  MessageExcerpt,
+} from "./ChatDialog";
 import { ThreadTitle } from "./ThreadTitle";
 
 export function MessageInfoDialog({
   message,
   threads,
-  finalFocus,
+  returnFocus,
   onClose,
 }: {
   message: MessageDto | undefined;
   threads: readonly ThreadSummaryDto[];
-  finalFocus: RefObject<HTMLElement | null>;
+  returnFocus: () => HTMLElement | null;
   onClose: () => void;
 }) {
+  const [shown, setShown] = useState(message);
+  if (message !== undefined && message !== shown) setShown(message);
   return (
-    <Dialog
+    <ChatDialog
       open={message !== undefined}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      onClose={onClose}
+      returnFocus={returnFocus}
     >
-      <DialogContent finalFocus={finalFocus}>
-        <DialogHeader>
-          <DialogTitle>
+      {({ titleRef }) => (
+        <>
+          <ChatDialogHeader titleRef={titleRef}>
             <Trans>Message info</Trans>
-          </DialogTitle>
-        </DialogHeader>
-        {message !== undefined && (
-          <MessageDetails
-            key={message.id}
-            message={message}
-            threads={threads}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+          </ChatDialogHeader>
+          {shown !== undefined && (
+            <ChatDialogBody>
+              <MessageExcerpt message={shown} />
+              <MessageDetails message={shown} threads={threads} />
+            </ChatDialogBody>
+          )}
+        </>
+      )}
+    </ChatDialog>
   );
 }
 
@@ -61,17 +62,11 @@ function MessageDetails({
   message: MessageDto;
   threads: readonly ThreadSummaryDto[];
 }) {
-  const { i18n } = useLingui();
-  const idLabel = useId();
+  const { i18n } = useLinguiContext();
+  const { t } = useLingui();
   const [copied, setCopied] = useState<"copied" | "failed">();
-  const format = new Intl.DateTimeFormat(i18n.locale, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  const thread =
-    message.threadId === null
-      ? undefined
-      : threads.find((entry) => entry.id === message.threadId);
+  const thread = threads.find((entry) => entry.id === message.threadId);
+  const fileCount = message.files.length;
 
   async function copyId() {
     flushSync(() => {
@@ -86,25 +81,14 @@ function MessageDetails({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <DetailList>
-        <Detail label={<Trans>Sender</Trans>}>
-          {message.author === "user" ? (
-            <Trans>You</Trans>
-          ) : (
-            <Trans>Assistant</Trans>
-          )}
-        </Detail>
+    <>
+      <dl className="grid shrink-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5">
         <Detail label={<Trans>Sent</Trans>}>
-          <time dateTime={message.createdAt.toISOString()}>
-            {format.format(message.createdAt)}
-          </time>
+          <Moment at={message.createdAt} />
         </Detail>
         {message.editedAt !== null && (
           <Detail label={<Trans>Edited</Trans>}>
-            <time dateTime={message.editedAt.toISOString()}>
-              {format.format(message.editedAt)}
-            </time>
+            <Moment at={message.editedAt} />
           </Detail>
         )}
         {message.author === "user" && (
@@ -112,9 +96,7 @@ function MessageDetails({
             {message.readAt === null ? (
               <Trans>Not read yet</Trans>
             ) : (
-              <time dateTime={message.readAt.toISOString()}>
-                {format.format(message.readAt)}
-              </time>
+              <Moment at={message.readAt} />
             )}
           </Detail>
         )}
@@ -125,7 +107,7 @@ function MessageDetails({
             <Trans>Normal</Trans>
           )}
         </Detail>
-        <Detail label={<Trans>Thread</Trans>}>
+        <Detail label={<Trans>In</Trans>}>
           {message.threadId === null ? (
             <Trans>Main chat</Trans>
           ) : thread === undefined ? (
@@ -134,38 +116,77 @@ function MessageDetails({
             <ThreadTitle title={thread.title} />
           )}
         </Detail>
-        <Detail label={<Trans>Attachments</Trans>}>
-          {message.files.length === 0 ? (
-            <Trans>None</Trans>
-          ) : (
-            <ul>
+        {fileCount > 0 && (
+          <Detail
+            label={
+              fileCount === 1 ? (
+                <Trans>File</Trans>
+              ) : (
+                <Trans>Files ({fileCount})</Trans>
+              )
+            }
+          >
+            <ul className="flex flex-col gap-1">
               {message.files.map((file) => (
-                <li key={file.id}>
-                  {file.name} ({formatFileSize(file.size, i18n.locale)})
+                <li key={file.id} className="wrap-anywhere">
+                  {file.name}{" "}
+                  <span className="whitespace-nowrap text-muted-foreground">
+                    {formatFileSize(file.size, i18n.locale)}
+                  </span>
                 </li>
               ))}
             </ul>
-          )}
+          </Detail>
+        )}
+        <Detail label={<Trans>Message ID</Trans>}>
+          <span className="-my-1.5 flex items-center gap-1 pointer-coarse:-my-2.5">
+            <code className="min-w-0 flex-1 font-mono text-xs/5 break-all select-all">
+              {message.id}
+            </code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-adaptive"
+              aria-label={t`Copy message ID`}
+              onClick={() => void copyId()}
+            >
+              {copied === "copied" ? (
+                <CheckIcon aria-hidden />
+              ) : (
+                <CopyIcon aria-hidden />
+              )}
+            </Button>
+          </span>
         </Detail>
-      </DetailList>
-      <div className="flex flex-col gap-2">
-        <p id={idLabel} className="text-sm text-muted-foreground">
-          <Trans>Message ID</Trans>
-        </p>
-        <CopyableValue
-          value={message.id}
-          copyLabel={<Trans>Copy ID</Trans>}
-          describedBy={idLabel}
-          onCopy={() => void copyId()}
-        />
-        <StatusMessage tone={copied === "failed" ? "error" : "muted"}>
-          {copied === "copied" ? (
-            <Trans>Message ID copied.</Trans>
-          ) : copied === "failed" ? (
-            <Trans>Could not copy the ID. Select it and copy it.</Trans>
-          ) : null}
-        </StatusMessage>
-      </div>
-    </div>
+      </dl>
+      <CopyResult copied={copied} />
+    </>
+  );
+}
+
+function CopyResult({ copied }: { copied: "copied" | "failed" | undefined }) {
+  if (copied === "failed") {
+    return (
+      <StatusMessage tone="error">
+        <Trans>Could not copy the ID. Select it and copy it.</Trans>
+      </StatusMessage>
+    );
+  }
+  return (
+    <p role="status" className="sr-only">
+      {copied === "copied" && <Trans>Message ID copied.</Trans>}
+    </p>
+  );
+}
+
+function Moment({ at }: { at: Date }): ReactNode {
+  const { i18n } = useLinguiContext();
+  return (
+    <time dateTime={at.toISOString()}>
+      {new Intl.DateTimeFormat(i18n.locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(at)}
+    </time>
   );
 }

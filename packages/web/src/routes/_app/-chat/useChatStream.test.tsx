@@ -655,8 +655,10 @@ describe("useChatStream", () => {
     await flush(RECONNECT_DELAY_MS);
 
     expect(connections).toHaveLength(2);
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: orpc.chat.list.key(),
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: orpc.chat.list.key() });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: orpc.chat.search.key(),
     });
   });
 
@@ -672,8 +674,10 @@ describe("useChatStream", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await flush();
 
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: orpc.chat.list.key(),
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: orpc.chat.list.key() });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: orpc.chat.search.key(),
     });
   });
 
@@ -691,8 +695,10 @@ describe("useChatStream", () => {
     await flush(RESYNC_AFTER_MS + 1);
     render();
     await flush();
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-      queryKey: orpc.chat.list.key(),
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: orpc.chat.list.key() });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: orpc.chat.search.key(),
     });
   });
 

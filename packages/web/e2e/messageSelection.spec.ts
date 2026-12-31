@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import test, { type Locator, type Page } from "@playwright/test";
+import test, { type Page } from "@playwright/test";
 import { v7 } from "uuid";
 
 import { getPaths } from "../src/server/paths.ts";
 import { scanForA11yViolations, summarizeViolations } from "./helpers/a11y";
-import { chooseOption } from "./helpers/select";
+import { longPress } from "./helpers/longPress";
 import { waitForHydration } from "./helpers/waitForHydration";
 import { DATA_DIR_FILE } from "./serverEnv.ts";
 
@@ -80,25 +80,6 @@ async function selectFromToolbar(page: Page, text: string) {
   await page.getByRole("menuitem", { name: "Select" }).click();
 }
 
-async function longPress(page: Page, target: Locator) {
-  const box = await target.boundingBox();
-  if (box === null) throw new Error("The message has no box");
-  const point = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
-  const session = await page.context().newCDPSession(page);
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: point,
-  });
-  await expect(
-    page.getByRole("menu", { name: "Message actions" }),
-  ).toBeVisible();
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await session.detach();
-}
-
 test.describe("Message selection", () => {
   test("selects messages, copies them in order and leaves with Escape", async ({
     page,
@@ -165,9 +146,9 @@ test.describe("Message selection", () => {
       .getByRole("button", { name: "Move to thread" })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Move 2 messages to thread" }),
+      page.getByRole("heading", { name: "Move 2 messages" }),
     ).toBeVisible();
-    await chooseOption(page, "Thread", "New thread");
+    await page.getByRole("radio", { name: /^New thread/u }).click();
     await page.getByRole("button", { name: "Move", exact: true }).click();
 
     await expect(page.getByText("Moved to a new thread.")).toBeVisible();
@@ -180,6 +161,36 @@ test.describe("Message selection", () => {
     await expect(page).not.toHaveURL(`/threads/${threadId}`);
     await expect(messageList(page).getByText(`Move one ${tag}`)).toBeVisible();
     await expect(messageList(page).getByText(`Move two ${tag}`)).toBeVisible();
+  });
+
+  test("returns the focus to the chat when a lost move ended the selection", async ({
+    page,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const { threadId } = seedThread([
+      { author: "user", text: `Keep ${tag}` },
+      { author: "user", text: `Gone ${tag}` },
+    ]);
+    await page.goto(`/threads/${threadId}`);
+    await waitForHydration(page);
+    await page.route("**/chat/moveMessage**", async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+
+    await selectFromToolbar(page, `Gone ${tag}`);
+    await selectionBar(page)
+      .getByRole("button", { name: "Move to thread" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Move message" });
+    await dialog.getByRole("radio", { name: "Main chat" }).click();
+    await dialog.getByRole("button", { name: "Move" }).click();
+    await expect(dialog.getByText("Could not move the message.")).toBeVisible();
+    await expect(page.getByText("1 selected", { exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(messageList(page)).toBeFocused();
   });
 
   test("shows the message info", async ({ page, context }) => {
@@ -200,7 +211,7 @@ test.describe("Message selection", () => {
 
     const dialog = page.getByRole("dialog", { name: "Message info" });
     await expect(dialog.getByText(ids[0] ?? "")).toBeVisible();
-    await expect(dialog.getByText("Assistant", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Assistant:", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Normal", { exact: true })).toBeVisible();
     await dialog.evaluate((element) =>
       Promise.all(
@@ -208,7 +219,7 @@ test.describe("Message selection", () => {
       ),
     );
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
-    await dialog.getByRole("button", { name: "Copy ID" }).click();
+    await dialog.getByRole("button", { name: "Copy message ID" }).click();
     await expect(dialog.getByText("Message ID copied.")).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
       ids[0],
