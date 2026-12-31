@@ -245,7 +245,7 @@ Change message labels. Remove INBOX to archive, UNREAD to mark read.
 Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send an existing draft.
 
 ## calendar_list
-List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one. Use RFC 3339 timestamps and next as pageToken.
+List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one (cancelled: true means deleted). Use RFC 3339 timestamps and next as pageToken.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## calendar_availability
@@ -253,7 +253,7 @@ List busy times for calendars or people between RFC 3339 timestamps.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## calendar_save
-Create (title, start and exclusive end required) or update an event. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.
+Create (title, start and exclusive end required) or update an event. Cannot create repeating events or change how they repeat. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.
 - series: Required for repeating events. True for the whole series or false for the given occurrence.
 
 ## calendar_delete

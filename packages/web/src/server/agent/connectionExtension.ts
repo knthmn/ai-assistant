@@ -2,7 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 
 import { characterEnd } from "@earendil-works/chord/output";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { Type } from "typebox";
+import { Type, type TProperties } from "typebox";
 
 import type { Permission } from "@/definitions/connection.defn";
 import {
@@ -49,6 +49,9 @@ const series = Type.Optional(
 );
 const target = { connection, calendar: id, eventId: id, series };
 const range = { start: Type.Optional(id), end: Type.Optional(id) };
+function parameters<T extends TProperties>(properties: T) {
+  return Type.Object(properties, { additionalProperties: false });
+}
 async function run(ref: string, work: () => unknown, cursor?: string) {
   try {
     const bytes = Buffer.from(JSON.stringify(await work()));
@@ -145,7 +148,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "list_connections",
         description:
           'List built-in account references, names, switches, missing services and status. Always specify connection. For commands, bind an enabled account in bash secrets as {"TOKEN":"connection:google/1"}. Check unknown results after interruption before retrying changes.',
-        parameters: Type.Object({ outputCursor }),
+        parameters: parameters({ outputCursor }),
         replay: "safe",
         execute: (args) =>
           run(
@@ -179,7 +182,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_search",
         description:
           "List messages with provider search syntax (Gmail query), or set labels to list labels. Use next as pageToken.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           ...page,
           query: Type.Optional(id),
@@ -197,7 +200,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_read",
         description:
           "Read a message or its entire thread, including attachment IDs and sizes.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           messageId: id,
           thread: Type.Optional(Type.Boolean()),
@@ -215,7 +218,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_download",
         description:
           "Download one untrusted attachment into /workspace, up to 24 MiB. Returns path and size in bytes. Never opens files.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           messageId: id,
           attachmentId: id,
@@ -235,7 +238,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_draft",
         description:
           "Create or fully replace a draft (draftId). Provide a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). To delete, supply only draftId and delete:true. Never sends.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           draftId: Type.Optional(id),
           delete: Type.Optional(Type.Boolean()),
@@ -268,7 +271,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_organize",
         description:
           "Change message labels. Remove INBOX to archive, UNREAD to mark read.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           messageId: id,
           add: Type.Optional(list),
@@ -284,7 +287,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "mail_send",
         description:
           "Send a message now. Supply a body, bare addresses or replyTo message ID, and optional /workspace files (24 MiB total). Alternatively supply only draftId to send an existing draft.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           draftId: Type.Optional(id),
           ...message,
@@ -311,8 +314,8 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "calendar_list",
         description:
-          "List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one. Use RFC 3339 timestamps and next as pageToken.",
-        parameters: Type.Object({
+          "List calendars. Supply calendar (e.g. primary) to list events by time or query, and eventId to read one (cancelled: true means deleted). Use RFC 3339 timestamps and next as pageToken.",
+        parameters: parameters({
           connection,
           ...page,
           calendar: Type.Optional(id),
@@ -333,7 +336,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "calendar_availability",
         description:
           "List busy times for calendars or people between RFC 3339 timestamps.",
-        parameters: Type.Object({
+        parameters: parameters({
           connection,
           outputCursor,
           calendars: Type.Array(id, { minItems: 1, maxItems: 50 }),
@@ -354,8 +357,8 @@ export function createConnectionExtension(deps: Cradle) {
       defineTool({
         name: "calendar_save",
         description:
-          "Create (title, start and exclusive end required) or update an event. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.",
-        parameters: Type.Object({
+          "Create (title, start and exclusive end required) or update an event. Cannot create repeating events or change how they repeat. Times use RFC 3339, all-day dates YYYY-MM-DD. guests replaces other people, preserving rooms and the account. Send is required for current or new guests; notifies them all.",
+        parameters: parameters({
           ...target,
           eventId: Type.Optional(id),
           title: Type.Optional(id),
@@ -401,7 +404,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "calendar_delete",
         description:
           "Delete an event. Requires Send and notifies all guests if present.",
-        parameters: Type.Object(target),
+        parameters: parameters(target),
         replay: "unsafe",
         execute: (args, _, ctx) =>
           run(args.connection, async () => {
@@ -417,7 +420,7 @@ export function createConnectionExtension(deps: Cradle) {
         name: "calendar_respond",
         description:
           "Respond to an invitation and report the organizer if known. Requires Change and Send.",
-        parameters: Type.Object({
+        parameters: parameters({
           ...target,
           response: Type.Union([
             Type.Literal("accepted"),
