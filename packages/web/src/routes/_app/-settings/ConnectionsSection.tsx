@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import Google from "@lobehub/icons/es/Google/components/Mono.js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -8,24 +7,37 @@ import { LoadState } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldHelp } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import {
+  connectionProviders,
+  ConnectionToken,
   defaultAccess,
   needsSignIn,
   retainsAccess,
   type ConnectionAccess,
   type ConnectionDto,
+  type ConnectionProvider,
   type ConnectionActionInput,
 } from "@/definitions/connection.defn";
 import { useIsNativeApp } from "@/lib/nativeApp";
 import { oauthErrorCode } from "@/lib/oauthQuery";
 import { client } from "@/lib/orpc";
 
+import { CopyValue, AccessFields, ClientFields } from "./ConnectionFields";
 import {
-  CopyValue,
-  AccessFields,
-  ClientFields,
-  GoogleLink,
-} from "./ConnectionFields";
+  OutsideLink,
+  ProviderIcon,
+  providerNames,
+  signsInWithBrowser,
+  useProviderText,
+} from "./connectionProviders";
+import {
+  NotionPortalLink,
+  NotionSteps,
+  ReplaceSteps,
+  TokenField,
+  type TokenProblem,
+} from "./NotionFields";
 import { SettingsDialog, Attention, Facts, Part } from "./SettingsDialog";
 import {
   SettingsList,
@@ -37,13 +49,16 @@ import {
   connectionsQuery,
   connectionProblem as problem,
 } from "./settingsQueries";
-const icon = (
-  <Google aria-hidden className="mt-0.5 size-5 shrink-0 self-start" />
+const providerIcon = (provider: ConnectionProvider) => (
+  <ProviderIcon
+    provider={provider}
+    className="mt-0.5 size-5 shrink-0 self-start"
+  />
 );
 type Panel =
-  | { kind: "create" }
+  | { kind: "create"; provider: ConnectionProvider; token?: string }
   | {
-      kind: "access" | "client" | "rename" | "disconnect";
+      kind: "access" | "client" | "token" | "rename" | "disconnect";
       connection: ConnectionDto;
     };
 function Status({ item }: { item: ConnectionDto }) {
@@ -52,7 +67,9 @@ function Status({ item }: { item: ConnectionDto }) {
   return (
     <Attention danger={item.status !== "connected"}>
       {item.status === "reconnect"
-        ? t`Sign in again to use this account.`
+        ? item.provider === "notion"
+          ? t`Notion rejected the token.`
+          : t`Sign in again to use this account.`
         : item.status === "client"
           ? t`Google rejected the client.`
           : item.missing.length === 2
@@ -119,24 +136,18 @@ export function ConnectionsSection({
     <SettingsSection
       title={t`Connections`}
       extra={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="pointer-coarse:h-11"
-          disabled={native || !query.data}
-          onClick={() => {
-            open({ kind: "create" });
+        <AddMenu
+          disabled={!query.data}
+          onAdd={(provider) => {
+            open({ kind: "create", provider });
           }}
-        >
-          <PlusIcon aria-hidden />
-          {t`Connect Google`}
-        </Button>
+        />
       }
     >
-      {native && (
-        <FieldHelp>{t`Open this page in a browser to connect an account or sign in again.`}</FieldHelp>
-      )}
+      {native &&
+        items?.some((c) => problem(c) && signsInWithBrowser(c.provider)) && (
+          <FieldHelp>{t`Open this page in a browser to sign in again.`}</FieldHelp>
+        )}
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
         {status}
       </p>
@@ -151,7 +162,7 @@ export function ConnectionsSection({
       )}
       {items &&
         (items.length === 0 ? (
-          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google to use your mail and calendar in the chat.`}</p>
+          <p className="border-y py-4 text-sm text-muted-foreground">{t`Connect Google for mail and calendar, or Notion for pages and databases.`}</p>
         ) : (
           <SettingsList
             items={items}
@@ -160,14 +171,24 @@ export function ConnectionsSection({
             filter={{ label: t`With problems`, matches: problem }}
           >
             {(connection) => {
-              const { name, account, access } = connection;
-              const edit = connection.status === "client";
-              const label = edit ? t`Edit client` : t`Sign in again`;
+              const { name, account, access, provider } = connection;
+              const fix =
+                connection.status === "client"
+                  ? "client"
+                  : signsInWithBrowser(provider)
+                    ? "access"
+                    : "token";
+              const label =
+                fix === "client"
+                  ? t`Edit client`
+                  : fix === "token"
+                    ? t`Replace token`
+                    : t`Sign in again`;
               return (
                 <SettingsRow
                   key={connection.id}
                   name={name}
-                  icon={icon}
+                  icon={providerIcon(provider)}
                   onOpen={() => {
                     open({ kind: "access", connection });
                   }}
@@ -191,11 +212,11 @@ export function ConnectionsSection({
                       <Button
                         variant="outline"
                         aria-label={t`${label}: ${name}`}
-                        disabled={native && !edit}
+                        disabled={native && fix === "access"}
                         className="pointer-coarse:h-11"
                         onClick={() => {
                           open({
-                            kind: edit ? "client" : "access",
+                            kind: fix,
                             connection,
                           });
                         }}
@@ -217,6 +238,7 @@ export function ConnectionsSection({
         <ConnectionDialog
           key={opened.kind}
           panel={opened}
+          connections={query.data.connections}
           redirectUri={query.data.redirectUri}
           open={open}
           onClose={(message = "") => {
@@ -229,13 +251,66 @@ export function ConnectionsSection({
   );
 }
 
+function AddMenu({
+  disabled,
+  onAdd,
+}: {
+  disabled: boolean;
+  onAdd: (provider: ConnectionProvider) => void;
+}) {
+  const { t } = useLingui();
+  const native = useIsNativeApp();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            disabled={disabled}
+          />
+        }
+      >
+        <PlusIcon aria-hidden />
+        {t`Add connection`}
+      </MenuTrigger>
+      <MenuPopup>
+        {connectionProviders.map((provider) => {
+          const blocked = native && signsInWithBrowser(provider);
+          return (
+            <MenuItem
+              key={provider}
+              disabled={blocked}
+              onClick={() => {
+                onAdd(provider);
+              }}
+            >
+              <ProviderIcon provider={provider} />
+              <span className="flex flex-col">
+                {providerNames[provider]}
+                {blocked && (
+                  <span className="text-xs">{t`Only in a browser`}</span>
+                )}
+              </span>
+            </MenuItem>
+          );
+        })}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 function ConnectionDialog({
   panel,
+  connections,
   open,
   redirectUri,
   onClose,
 }: {
   panel: Panel;
+  connections: ConnectionDto[];
   open: (panel: Panel) => void;
   redirectUri: string;
   onClose: (message?: string) => void;
@@ -246,6 +321,15 @@ function ConnectionDialog({
   const id = useId();
   const kind = panel.kind;
   const connection = panel.kind === "create" ? undefined : panel.connection;
+  const provider =
+    panel.kind === "create" ? panel.provider : panel.connection.provider;
+  const providerName = providerNames[provider];
+  const text = useProviderText(provider);
+  const icon = providerIcon(provider);
+  const pasted = (panel.kind === "create" && panel.token) || "";
+  const tokenInput = useRef<HTMLInputElement>(null);
+  const [tokenProblem, setTokenProblem] = useState<TokenProblem | null>(null);
+  const [tokenFilled, setTokenFilled] = useState(pasted !== "");
   const [access, setAccess] = useState(connection?.access ?? defaultAccess);
   const [clientId, setClientId] = useState(connection?.clientId ?? "");
   const [entered, setEntered] = useState(false);
@@ -278,24 +362,33 @@ function ConnectionDialog({
     kind === "client"
       ? clientId.trim() !== connection?.clientId
       : kind === "access" && (adding || retained);
-  const editingClient = kind === "create" || kind === "client";
+  const usesToken = !signsInWithBrowser(provider);
+  const editingToken = usesToken && (kind === "create" || kind === "token");
+  const editingClient = !usesToken && (kind === "create" || kind === "client");
   const disabled =
     busy ||
     (editingClient && (!entered || !clientId.trim())) ||
+    (editingToken && !tokenFilled) ||
     (kind === "rename" && (!name.trim() || name.trim() === connection?.name)) ||
     (kind === "access" && !dirty && !retained) ||
-    (native && (signIn || kind === "create"));
+    (native && (signIn || (kind === "create" && !usesToken)));
   const originalName = connection?.name;
   const title =
     kind === "create"
-      ? t`Connect Google`
-      : kind === "client"
-        ? t`Edit client`
-        : kind === "rename"
-          ? t`Rename ${originalName}`
-          : kind === "disconnect"
-            ? t`Disconnect ${name}?`
-            : name;
+      ? t`Connect ${providerName}`
+      : kind === "token"
+        ? t`Replace token`
+        : kind === "client"
+          ? t`Edit client`
+          : kind === "rename"
+            ? t`Rename ${originalName}`
+            : kind === "disconnect"
+              ? t`Disconnect ${name}?`
+              : name;
+  function rejectToken(problem: TokenProblem) {
+    setTokenProblem(problem);
+    tokenInput.current?.focus();
+  }
   async function submit(auth: boolean) {
     if (saving.current || (native && auth)) return;
     const credentials = () => ({
@@ -303,8 +396,26 @@ function ConnectionDialog({
       clientSecret: secretInput.current?.value ?? "",
     });
     let input: ConnectionActionInput;
+    const token = ConnectionToken.safeParse(tokenInput.current?.value ?? "");
+    if (editingToken && !token.success) {
+      rejectToken("rejected");
+      return;
+    }
     if (panel.kind === "create")
-      input = { action: "create", access, ...credentials() };
+      input =
+        panel.provider === "notion"
+          ? {
+              action: "connect",
+              provider: panel.provider,
+              token: token.data ?? "",
+              access,
+            }
+          : {
+              action: "create",
+              provider: panel.provider,
+              access,
+              ...credentials(),
+            };
     else {
       const { id, revision } = panel.connection;
       const target = { id, revision };
@@ -318,6 +429,9 @@ function ConnectionDialog({
         case "client":
           input = { action: "client", ...target, ...credentials() };
           break;
+        case "token":
+          input = { action: "token", ...target, token: token.data ?? "" };
+          break;
         case "disconnect":
           input = { action: "disconnect", ...target };
           break;
@@ -326,6 +440,7 @@ function ConnectionDialog({
     saving.current = true;
     setBusy(true);
     setError("");
+    setTokenProblem(null);
     let redirect = false;
     try {
       const result = await client.oauth.changeConnection(input);
@@ -339,8 +454,31 @@ function ConnectionDialog({
         setFailedRevoke(true);
         return;
       }
-      onClose(kind === "disconnect" ? t`Disconnected.` : t`Saved.`);
+      if (result.existingId !== undefined) {
+        const existing = connections.find((c) => c.id === result.existingId);
+        rejectToken({
+          existing: existing?.name ?? providerName,
+          open: () => {
+            if (existing) open({ kind: "access", connection: existing });
+            else onClose();
+          },
+        });
+        return;
+      }
+      onClose(
+        kind === "disconnect"
+          ? t`Disconnected.`
+          : kind === "create"
+            ? t`Connected.`
+            : t`Saved.`,
+      );
     } catch (error) {
+      const problem =
+        editingToken && tokenProblems[oauthErrorCode(error) ?? ""];
+      if (problem) {
+        rejectToken(problem);
+        return;
+      }
       setError(
         oauthErrorCode(error) === "OAUTH_CHANGED"
           ? t`This connection changed. Close and reopen it.`
@@ -377,9 +515,9 @@ function ConnectionDialog({
         <p className="text-sm">
           <Trans>
             Remove the app in{" "}
-            <GoogleLink href="https://myaccount.google.com/connections">
+            <OutsideLink href="https://myaccount.google.com/connections">
               your Google Account
-            </GoogleLink>
+            </OutsideLink>
             .
           </Trans>
         </p>
@@ -395,6 +533,17 @@ function ConnectionDialog({
         open({ kind: "client", connection });
       }}
     >{t`Edit client`}</Button>
+  );
+  const replaceToken = connection && (
+    <Button
+      variant="outline"
+      type="button"
+      size={connection.status === "connected" ? "sm" : "default"}
+      disabled={busy}
+      onClick={() => {
+        open({ kind: "token", connection });
+      }}
+    >{t`Replace token`}</Button>
   );
   return (
     <SettingsDialog
@@ -424,9 +573,13 @@ function ConnectionDialog({
             className={kind === "access" ? "min-w-34" : ""}
           >
             {busy
-              ? t`Saving…`
+              ? kind === "create" && usesToken
+                ? t`Connecting…`
+                : t`Saving…`
               : kind === "create"
-                ? t`Continue to Google`
+                ? usesToken
+                  ? t`Connect`
+                  : t`Continue to ${providerName}`
                 : kind === "disconnect"
                   ? t`Disconnect`
                   : signIn
@@ -446,8 +599,16 @@ function ConnectionDialog({
       >
         {kind === "disconnect" && (
           <div className="flex flex-col gap-3 text-sm">
-            <p>{t`The assistant loses access to this mail and calendar. The saved client ID and secret are deleted.`}</p>
-            <p>{t`Nothing in the Google account is deleted.`}</p>
+            <p>{text.disconnect}</p>
+            <p>{text.kept}</p>
+            {provider === "notion" && (
+              <p>
+                <Trans>
+                  The token stays valid until you delete the connection{" "}
+                  <NotionPortalLink>in Notion</NotionPortalLink>.
+                </Trans>
+              </p>
+            )}
           </div>
         )}
         {kind === "rename" && (
@@ -465,6 +626,31 @@ function ConnectionDialog({
             <FieldHelp>{t`The assistant sees this name.`}</FieldHelp>
           </Field>
         )}
+        {editingToken && (
+          <div className="flex flex-col gap-5">
+            {connection ? (
+              <ReplaceSteps name={connection.name} />
+            ) : (
+              <NotionSteps />
+            )}
+            <TokenField
+              input={tokenInput}
+              initial={pasted}
+              problem={tokenProblem}
+              onEdit={(filled) => {
+                setTokenFilled(filled);
+                setTokenProblem(null);
+              }}
+              onAdd={() => {
+                open({
+                  kind: "create",
+                  provider,
+                  token: tokenInput.current?.value ?? "",
+                });
+              }}
+            />
+          </div>
+        )}
         {editingClient && (
           <ClientFields
             connection={connection}
@@ -480,6 +666,8 @@ function ConnectionDialog({
             <Status item={connection} />
             {connection.status === "client" ? (
               editClient
+            ) : usesToken ? (
+              replaceToken
             ) : (
               <Button
                 type="button"
@@ -491,7 +679,12 @@ function ConnectionDialog({
           </div>
         )}
         {(kind === "access" || kind === "create") && (
-          <AccessFields value={access} set={setAccess} retained={retained} />
+          <AccessFields
+            provider={provider}
+            value={access}
+            set={setAccess}
+            retained={retained}
+          />
         )}
         {kind === "access" && connection && (
           <Part title={t`Account`}>
@@ -499,7 +692,12 @@ function ConnectionDialog({
               rows={[
                 ...(connection.account === connection.name
                   ? []
-                  : [[t`Email`, connection.account] as [string, string]]),
+                  : [
+                      [
+                        usesToken ? t`Workspace` : t`Email`,
+                        connection.account,
+                      ] as [string, string],
+                    ]),
                 [
                   t`Reference`,
                   <CopyValue
@@ -508,17 +706,28 @@ function ConnectionDialog({
                     label={t`Copy reference`}
                   />,
                 ],
-                [
-                  t`Client ID`,
-                  <CopyValue
-                    key="client"
-                    value={connection.clientId}
-                    label={t`Copy client ID`}
-                  />,
-                ],
+                connection.clientId === undefined
+                  ? [
+                      t`Pages`,
+                      <NotionPortalLink key="pages">
+                        {t`Choose in Notion`}
+                      </NotionPortalLink>,
+                    ]
+                  : [
+                      t`Client ID`,
+                      <CopyValue
+                        key="client"
+                        value={connection.clientId}
+                        label={t`Copy client ID`}
+                      />,
+                    ],
               ]}
             />
-            {connection.status !== "client" && <div>{editClient}</div>}
+            {usesToken
+              ? connection.status === "connected" && (
+                  <div className="mt-2">{replaceToken}</div>
+                )
+              : connection.status !== "client" && <div>{editClient}</div>}
           </Part>
         )}
       </form>
@@ -533,3 +742,9 @@ function ConnectionDialog({
     </SettingsDialog>
   );
 }
+const tokenProblems: Partial<Record<string, TokenProblem>> = {
+  OAUTH_RECONNECT: "rejected",
+  OAUTH_INVALID: "personal",
+  OAUTH_UPSTREAM: "unavailable",
+  OAUTH_IDENTITY_MISMATCH: "other",
+};

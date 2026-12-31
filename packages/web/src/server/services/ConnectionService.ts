@@ -1,4 +1,13 @@
-import { and, count, eq, isNotNull, isNull, lt, notInArray } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  notInArray,
+} from "drizzle-orm";
 import { ok, type Result } from "neverthrow";
 import { v7 } from "uuid";
 
@@ -6,15 +15,18 @@ import {
   ConnectionActionInput,
   needsSignIn,
   toolPermissions,
+  type ConnectionAccess,
   type ConnectionListDto,
+  type ConnectionProvider,
   type ConnectionResultDto,
 } from "@/definitions/connection.defn";
 import { OAUTH_CALLBACK_PATH, type OAuthError } from "@/definitions/oauth.defn";
+import type { TokenCheck } from "@/server/connections/provider";
 import {
-  googleConfiguration,
   connectionDto,
-  requestPermissions,
-} from "@/server/connections/google";
+  oauthCredential,
+  providers,
+} from "@/server/connections/providers";
 import type { Cradle } from "@/server/cradle";
 import {
   oauthAccountTable as accounts,
@@ -24,11 +36,38 @@ import {
 import {
   clientIdentity,
   oauthError,
+  tokenIdentity,
   type OAuthIntegrationRow,
 } from "@/server/oauth/store";
 import { newSecretPlaceholder } from "@/server/secrets/SecretRuntime";
 
 type Outcome = Result<ConnectionResultDto, OAuthError>;
+type Rejection = Exclude<TokenCheck, { type: "ok" }>;
+function rejectedToken({ type }: Rejection): Outcome {
+  switch (type) {
+    case "rejected":
+      return oauthError("OAUTH_RECONNECT", "The service rejected this token.");
+    case "personal":
+      return oauthError(
+        "OAUTH_INVALID",
+        "Use the token of an internal connection, not a personal one.",
+      );
+    case "unavailable":
+      return oauthError(
+        "OAUTH_UPSTREAM",
+        "Could not check the token. Try again later.",
+      );
+  }
+}
+function supported(
+  provider: ConnectionProvider,
+  access: ConnectionAccess,
+): ConnectionAccess {
+  const { permissions } = providers[provider];
+  const result = { ...access };
+  for (const key of toolPermissions) result[key] &&= permissions.includes(key);
+  return result;
+}
 export class ConnectionService {
   constructor(private deps: Cradle) {}
   public list(): ConnectionListDto {
@@ -59,6 +98,7 @@ export class ConnectionService {
     const action = parsed.data;
     const { database, oauthRuntime, oauth, secretCipher } = this.deps;
     if (action.action === "create") return this.#create(action, session);
+    if (action.action === "connect") return this.#connect(action);
     return oauthRuntime.run(action.id, async (): Promise<Outcome> => {
       const row = database
         .select()
@@ -78,6 +118,7 @@ export class ConnectionService {
           "The connection changed. Reload Settings.",
         );
       const info = row.connection;
+      const { credential } = providers[info.provider];
       const update = (values: Partial<OAuthIntegrationRow>) =>
         database
           .update(integrations)
@@ -116,9 +157,44 @@ export class ConnectionService {
         update({ description: action.name });
         return ok({});
       }
+      if (action.action === "token") {
+        if (credential.type !== "token")
+          return oauthError("OAUTH_INVALID", "This connection has no token.");
+        const checked = await credential.check(
+          this.deps.oauthHttp,
+          action.token,
+        );
+        if (checked.type !== "ok") return rejectedToken(checked);
+        if (checked.key !== account.identityKey)
+          return oauthError(
+            "OAUTH_IDENTITY_MISMATCH",
+            "This token belongs to another connection.",
+          );
+        database.transaction(() => {
+          saveAccount({
+            name: checked.account,
+            encryptedAccessToken: secretCipher.encrypt(
+              action.token,
+              tokenIdentity(account.id, "access"),
+            ),
+            issuedAt: new Date(),
+            status: "connected",
+            lastError: null,
+            lastErrorAt: null,
+            tokenGeneration: account.tokenGeneration + 1,
+          });
+          update({});
+        });
+        oauthRuntime.publish();
+        return ok({});
+      }
+      if (action.action === "client" && credential.type !== "oauth")
+        return oauthError("OAUTH_INVALID", "This connection has no client.");
       const current = connectionDto(row, account);
       const requested =
-        action.action === "access" ? action.access : info.access;
+        action.action === "access"
+          ? supported(info.provider, action.access)
+          : info.access;
       const newClient =
         action.action === "client" && action.clientId !== row.clientId;
       if (newClient && !action.clientSecret)
@@ -126,6 +202,7 @@ export class ConnectionService {
       const signIn =
         newClient ||
         (action.action === "access" &&
+          credential.type === "oauth" &&
           (action.signIn || needsSignIn(current, requested)));
       const access = { ...requested };
       if (signIn) {
@@ -136,7 +213,8 @@ export class ConnectionService {
         newClient ||
         (signIn &&
           toolPermissions.some(
-            (key) => !requested[key] && current.granted.includes(key),
+            (key) =>
+              !requested[key] && (current.granted?.includes(key) ?? false),
           ));
       const changed = database.transaction(() => {
         if (revoke)
@@ -156,7 +234,8 @@ export class ConnectionService {
           saveAccount({ placeholder: newSecretPlaceholder() });
         return update({
           connection: { ...info, access, requested },
-          scopes: requestPermissions(requested),
+          scopes:
+            credential.type === "oauth" ? credential.scopes(requested) : [],
           ...(action.action === "client"
             ? {
                 clientId: action.clientId,
@@ -176,6 +255,83 @@ export class ConnectionService {
       if (!signIn) return ok({});
       return oauth.beginFlow(changed, account.id, session);
     });
+  }
+  #nextKey(provider: ConnectionProvider) {
+    const prefix = `connection:${provider}/`;
+    const total =
+      this.deps.database
+        .select({ n: count() })
+        .from(integrations)
+        .where(like(integrations.key, `${prefix}%`))
+        .get()?.n ?? 0;
+    return prefix + String(total + 1);
+  }
+  async #connect(
+    input: Extract<ConnectionActionInput, { action: "connect" }>,
+  ): Promise<Outcome> {
+    const { database, oauthHttp, oauthRuntime, secretCipher } = this.deps;
+    const { credential } = providers[input.provider];
+    if (credential.type !== "token")
+      return oauthError("OAUTH_INVALID", "This service has no token.");
+    const checked = await credential.check(oauthHttp, input.token);
+    if (checked.type !== "ok") return rejectedToken(checked);
+    const access = supported(input.provider, input.access);
+    const result = database.transaction((): ConnectionResultDto => {
+      const existing = database
+        .select({ row: integrations })
+        .from(integrations)
+        .innerJoin(accounts, eq(accounts.integrationId, integrations.id))
+        .where(
+          and(
+            eq(accounts.identityKey, checked.key),
+            like(integrations.key, `connection:${input.provider}/%`),
+          ),
+        )
+        .get();
+      if (existing) return { existingId: existing.row.id };
+      const now = new Date();
+      const id = v7();
+      const accountId = v7();
+      database
+        .insert(integrations)
+        .values({
+          id,
+          key: this.#nextKey(input.provider),
+          connection: { provider: input.provider, requested: access, access },
+          description: checked.name.slice(0, 200),
+          configurationVersion: 1,
+          revision: 1,
+          nextAccountNumber: 2,
+          updatedAt: now,
+          scopes: [],
+        })
+        .run();
+      database
+        .insert(accounts)
+        .values({
+          id: accountId,
+          integrationId: id,
+          number: 1,
+          placeholder: newSecretPlaceholder(),
+          identityKey: checked.key,
+          name: checked.account,
+          needsName: false,
+          grantedScopes: [],
+          encryptedAccessToken: secretCipher.encrypt(
+            input.token,
+            tokenIdentity(accountId, "access"),
+          ),
+          issuedAt: now,
+          status: "connected",
+          revision: 1,
+          tokenGeneration: 1,
+          updatedAt: now,
+        })
+        .run();
+      return {};
+    });
+    oauthRuntime.publish();
+    return ok(result);
   }
   #create(
     input: Extract<ConnectionActionInput, { action: "create" }>,
@@ -204,25 +360,21 @@ export class ConnectionService {
           ),
         )
         .run();
-      const total =
-        database
-          .select({ n: count() })
-          .from(integrations)
-          .where(isNotNull(integrations.connection))
-          .get()?.n ?? 0;
+      const access = supported(input.provider, input.access);
+      const credential = oauthCredential(input.provider);
       const id = v7();
       const row = database
         .insert(integrations)
         .values({
           id,
-          key: `connection:google/${String(total + 1)}`,
+          key: this.#nextKey(input.provider),
           connection: {
-            provider: "google",
-            requested: input.access,
-            access: input.access,
+            provider: input.provider,
+            requested: access,
+            access,
           },
           description: "",
-          activeConfiguration: googleConfiguration,
+          activeConfiguration: credential.configuration,
           clientId: input.clientId,
           encryptedClientSecret: secretCipher.encrypt(
             input.clientSecret,
@@ -232,7 +384,7 @@ export class ConnectionService {
           revision: 1,
           nextAccountNumber: 1,
           updatedAt: now,
-          scopes: requestPermissions(input.access),
+          scopes: credential.scopes(access),
         })
         .returning()
         .get();

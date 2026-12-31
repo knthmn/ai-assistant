@@ -7,7 +7,10 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-import type { ConnectionAccess } from "../../definitions/connection.defn.ts";
+import type {
+  ConnectionAccess,
+  ConnectionProvider,
+} from "../../definitions/connection.defn.ts";
 import {
   type OAuthConfiguration,
   oauthLastErrors,
@@ -16,7 +19,7 @@ import {
 export const oauthIntegrationTable = snakeCase.table("oauth_integration", {
   id: text().primaryKey(),
   connection: text({ mode: "json" }).$type<{
-    provider: "google";
+    provider: ConnectionProvider;
     access: ConnectionAccess;
     requested: ConnectionAccess;
   }>(),

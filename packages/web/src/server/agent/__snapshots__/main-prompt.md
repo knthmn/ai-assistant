@@ -78,7 +78,7 @@ The docs in /app/docs describe the app and its features for people. They call yo
 - Browser (/app/docs/features/browser.md): The assistant's Chromium browser, how the user can watch it and take over, what stays between restarts and what the browser can reach. Read before using the browser.
 - Web search and page reading (/app/docs/features/web.md): The web_search and web_fetch tools, the search providers and the limits of page reading.
 - Secrets (/app/docs/features/secrets.md): How the assistant declares secrets, how the user enters them, how commands get them, host patterns, and what inject and reveal protect. Read before declaring or using a secret.
-- Google connections (/app/docs/features/connections.md): How to connect Gmail and Google Calendar, choose account permissions and use mail, attachments, calendars and invitations. Read before using mail or calendar tools.
+- Connections (/app/docs/features/connections.md): How to connect Gmail, Google Calendar and Notion, choose permissions and use mail, calendars, Notion pages, databases and comments. Read before using mail, calendar or Notion tools.
 - OAuth accounts (/app/docs/features/oauth.md): How the assistant declares OAuth integrations, how the user approves them and links accounts, how commands use the tokens, and the approval rules. Read before declaring or using an OAuth integration.
 - Webhooks (/app/docs/features/webhooks.md): Public webhook addresses that wake the assistant, the webhook tool, the handler API, limits and signing secrets. Read before creating or changing a webhook or its handler.
 - Install with Docker (/app/docs/setup/install.md): How to build the image, deploy the app with Docker and put a reverse proxy in front of it.
@@ -183,7 +183,7 @@ Edit a single file using exact text replacement. Every edits[].oldText must matc
 Execute a bash command in the current working directory. Returns combined stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds. To give the command secrets, map environment variable names to secret keys in secrets.
 - command: Bash command to execute
 - timeout: Timeout in seconds (optional, no default timeout)
-- secrets: Environment variables from secret keys, connection:google/1 or OAuth account refs. Strings use the approved secret mode or OAuth inject. For approved OAuth reveal use {"VARIABLE":{"oauth":"oauth:mail/1","mode":"reveal"}}.
+- secrets: Environment variables from secret keys, connection:<reference> such as connection:notion/1, or OAuth account refs. Strings use the approved secret mode or OAuth inject. For approved OAuth reveal use {"VARIABLE":{"oauth":"oauth:mail/1","mode":"reveal"}}.
 
 ## web_search
 Search the web using the default provider selected in Settings. Returns titled source URLs and snippets.
@@ -224,7 +224,7 @@ Declare or propose changes to an OAuth integration for the user to approve and l
 List OAuth integrations, approvals, account references, granted scopes and safe errors. Never returns credentials or token values.
 
 ## list_connections
-List built-in account references, names, switches, missing services and status. Always specify connection. For commands, bind an enabled account in bash secrets as {"TOKEN":"connection:google/1"}. Check unknown results after interruption before retrying changes.
+List built-in account references, names, switches, missing services and status. Always specify connection. For commands, bind an enabled account in bash secrets as {"TOKEN":"connection:notion/1"}, using its reference. Check unknown results after interruption before retrying changes.
 - outputCursor: Continue a long result using the returned outputCursor with the same arguments.
 
 ## mail_search
@@ -266,6 +266,37 @@ Delete an event. Requires Send and notifies all guests if present.
 ## calendar_respond
 Respond to an invitation and report the organizer if known. Requires Change and Send.
 - series: Required for repeating events. True for the whole series or false for the given occurrence.
+
+## notion_search
+Find Notion pages and databases by title. Omit query to list what the connection can see. Use next as pageToken.
+- outputCursor: Continue a long result using the returned outputCursor with the same arguments.
+
+## notion_read
+Read a page or block as Notion-flavored Markdown with its properties, or the columns of a database. Set comments to list open comments on a page or block instead. Links that end in ?signature-removed are stored files and cannot be downloaded.
+- target: Notion link or ID.
+- outputCursor: Continue a long result using the returned outputCursor with the same arguments.
+
+## notion_query
+List rows of a database. filter and sorts use the Notion API format for data sources. Rows show only their title unless you name columns. Use notion_read for the columns, and next as pageToken.
+- database: Notion link or ID.
+- outputCursor: Continue a long result using the returned outputCursor with the same arguments.
+
+## notion_create
+Create a page under a page or in a database. Supply either page or database. content is Notion-flavored Markdown without the title. A page under a page has no properties besides its title.
+- page: Notion link or ID.
+- database: Notion link or ID.
+- properties: Notion API property values by column name, such as {"Status":{"status":{"name":"Done"}}}.
+
+## notion_edit
+Make one kind of change to a page: title and properties, replace (exact text from notion_read, also needs Read), insert at the start or end, or content (replaces everything). Prefer replace, because content can lose files and comments. Cannot remove subpages or databases. Check warnings for replacements that did not match.
+- page: Notion link or ID.
+- properties: Notion API property values by column name, such as {"Status":{"status":{"name":"Done"}}}.
+
+## notion_comment
+Comment on a page or block, or reply in a discussion from notion_read. Supply exactly one of page, block and discussion. text is Markdown. Notion can notify people.
+- page: Notion link or ID.
+- block: Notion link or ID.
+- discussion: Discussion ID from notion_read.
 
 ## memory_add_note
 Save a note in your memory. Returns its id. Search first to avoid duplicates.

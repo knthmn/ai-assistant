@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { CopyIcon, CheckIcon, ExternalLinkIcon } from "lucide-react";
-import { type RefObject, useId, useState, type ReactNode } from "react";
+import { CopyIcon, CheckIcon } from "lucide-react";
+import { type RefObject, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import {
   type ConnectionAccess,
   type ConnectionDto,
+  type ConnectionProvider,
 } from "@/definitions/connection.defn";
 
+import { OutsideLink, useProviderText } from "./connectionProviders";
 import { Attention, Part } from "./SettingsDialog";
 
 export function CopyValue({
@@ -70,25 +72,6 @@ export function CopyValue({
     </span>
   );
 }
-export function GoogleLink({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex items-center gap-1 self-start text-sm underline underline-offset-3 pointer-coarse:min-h-11"
-    >
-      {children}
-      <ExternalLinkIcon aria-hidden className="size-3.5" />
-    </a>
-  );
-}
 export function ClientFields({
   connection,
   redirectUri,
@@ -146,7 +129,7 @@ export function ClientFields({
           >{t`Google rejected the saved client ID or secret.`}</Attention>
         )}
         {connection && (
-          <GoogleLink href="https://console.cloud.google.com/auth/clients">{t`Open Google Cloud`}</GoogleLink>
+          <OutsideLink href="https://console.cloud.google.com/auth/clients">{t`Open Google Cloud`}</OutsideLink>
         )}
       </Field>
     </>
@@ -168,18 +151,18 @@ export function ClientFields({
       <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm">
         <li>
           <Trans>
-            <GoogleLink href="https://console.cloud.google.com/">
+            <OutsideLink href="https://console.cloud.google.com/">
               Create a project
-            </GoogleLink>{" "}
+            </OutsideLink>{" "}
             and choose Personal mode if only you will sign in.
           </Trans>
         </li>
         <li>{t`Turn on the Gmail API and the Google Calendar API.`}</li>
         <li>
           <Trans>
-            <GoogleLink href="https://console.cloud.google.com/auth/clients">
+            <OutsideLink href="https://console.cloud.google.com/auth/clients">
               Create a web client
-            </GoogleLink>{" "}
+            </OutsideLink>{" "}
             with this redirect URI:
           </Trans>
           <div className="my-1">
@@ -226,18 +209,21 @@ export function AccessFields({
   value,
   set,
   retained,
+  provider,
 }: {
   value: ConnectionAccess;
   set: (value: ConnectionAccess) => void;
   retained: boolean;
+  provider: ConnectionProvider;
 }) {
   const { t } = useLingui();
+  const text = useProviderText(provider);
   return (
     <Part title={t`Allow the assistant to`}>
       <div className="flex flex-col gap-2">
         <Switch
           label={t`Read`}
-          help={t`Read mail, calendars and events.`}
+          help={text.read}
           checked={value.read}
           set={(read) => {
             set({ ...value, read });
@@ -245,23 +231,25 @@ export function AccessFields({
         />
         <Switch
           label={t`Change`}
-          help={t`Edit drafts, labels and events without guests.`}
+          help={text.write}
           checked={value.write}
           set={(write) => {
             set({ ...value, write });
           }}
         />
-        <Switch
-          label={t`Send`}
-          help={t`Send mail without asking you. With Change, also edit events with guests and answer invitations.`}
-          checked={value.send}
-          set={(send) => {
-            set({ ...value, send });
-          }}
-        />
+        {text.send !== undefined && (
+          <Switch
+            label={t`Send`}
+            help={text.send}
+            checked={value.send}
+            set={(send) => {
+              set({ ...value, send });
+            }}
+          />
+        )}
         <Switch
           label={t`Use in commands`}
-          help={t`Let scripts call Google without seeing the token.`}
+          help={text.commands}
           checked={value.commands}
           set={(commands) => {
             set({ ...value, commands });
@@ -271,7 +259,7 @@ export function AccessFields({
           <Attention>
             {retained
               ? t`Scripts keep the access you turned off until you sign in again.`
-              : t`With Change on, scripts can also send mail and invite people, even when Send is off.`}
+              : text.warning}
           </Attention>
         </div>
       </div>

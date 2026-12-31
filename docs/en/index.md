@@ -19,4 +19,4 @@ Each feature page has the same sections: what the feature does, How to use it, H
 - Communication: [Chat](features/chat.md), [Threads](features/threads.md), [Files in the chat](features/files.md), [Notifications](features/notifications.md), [Activity](features/activity.md).
 - Behavior: [Instructions](features/instructions.md), [Memory](features/memory.md), [Skills](features/skills.md).
 - Work: [Agents](features/agents.md), [Timers](features/timers.md), [The assistant's machine](features/machine.md), [Keep the machine awake](features/keep-awake.md), [Browser](features/browser.md), [Web search and page reading](features/web.md).
-- Integrations: [Google connections](features/connections.md), [Secrets](features/secrets.md), [OAuth accounts](features/oauth.md), [Webhooks](features/webhooks.md).
+- Integrations: [Connections](features/connections.md), [Secrets](features/secrets.md), [OAuth accounts](features/oauth.md), [Webhooks](features/webhooks.md).

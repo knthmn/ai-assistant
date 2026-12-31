@@ -8,6 +8,7 @@ import {
   oauthReconnectError,
   oauthRevealDeniedError,
 } from "@/definitions/oauth.defn";
+import { providers } from "@/server/connections/providers";
 import type { Drizzle } from "@/server/database/database";
 import {
   oauthAccountTable,
@@ -132,10 +133,15 @@ export class OAuthRuntime {
           ? integration.key
           : accountRef(integration, account),
         mode: "inject",
-        hosts: config?.apiHosts ?? [],
+        hosts: integration.connection
+          ? Object.values(providers[integration.connection.provider].hosts)
+          : (config?.apiHosts ?? []),
         placeholder: account.placeholder,
         value:
-          account.status === "connected" && config !== null ? token : undefined,
+          account.status === "connected" &&
+          (integration.connection !== null || config !== null)
+            ? token
+            : undefined,
         oauth: {
           accountId: account.id,
           allowReveal:
@@ -154,12 +160,13 @@ export class OAuthRuntime {
     if (found === undefined) return notFound();
     const { integration, account } = found;
     const config = integration.activeConfiguration;
-    if (config === null)
+    if (config === null && integration.connection === null)
       return oauthError(
         "OAUTH_NOT_READY",
         "Approve the integration in Settings first.",
       );
-    if (reveal && !config.allowReveal) return err(oauthRevealDeniedError());
+    if (reveal && config?.allowReveal !== true)
+      return err(oauthRevealDeniedError());
     if (account.status !== "connected" || account.encryptedAccessToken === null)
       return err(oauthReconnectError());
     if (!needsRefresh(account)) return ok(undefined);

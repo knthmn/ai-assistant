@@ -175,6 +175,9 @@ describe("connection tools", () => {
         "mail_read",
         "calendar_list",
         "calendar_availability",
+        "notion_search",
+        "notion_read",
+        "notion_query",
       ],
     );
   });

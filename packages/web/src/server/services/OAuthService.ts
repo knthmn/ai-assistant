@@ -24,7 +24,7 @@ import {
   type OAuthIntegrationDto,
   type OAuthListDto,
 } from "@/definitions/oauth.defn";
-import { grantedKeys } from "@/server/connections/google";
+import { oauthCredential, providers } from "@/server/connections/providers";
 import type { Cradle } from "@/server/cradle";
 import {
   oauthAccountTable,
@@ -521,7 +521,7 @@ export class OAuthService {
         )
           return oauthError(
             "OAUTH_UPSTREAM",
-            "Google did not return the account and offline permissions. Sign in again.",
+            `${providers[integration.connection.provider].label} did not return the account and offline permissions. Sign in again.`,
           );
         identity.value.key = JSON.stringify(identity.value.key);
         const duplicate = this.deps.database
@@ -607,7 +607,9 @@ export class OAuthService {
       const account = this.deps.database.transaction(() => {
         if (integration.connection) {
           const access = { ...integration.connection.requested };
-          const allowed = grantedKeys(tokens.value.scopes ?? []);
+          const allowed = oauthCredential(
+            integration.connection.provider,
+          ).grantedKeys(tokens.value.scopes ?? []);
           for (const key of toolPermissions)
             if (!allowed.includes(key)) access[key] = false;
           this.#updateIntegration(current, {
