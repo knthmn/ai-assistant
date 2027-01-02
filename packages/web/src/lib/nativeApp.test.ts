@@ -46,7 +46,6 @@ const mocks = vi.hoisted(() => {
       takePending: vi.fn(() => Promise.resolve({ shares: [] as unknown[] })),
       release: vi.fn(() => Promise.resolve()),
     },
-    plugins: new Set(["ShareTarget"]),
     webApp: { clearHttpCache: vi.fn(() => Promise.resolve()) },
     subscribeFcm: vi.fn(),
   };
@@ -56,7 +55,7 @@ vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: () => true,
     getPlatform: () => "android",
-    isPluginAvailable: (name: string) => mocks.plugins.has(name),
+    isPluginAvailable: (name: string) => name === "ShareTarget",
     convertFileSrc: (path: string) =>
       `https://app.example/_capacitor_file_${path}`,
   },
@@ -317,19 +316,7 @@ describe("subscribeNativeDevice", () => {
 });
 
 describe("clearNativeHttpCache", () => {
-  afterEach(() => {
-    mocks.plugins.delete("WebApp");
-    mocks.webApp.clearHttpCache.mockClear();
-  });
-
-  it("does nothing in an app that has no such function", async () => {
-    await clearNativeHttpCache();
-
-    expect(mocks.webApp.clearHttpCache).not.toHaveBeenCalled();
-  });
-
   it("does not stop the sign-out when the app fails", async () => {
-    mocks.plugins.add("WebApp");
     mocks.webApp.clearHttpCache.mockRejectedValueOnce(new Error("failed"));
 
     await expect(clearNativeHttpCache()).resolves.toBeUndefined();

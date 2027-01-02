@@ -49,7 +49,7 @@ interface WebAppPlugin {
 const WebApp = registerPlugin<WebAppPlugin>("WebApp");
 
 export async function clearNativeHttpCache(): Promise<void> {
-  if (!isNativeApp() || !Capacitor.isPluginAvailable("WebApp")) return;
+  if (!isNativeApp()) return;
   await WebApp.clearHttpCache().catch(() => undefined);
 }
 
