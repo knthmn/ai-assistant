@@ -10,6 +10,11 @@ async function setTierSlot(page: Page, json: object) {
 
 export async function resetModels(page: Page) {
   await setTierSlot(page, {
+    tier: "assistant",
+    role: "primary",
+    selection: null,
+  });
+  await setTierSlot(page, {
     tier: "medium",
     role: "primary",
     selection: { provider: "openai", modelId: "gpt-4.1", thinkingLevel: "off" },

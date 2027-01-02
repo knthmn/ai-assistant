@@ -1,26 +1,27 @@
 ---
 title: Model providers
-description: How to connect model providers and OpenAI-compatible endpoints, choose the models of the small, medium and large tiers with their fallbacks, and what the privacy options do.
+description: How to connect model providers and OpenAI-compatible endpoints, choose models and fallbacks for the assistant and agents, and what the privacy options do.
 order: 4
 ---
 
 # Model providers
 
-Set up the models in Settings > Models. Under Model providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the ⋯ button of a provider opens the same dialog to change or delete it. Test sends a short request to a tier model of that provider, or to its cheapest model, with the values in the dialog.
+Set up the models in Settings > Models. Under Providers, Add provider opens a dialog for the API key or the sign-in and the privacy options; the provider name opens the same dialog to change or delete it. Test sends a short request to a tier model of that provider, or to its cheapest model, with the values in the dialog.
 
-## Model tiers
+## Model choices
 
-Under Models, set the models of three tiers: small, medium and large. Each tier has a primary model and an optional fallback model; click a model to choose its provider, model and thinking level. Two tiers can use the same model with different thinking levels.
+Choose a provider, a model and a thinking level for each role. Only Medium is required.
 
-- **Medium** is required. The assistant always uses it, and the chat shows a notice until its primary model is usable.
-- **Small** and **large** are for agents. The assistant chooses the tier of each agent when it starts it, and can change it later (see [Agents](../features/agents.md)). A small or large tier without a model uses the medium models, with the medium fallback.
-- The fallback of a tier must be a different model from its primary. A tier without a fallback has none; it does not use the medium fallback.
+- **Assistant** handles chat and delegates work. It can use the same model as Medium with less thinking.
+- **Agents** use Small for repetitive tasks, Medium for normal work and Large for hard problems. The assistant [chooses the tier](../features/agents.md#model-tiers), not the model.
 
-A change applies from the next model request, also in conversations that are running.
+Assistant, Small and Large follow Medium by default. Giving one its own primary model starts it without a fallback. Add a fallback with its own thinking level and a different model or provider. Same as Medium restores the primary, fallback and thinking levels together. Changes take effect on the next request, even in a running conversation.
 
-The assistant and its agents keep their context below {{models.contextBudget}} tokens, or below the context window of the tier's primary or fallback model when that is smaller. A model with a larger window does not get a longer context. When a conversation comes near that size, the app summarizes its older part in the background and keeps the recent messages word for word. The chat still shows the full history.
+If the primary fails before returning any content, the same request and context go to the fallback. The assistant and each tier have separate fallback timers, even when they share a model. After {{models.fallbackCooldown}}, the next request tries the primary again. Settings shows active fallbacks. Cancellation, a full context and errors after output starts never trigger a switch. Without a working fallback the normal retries apply.
 
-When a request to the primary model of a tier fails before it returns any content, the assistant sends the same request to the fallback model of that tier and keeps using the fallback for {{models.fallbackCooldown}}, then tries the primary again. Each tier switches on its own. Any error counts except a context overflow (the compaction handles that) and a cancelled request. An error after the answer started is not switched; the normal retries apply. Settings shows which tier uses its fallback, and the server logs each switch.
+The provider dialog lists the choices that use it. Deleting a built-in provider removes the login. Its models cannot work until you reconnect, but a fallback elsewhere can still answer. Deleting an endpoint removes its models. Replace any primary on that endpoint before deleting it. A fallback on the deleted endpoint stops working too. Chat shows a setup notice only when the assistant has no usable model.
+
+The assistant and its agents keep their context below {{models.contextBudget}} tokens, or below the context window of their primary or fallback model when that is smaller. A model with a larger window does not get a longer context. When a conversation comes near that size, the app summarizes its older part in the background and keeps the recent messages word for word. The chat still shows the full history.
 
 | Provider                                                                                        | Sign-in                          | Privacy options                                                           |
 | ----------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------- |
@@ -53,7 +54,7 @@ A listed model can still be unavailable to your account. The ⋯ button of a pro
 
 A refresh never changes the models you chose. When a list no longer has a chosen model or its thinking level, Settings shows a warning, the choice stays, and you cannot choose it again elsewhere.
 
-Claude is stricter, because a name such as `opus` can move to a newer model. The choice stays on its original model while Claude Code still lists that model with the same thinking levels. Otherwise the choice is blocked: its requests fail, and the tier uses its fallback. Without a usable fallback, the tier cannot be used until you choose again.
+Claude is stricter, because a name such as `opus` can move to a newer model. The choice stays on its original model while Claude Code still lists that model with the same thinking levels. Otherwise the choice is blocked: its requests fail, and the assistant or agent uses its fallback. Without a usable fallback, it cannot answer until you choose again.
 
 ## Claude Code
 
@@ -75,7 +76,7 @@ An endpoint connects a server that has the OpenAI chat completions API, for exam
 - **API key**: optional. Without a key, the assistant sends the placeholder key `unused`, which local servers ignore. The saved key goes only to the origin (scheme, host and port) of the saved base URL: when you save another origin without entering the key again, the key is removed, and Test and Load models do not send it there.
 - **Models**: at least one, at most {{models.endpointModelsMax}} per endpoint. Load models reads the IDs from the endpoint's `/models` list (at most {{models.endpointListMaxSize}}, {{models.endpointListTimeout}} to answer); choose an ID to add it. For each model, enter the context window ({{models.endpointContextMin}} to {{models.endpointContextMax}} tokens, default {{models.endpointDefaultContext}}), the maximum output (default {{models.endpointDefaultMaxTokens}}), whether it accepts images, and whether it supports thinking (then the thinking level is sent as the reasoning effort).
 
-The server can have at most {{models.endpointsMax}} endpoints. Test sends a short request to the first model in the list with the values in the dialog. The models of an endpoint can be the primary or the fallback model of any tier. Endpoints have no privacy options.
+The server can have at most {{models.endpointsMax}} endpoints. Test sends a short request to the first model in the list with the values in the dialog. The models of an endpoint can be the primary or the fallback model for the assistant or any tier. Endpoints have no privacy options.
 
 - In Docker, `localhost` is the container itself. Use the address of the host, for example `host.docker.internal` where the Docker setup provides it.
 - Enter the context window that the server really uses. Ollama uses a small context by default; set `num_ctx` (or `OLLAMA_CONTEXT_LENGTH`) and enter the same value. A larger value than the real one makes long conversations fail, because the assistant compacts the conversation too late.

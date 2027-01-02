@@ -15,7 +15,7 @@ import type {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 
-import { ModelTier } from "@/definitions/models.defn";
+import { isCatalogProviderId, ModelChoice } from "@/definitions/models.defn";
 
 export const TIER_PROVIDER = "tier";
 export const FALLBACK_COOLDOWN_MS = 10 * 60 * 1000;
@@ -32,18 +32,18 @@ export type ResolvedSlot = { model: Model<Api>; error: string | null };
 type TierModels = { primary: ModelSlot; fallback?: ModelSlot | undefined };
 
 export type TierSelection = {
-  [tier in ModelTier]?: TierModels | undefined;
+  [tier in ModelChoice]?: TierModels | undefined;
 };
 
 export type FallbackSwitch = {
-  tier: ModelTier;
+  tier: ModelChoice;
   primary: ModelSlot;
   fallback: ModelSlot;
   error: string;
   until: number;
 };
 
-export function tierModel(tier: ModelTier) {
+export function tierModel(tier: ModelChoice) {
   return { provider: TIER_PROVIDER, modelId: tier };
 }
 
@@ -54,28 +54,28 @@ function knownWindow(model: Model<Api> | undefined): number {
 
 function resolveTier(
   tiers: TierSelection,
-  tier: ModelTier,
+  tier: ModelChoice,
 ): TierModels | undefined {
   return tiers[tier] ?? tiers.medium;
 }
 
 export class FallbackState {
-  readonly #active = new Map<ModelTier, FallbackSwitch>();
+  readonly #active = new Map<ModelChoice, FallbackSwitch>();
 
-  current(tier: ModelTier, now: number): FallbackSwitch | undefined {
+  current(tier: ModelChoice, now: number): FallbackSwitch | undefined {
     const active = this.#active.get(tier);
     return active !== undefined && active.until > now ? active : undefined;
   }
 
   all(now: number): FallbackSwitch[] {
-    return ModelTier.options.flatMap((tier) => this.current(tier, now) ?? []);
+    return ModelChoice.options.flatMap((tier) => this.current(tier, now) ?? []);
   }
 
   start(event: FallbackSwitch) {
     this.#active.set(event.tier, event);
   }
 
-  clear(tier?: ModelTier) {
+  clear(tier?: ModelChoice) {
     if (tier === undefined) this.#active.clear();
     else this.#active.delete(tier);
   }
@@ -135,7 +135,7 @@ function relay(
   primary: AssistantMessageEventStream,
   switchOver: (
     error: AssistantMessage,
-  ) => AssistantMessageEventStream | undefined,
+  ) => Promise<AssistantMessageEventStream | undefined>,
 ): AssistantMessageEventStream {
   const out = createAssistantMessageEventStream();
   const forward = async (
@@ -147,7 +147,7 @@ function relay(
     for await (const event of source) {
       if (!committed) {
         if (event.type === "error" && canSwitch) {
-          const next = switchOver(event.error);
+          const next = await switchOver(event.error);
           if (next !== undefined) {
             await forward(next, false);
             return;
@@ -179,9 +179,9 @@ function relay(
   return out;
 }
 
-function tierOf(model: Model<Api>): ModelTier | undefined {
+function tierOf(model: Model<Api>): ModelChoice | undefined {
   if (model.provider !== TIER_PROVIDER) return undefined;
-  const tier = ModelTier.safeParse(model.id);
+  const tier = ModelChoice.safeParse(model.id);
   return tier.success ? tier.data : undefined;
 }
 
@@ -190,6 +190,7 @@ export function withTiers(
   deps: {
     tiers: () => TierSelection;
     resolve?: (slot: ModelSlot) => ResolvedSlot | undefined;
+    hasCredentials?: (provider: string) => Promise<boolean>;
     state: FallbackState;
     now?: () => number;
     onSwitch: (event: FallbackSwitch) => void;
@@ -203,16 +204,29 @@ export function withTiers(
       return model === undefined ? undefined : { model, error: null };
     });
 
-  function primaryModel(tier: ModelTier) {
+  function primaryModel(tier: ModelChoice) {
     const slot = resolveTier(deps.tiers(), tier);
     if (slot === undefined) return undefined;
     const primary = resolve(slot.primary);
-    return primary === undefined ? undefined : { slot, ...primary };
+    if (primary !== undefined) return { slot, ...primary };
+    if (
+      !isCatalogProviderId(slot.primary.provider) ||
+      slot.fallback === undefined
+    ) {
+      return undefined;
+    }
+    const backup = resolve(slot.fallback);
+    if (backup?.error !== null) return undefined;
+    return {
+      slot,
+      model: backup.model,
+      error: "The primary model is unavailable.",
+    };
   }
 
   function getModel(provider: string, id: string): Model<Api> | undefined {
     if (provider !== TIER_PROVIDER) return models.getModel(provider, id);
-    const tier = ModelTier.safeParse(id);
+    const tier = ModelChoice.safeParse(id);
     if (!tier.success) return undefined;
     const resolved = primaryModel(tier.data);
     if (resolved === undefined) return undefined;
@@ -279,8 +293,13 @@ export function withTiers(
       return startFallback();
     }
 
-    return relay(primary, startPrimary(), (error) => {
-      if (!shouldFallBack(error) || options?.signal?.aborted === true) {
+    return relay(primary, startPrimary(), async (error) => {
+      if (
+        !shouldFallBack(error) ||
+        error.content.length > 0 ||
+        (await deps.hasCredentials?.(fallback.provider)) === false ||
+        options?.signal?.aborted === true
+      ) {
         return undefined;
       }
       const event: FallbackSwitch = {

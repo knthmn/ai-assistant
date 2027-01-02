@@ -126,7 +126,7 @@ export function createAppContainer(env: ServerEnv) {
         { logger },
         paths,
         modelRuntime.agentModels,
-        () => tierModel("medium"),
+        () => tierModel("assistant"),
         createSandboxEnv(sandbox),
         redactor,
       ),

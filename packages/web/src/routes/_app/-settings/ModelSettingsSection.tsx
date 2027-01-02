@@ -1,168 +1,199 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { ChevronDownIcon, EllipsisIcon, PlusIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
-import { itemCardClass } from "@/components/layout/item";
-import { PageSection } from "@/components/layout/section";
 import { LoadState, StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Field,
-  FieldError,
-  FieldHelp,
-  FieldLabel,
-} from "@/components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import type {
-  AgentSelection,
-  ModelDto,
-  ModelProviderDto,
-  ModelSettingsDto,
-  ProviderRef,
-  TierSlotSetInput,
-  ThinkingLevel,
-  TierSlotRole,
+  ModelChoice,
+  type ModelProviderDto,
+  type ModelSettingsDto,
+  type TierSlotRole,
 } from "@/definitions/models.defn";
-import { ModelTier } from "@/definitions/models.defn";
-import { useModelSettings, useModelSettingsUpdate } from "@/lib/modelSettings";
-import { client } from "@/lib/orpc";
+import { useModelSettings } from "@/lib/modelSettings";
 
 import { CatalogResult, RefreshModels } from "./ModelCatalog";
+import { ModelChoiceDialog, type SlotTarget } from "./ModelChoiceDialog";
 import { thinkingLabels, tierLabels } from "./modelLabels";
-import { ModelPicker } from "./ModelPicker";
 import { ProviderDialog, type ProviderDialogTarget } from "./ProviderDialog";
 import { ProviderIcon } from "./ProviderIcon";
-import { ProviderSelect } from "./ProviderSelect";
-import {
-  type BlockedOutcome,
-  blockedOutcome,
-  FollowerNote,
-  isBlocked,
-  SelectionNote,
-  selectionStatus,
-} from "./SelectionNote";
-import { WarningNote } from "./SettingsWarning";
+import { useChoiceNote, selectionStatus } from "./SelectionNote";
+import { SettingsList, SettingsSection } from "./SettingsList";
 
 export function ModelSettingsSection() {
-  const { query: settings, now } = useModelSettings();
-
-  if (settings.data === undefined) {
+  const { t } = useLingui();
+  const { query, now } = useModelSettings();
+  const reconnectFocus = useRef<HTMLButtonElement | null>(null);
+  const [providerTarget, setProviderTarget] =
+    useState<ProviderDialogTarget | null>(null);
+  const [target, setTarget] = useState<SlotTarget | null>(null);
+  const [saved, setSaved] = useState(false);
+  const settings = query.data;
+  if (settings === undefined)
     return (
-      <ProvidersSectionFrame>
-        <LoadState
-          failed={settings.isError && !settings.isFetching}
-          onRetry={() => void settings.refetch()}
-          loading={<Trans>Loading model settings…</Trans>}
-          error={<Trans>Could not load model settings. Try again.</Trans>}
-        />
-      </ProvidersSectionFrame>
+      <LoadState
+        failed={query.isError && !query.isFetching}
+        onRetry={() => void query.refetch()}
+        loading={<Trans>Loading model settings…</Trans>}
+        error={<Trans>Could not load model settings. Try again.</Trans>}
+      />
     );
-  }
-
+  const configured = settings.providers.filter(
+    (provider) => provider.status !== "none",
+  );
+  const hasModels =
+    configured.length > 0 ||
+    ModelChoice.options.some((tier) => settings.tiers[tier] !== null);
   return (
     <>
-      <ProvidersSection settings={settings.data} now={now} />
-      <ModelsSection settings={settings.data} />
-    </>
-  );
-}
-
-function ProvidersSectionFrame({ children }: { children: ReactNode }) {
-  return (
-    <PageSection
-      title={<Trans>Model providers</Trans>}
-      description={
-        <Trans>
-          Add an API key or sign in to use the models of a provider. Keys stay
-          on the server and are never shown again.
-        </Trans>
-      }
-    >
-      {children}
-    </PageSection>
-  );
-}
-
-function isConfigured(provider: ModelProviderDto) {
-  return provider.status !== "none";
-}
-
-function ProvidersSection({
-  settings,
-  now,
-}: {
-  settings: ModelSettingsDto;
-  now: number;
-}) {
-  const [target, setTarget] = useState<ProviderDialogTarget | null>(null);
-  const configured = settings.providers.filter(isConfigured);
-
-  return (
-    <ProvidersSectionFrame>
-      {configured.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <Trans>No providers yet.</Trans>
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {configured.map((provider) => (
-            <li key={provider.id}>
-              <ProviderBar
-                provider={provider}
+      {hasModels && (
+        <SettingsSection
+          title={<Trans>Models for the assistant and agents</Trans>}
+        >
+          <p className="pb-3 text-sm text-muted-foreground">
+            <Trans>
+              When a model fails, its fallback is used for 10 minutes.
+            </Trans>
+          </p>
+          <div
+            aria-hidden
+            className={cn(
+              "hidden pb-1.5 text-sm text-muted-foreground",
+              columns,
+            )}
+          >
+            <span />
+            <span>
+              <Trans>Model</Trans>
+            </span>
+            <span>
+              <Trans>Fallback</Trans>
+            </span>
+          </div>
+          <ul className="divide-y border-y">
+            {ModelChoice.options.map((tier) => (
+              <ChoiceRow
+                key={tier}
                 settings={settings}
-                now={now}
-                onEdit={() => {
-                  setTarget({ mode: "edit", provider: provider.id });
+                tier={tier}
+                reconnect={(provider, button) => {
+                  reconnectFocus.current = button;
+                  setProviderTarget({ mode: "edit", provider: provider.id });
+                }}
+                edit={(role) => {
+                  setSaved(false);
+                  setTarget({ tier, role });
                 }}
               />
-            </li>
-          ))}
-        </ul>
+            ))}
+          </ul>
+          <StatusMessage>
+            {saved ? <Trans>Model saved.</Trans> : null}
+          </StatusMessage>
+        </SettingsSection>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            setTarget({ mode: "add" });
-          }}
-        >
-          <PlusIcon aria-hidden />
-          <Trans>Add provider</Trans>
-        </Button>
-        {configured.some((provider) => provider.catalog !== null) ? (
-          <RefreshModels settings={settings} now={now} />
-        ) : null}
-      </div>
+      <SettingsSection
+        title={<Trans>Providers</Trans>}
+        extra={
+          <div className="flex flex-wrap items-center gap-2">
+            {configured.some((provider) => provider.catalog !== null) && (
+              <RefreshModels settings={settings} now={now} />
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              aria-label={t`Add provider`}
+              onClick={() => {
+                reconnectFocus.current = null;
+                setProviderTarget({ mode: "add" });
+              }}
+            >
+              <PlusIcon aria-hidden />
+              <span className="sm:hidden">
+                <Trans>Add</Trans>
+              </span>
+              <span className="hidden sm:inline">
+                <Trans>Add provider</Trans>
+              </span>
+            </Button>
+          </div>
+        }
+      >
+        {configured.length === 0 ? (
+          <div className="text-sm text-muted-foreground">
+            <p>
+              <Trans>No providers yet.</Trans>
+            </p>
+            <p>
+              <Trans>Add a provider to choose its models.</Trans>
+            </p>
+          </div>
+        ) : (
+          <SettingsList
+            items={configured}
+            find={t`Find a provider`}
+            text={(provider) =>
+              [
+                provider.name,
+                ...providerDetails(provider, settings).map((detail) =>
+                  t(detail),
+                ),
+                provider.endpoint?.baseUrl,
+              ].join(" ")
+            }
+            filter={{
+              label: t`With problems`,
+              matches: (provider) =>
+                provider.catalog?.failure != null ||
+                settings.selections.some(
+                  (s) =>
+                    s.selection.provider === provider.id &&
+                    (!s.available || s.issue !== null),
+                ),
+            }}
+          >
+            {(provider) => (
+              <li key={provider.id}>
+                <ProviderBar
+                  provider={provider}
+                  settings={settings}
+                  now={now}
+                  onEdit={() => {
+                    reconnectFocus.current = null;
+                    setProviderTarget({ mode: "edit", provider: provider.id });
+                  }}
+                />
+              </li>
+            )}
+          </SettingsList>
+        )}
+      </SettingsSection>
       <ProviderDialog
-        target={target}
+        target={providerTarget}
+        finalFocus={() => reconnectFocus.current ?? true}
         settings={settings}
         now={now}
         onClose={() => {
-          setTarget(null);
+          setProviderTarget(null);
         }}
       />
-    </ProvidersSectionFrame>
+      {target && (
+        <ModelChoiceDialog
+          target={target}
+          settings={settings}
+          onDone={(done) => {
+            setTarget(null);
+            setSaved(done);
+          }}
+        />
+      )}
+    </>
   );
 }
-
 function ProviderBar({
   provider,
   settings,
@@ -184,18 +215,25 @@ function ProviderBar({
   }
 
   return (
-    <div
-      className={cn(
-        itemCardClass,
-        "min-h-14 flex-row items-center gap-3 px-4 py-2.5",
-      )}
-    >
-      <ProviderIcon provider={provider.id} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium break-words">{name}</span>
-        <span className="text-sm break-words text-muted-foreground">
-          {details.join(" · ")}
-        </span>
+    <div className="flex items-start gap-3 py-3">
+      <ProviderIcon provider={provider.id} className="mt-0.5" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-2.5">
+          <button
+            type="button"
+            title={name}
+            onClick={onEdit}
+            className="min-w-0 truncate text-start font-medium hover:underline"
+          >
+            {name}
+          </button>
+          <span
+            className="min-w-0 truncate text-sm text-muted-foreground sm:flex-1"
+            title={details.join(", ")}
+          >
+            {details.join(", ")}
+          </span>
+        </div>
         <CatalogResult
           provider={provider}
           settings={settings}
@@ -206,7 +244,8 @@ function ProviderBar({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
+        size="icon-adaptive"
+        className="-my-1 -me-1.5 text-muted-foreground"
         aria-label={t`Edit ${name}`}
         onClick={onEdit}
       >
@@ -248,658 +287,159 @@ function providerDetails(
   return details;
 }
 
-type SlotDraft = {
-  provider: ProviderRef | null;
-  model: ModelDto | null;
-  level: ThinkingLevel | null;
+const columns =
+  "md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.15fr)] md:gap-x-4";
+const tierHelp: Record<ModelChoice, MessageDescriptor> = {
+  assistant: msg`Your chats`,
+  small: msg`Repetitive work`,
+  medium: msg`Agents doing normal work`,
+  large: msg`Debugging, important decisions and second opinions`,
 };
 
-function draftOf(
-  selection: AgentSelection | null,
-  providers: ModelProviderDto[],
-): SlotDraft {
-  if (selection === null) return { provider: null, model: null, level: null };
-  const provider = providers.find((item) => item.id === selection.provider);
-  const model =
-    provider?.models.find((item) => item.id === selection.modelId) ?? null;
-  const offered =
-    model?.thinkingLevels.includes(selection.thinkingLevel) !== false;
-  return {
-    provider: selection.provider,
-    model,
-    level: offered ? selection.thinkingLevel : null,
-  };
-}
-
-function selectionOf(draft: SlotDraft): AgentSelection | null {
-  if (draft.provider === null || draft.model === null || draft.level === null) {
-    return null;
-  }
-  return {
-    provider: draft.provider,
-    modelId: draft.model.id,
-    thinkingLevel: draft.level,
-  };
-}
-
-function sameSelection(a: AgentSelection | null, b: AgentSelection | null) {
-  return (
-    a?.provider === b?.provider &&
-    a?.modelId === b?.modelId &&
-    a?.thinkingLevel === b?.thinkingLevel
-  );
-}
-
-const tierHelp: Record<ModelTier, MessageDescriptor> = {
-  small: msg`Agents for bulk or mechanical work.`,
-  medium: msg`The assistant, and agents for normal work.`,
-  large: msg`Agents for debugging, decisions with consequences or a second opinion.`,
-};
-
-const slotTitles: Record<ModelTier, Record<TierSlotRole, MessageDescriptor>> = {
-  small: {
-    primary: msg`Primary model of the small tier`,
-    fallback: msg`Fallback model of the small tier`,
-  },
-  medium: {
-    primary: msg`Primary model of the medium tier`,
-    fallback: msg`Fallback model of the medium tier`,
-  },
-  large: {
-    primary: msg`Primary model of the large tier`,
-    fallback: msg`Fallback model of the large tier`,
-  },
-};
-
-type SlotTarget = { tier: ModelTier; role: TierSlotRole };
-
-function FallbackNotice({
-  tier,
-  error,
-  until,
-}: {
-  tier: ModelTier;
-  error: string;
-  until: string;
-}) {
-  switch (tier) {
-    case "small":
-      return (
-        <Trans>
-          The small primary model failed ({error}). The small tier uses its
-          fallback model until {until}.
-        </Trans>
-      );
-    case "medium":
-      return (
-        <Trans>
-          The medium primary model failed ({error}). The medium tier uses its
-          fallback model until {until}.
-        </Trans>
-      );
-    case "large":
-      return (
-        <Trans>
-          The large primary model failed ({error}). The large tier uses its
-          fallback model until {until}.
-        </Trans>
-      );
-  }
-}
-
-function ModelsSection({ settings }: { settings: ModelSettingsDto }) {
-  const { i18n } = useLingui();
-  const warningId = useId();
-  const [target, setTarget] = useState<SlotTarget | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  const configured = settings.providers.filter(isConfigured);
-  const medium = settings.tiers.medium;
-  const blocked = isBlocked(settings, medium?.primary ?? null);
-  const warning =
-    settings.ready || blocked ? null : medium === null ? (
-      <Trans>
-        Choose a primary model for the medium tier. The assistant does not
-        answer until one is set.
-      </Trans>
-    ) : slotProblem(medium.primary, settings) === "model" ? (
-      <Trans>
-        The medium primary model is not available. Choose another model.
-      </Trans>
-    ) : (
-      <Trans>
-        The provider of the medium primary model is not set up. Add it under
-        Model providers.
-      </Trans>
-    );
-  const time = new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" });
-
-  return (
-    <PageSection
-      title={<Trans>Models</Trans>}
-      description={
-        <Trans>
-          The assistant uses the medium tier and chooses a tier for each agent.
-          A small or large tier without a model uses the medium models. When the
-          primary model of a tier fails, the tier uses its fallback model for 10
-          minutes before it tries the primary again. A conversation that is too
-          long for the model does not switch.
-        </Trans>
-      }
-    >
-      {settings.fallbackActive.map((active) => (
-        <WarningNote key={active.tier}>
-          <FallbackNotice
-            tier={active.tier}
-            error={active.error}
-            until={time.format(new Date(active.until))}
-          />
-        </WarningNote>
-      ))}
-      {configured.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <Trans>Add a provider to choose its models.</Trans>
-        </p>
-      ) : (
-        <>
-          {warning === null ? null : (
-            <WarningNote id={warningId}>{warning}</WarningNote>
-          )}
-          <ul className="flex flex-col gap-2">
-            {ModelTier.options.map((tier) => (
-              <li key={tier}>
-                <TierCard
-                  tier={tier}
-                  settings={settings}
-                  warningId={
-                    tier === "medium" && warning !== null
-                      ? warningId
-                      : undefined
-                  }
-                  onEdit={(role) => {
-                    setSaved(false);
-                    setTarget({ tier, role });
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-          <StatusMessage>
-            {saved ? <Trans>Model saved.</Trans> : null}
-          </StatusMessage>
-        </>
-      )}
-      <TierSlotDialog
-        target={target}
-        settings={settings}
-        onClose={(done) => {
-          setTarget(null);
-          if (done) setSaved(true);
-        }}
-      />
-    </PageSection>
-  );
-}
-
-function slotProblem(
-  selection: AgentSelection | null,
-  settings: ModelSettingsDto,
-): "provider" | "model" | null {
-  if (selection === null) return null;
-  const provider = settings.providers.find(
-    (item) => item.id === selection.provider,
-  );
-  if (provider === undefined || !isConfigured(provider)) return "provider";
-  return selectionStatus(settings, selection)?.available === true
-    ? null
-    : "model";
-}
-
-function TierCard({
+function ChoiceRow({
   tier,
   settings,
-  warningId,
-  onEdit,
+  edit,
+  reconnect,
 }: {
-  tier: ModelTier;
+  tier: ModelChoice;
   settings: ModelSettingsDto;
-  warningId: string | undefined;
-  onEdit: (role: TierSlotRole) => void;
+  edit: (role: TierSlotRole) => void;
+  reconnect: (
+    provider: ModelProviderDto,
+    button: HTMLButtonElement | null,
+  ) => void;
 }) {
   const { t } = useLingui();
-  const titleId = useId();
+  const id = useId();
+  const primaryButton = useRef<HTMLButtonElement>(null);
   const slot = settings.tiers[tier];
-  const inherited = tier === "medium" ? null : t`Same as medium`;
-  const medium = settings.tiers.medium;
-  const outcome = blockedOutcome(settings, (slot ?? medium)?.fallback ?? null);
-  const follows = slot === null && isBlocked(settings, medium?.primary ?? null);
-
-  return (
-    <section
-      aria-labelledby={titleId}
-      className={cn(itemCardClass, "gap-3 px-4 py-3")}
-    >
-      <div className="flex flex-col">
-        <h3 id={titleId} className="font-medium">
-          {t(tierLabels[tier])}
-        </h3>
-        <p className="text-sm text-muted-foreground">{t(tierHelp[tier])}</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <TierSlotButton
-          label={<Trans>Primary</Trans>}
-          titleId={titleId}
-          selection={slot?.primary ?? null}
-          empty={inherited ?? t`Choose a model`}
-          settings={settings}
-          warningId={warningId}
-          tier={tier}
-          outcome={outcome}
-          followerNote={
-            tier !== "medium" && follows
-              ? (id) => <FollowerNote id={id} tier={tier} outcome={outcome} />
-              : undefined
-          }
-          disabled={false}
-          onClick={() => {
-            onEdit("primary");
-          }}
-        />
-        <TierSlotButton
-          label={<Trans>Fallback</Trans>}
-          titleId={titleId}
-          selection={slot?.fallback ?? null}
-          empty={slot === null ? (inherited ?? t`No fallback`) : t`No fallback`}
-          settings={settings}
-          warningId={undefined}
-          tier={tier}
-          outcome={null}
-          followerNote={undefined}
-          disabled={slot === null}
-          onClick={() => {
-            onEdit("fallback");
-          }}
-        />
-      </div>
-    </section>
+  const name = t(tierLabels[tier]);
+  const effective =
+    slot ?? (tier === "assistant" ? settings.tiers.medium : null);
+  const missing = settings.providers.filter(
+    (provider) =>
+      provider.status === "none" &&
+      (provider.id === effective?.primary.provider ||
+        provider.id === slot?.fallback?.provider),
   );
-}
-
-function TierSlotButton({
-  label,
-  titleId,
-  selection,
-  empty,
-  settings,
-  warningId,
-  tier,
-  outcome,
-  followerNote,
-  disabled,
-  onClick,
-}: {
-  label: ReactNode;
-  titleId: string;
-  selection: AgentSelection | null;
-  empty: string;
-  settings: ModelSettingsDto;
-  warningId: string | undefined;
-  tier: ModelTier;
-  outcome: BlockedOutcome | null;
-  followerNote: ((id: string) => ReactNode) | undefined;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  const { t } = useLingui();
-  const labelId = useId();
-  const buttonId = useId();
-  const noteId = useId();
-  const provider =
-    selection === null
-      ? undefined
-      : settings.providers.find((item) => item.id === selection.provider);
-  const status = selectionStatus(settings, selection);
-  const kind =
-    warningId === undefined ? slotProblem(selection, settings) : null;
-  const problem =
-    kind === "provider"
-      ? t`The provider is not set up. Add it under Model providers.`
-      : kind === "model"
-        ? t`The model is not available. Choose another model.`
-        : null;
-  const issue = problem === null ? (status?.issue ?? null) : null;
-  const note =
-    problem !== null ? (
-      <FieldError id={noteId}>{problem}</FieldError>
-    ) : status !== undefined && issue !== null ? (
-      <SelectionNote
-        id={noteId}
-        status={{ ...status, issue }}
-        provider={provider}
-        tier={tier}
-        outcome={outcome}
-      />
-    ) : (
-      (followerNote?.(noteId) ?? null)
-    );
-  const describedBy = [warningId, note === null ? undefined : noteId]
-    .filter((id) => id !== undefined)
-    .join(" ");
-
+  const primary = useChoiceNote(settings, tier, "primary", `${id}-primary`);
+  const fallback = useChoiceNote(settings, tier, "fallback", `${id}-fallback`);
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <span id={labelId} className="text-sm font-medium">
-        {label}
-      </span>
-      <Button
-        id={buttonId}
-        type="button"
-        variant="outline"
-        className="w-full justify-start"
-        aria-labelledby={`${titleId} ${labelId} ${buttonId}`}
-        aria-describedby={describedBy === "" ? undefined : describedBy}
-        disabled={disabled}
-        onClick={onClick}
-      >
-        {selection === null ? (
-          <span className="truncate text-muted-foreground">{empty}</span>
-        ) : (
-          <>
-            <ProviderIcon provider={selection.provider} />
-            <span className="truncate">
-              {status?.modelName ?? selection.modelId} ·{" "}
-              {t(thinkingLabels[selection.thinkingLevel])}
-            </span>
-          </>
-        )}
-      </Button>
-      {note}
-    </div>
-  );
-}
-
-function TierSlotDialog({
-  target,
-  settings,
-  onClose,
-}: {
-  target: SlotTarget | null;
-  settings: ModelSettingsDto;
-  onClose: (saved: boolean) => void;
-}) {
-  const mutation = useMutation({
-    mutationFn: (input: TierSlotSetInput) => client.models.setTierSlot(input),
-  });
-
-  return (
-    <Dialog
-      open={target !== null}
-      onOpenChange={(open) => {
-        if (!open && !mutation.isPending) onClose(false);
-      }}
-    >
-      <DialogContent
-        showCloseButton={false}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto sm:max-w-136"
-      >
-        {target === null ? null : (
-          <TierSlotForm
-            key={`${target.tier}:${target.role}`}
-            target={target}
-            settings={settings}
-            pending={mutation.isPending}
-            save={(input) => mutation.mutateAsync(input)}
-            onDone={onClose}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function TierSlotForm({
-  target,
-  settings,
-  pending,
-  save,
-  onDone,
-}: {
-  target: SlotTarget;
-  settings: ModelSettingsDto;
-  pending: boolean;
-  save: (input: TierSlotSetInput) => Promise<ModelSettingsDto>;
-  onDone: (saved: boolean) => void;
-}) {
-  const { t } = useLingui();
-  const update = useModelSettingsUpdate();
-  const failureRef = useRef<HTMLParagraphElement>(null);
-  const clearNoteId = useId();
-  const { tier, role } = target;
-  const slot = settings.tiers[tier];
-  const saved = (role === "primary" ? slot?.primary : slot?.fallback) ?? null;
-  const other = (role === "primary" ? slot?.fallback : slot?.primary) ?? null;
-  const [draft, setDraft] = useState(() => draftOf(saved, settings.providers));
-  const [failure, setFailure] = useState<string | null>(null);
-
-  const selection = selectionOf(draft);
-  const sameModel =
-    selection !== null &&
-    other !== null &&
-    selection.provider === other.provider &&
-    selection.modelId === other.modelId;
-  const canClear = saved !== null && !(tier === "medium" && role === "primary");
-  const clearsFallback = role === "primary" && other !== null;
-
-  function fail(message: string) {
-    flushSync(() => {
-      setFailure(message);
-    });
-    failureRef.current?.focus();
-  }
-
-  async function submit(next: AgentSelection | null) {
-    if (pending) return;
-    setFailure(null);
-    try {
-      update(await save({ tier, role, selection: next }));
-      onDone(true);
-    } catch {
-      fail(t`Could not save the model. Try again.`);
-    }
-  }
-
-  return (
-    <form
-      className="flex flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (selection === null) {
-          fail(t`Choose a provider, a model and a thinking level.`);
-        } else if (sameModel) {
-          fail(
+    <li className="flex flex-col gap-2 py-3.5">
+      <div className={cn("flex flex-col gap-2 md:items-center", columns)}>
+        <div className="flex min-w-0 flex-col">
+          <h3 className="font-medium">{name}</h3>
+          <span className="text-sm text-muted-foreground">
+            {t(tierHelp[tier])}
+          </span>
+        </div>
+        {(["primary", "fallback"] as const).map((role) => {
+          const disabled = slot === null && role === "fallback";
+          const selection = (slot ?? settings.tiers.medium)?.[role] ?? null;
+          const inherited = slot === null && tier !== "medium";
+          const model =
+            selection &&
+            (selectionStatus(settings, selection)?.modelName ??
+              selection.modelId);
+          const level = selection && t(thinkingLabels[selection.thinkingLevel]);
+          const value = selection === null ? null : t`${model} · ${level}`;
+          const empty = inherited
+            ? t`Same as Medium`
+            : role === "primary"
+              ? t`Choose a model`
+              : t`None`;
+          const summary =
+            inherited && value ? t`${empty}, ${value}` : (value ?? empty);
+          const label =
             role === "primary"
-              ? t`Choose a primary model that differs from the fallback.`
-              : t`Choose a fallback model that differs from the primary.`,
+              ? t`${name} Primary ${summary}`
+              : t`${name} Fallback ${summary}`;
+          return (
+            <div key={role} className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden
+                className="w-16 shrink-0 text-sm text-muted-foreground md:hidden"
+              >
+                {role === "primary" ? (
+                  <Trans>Model</Trans>
+                ) : (
+                  <Trans>Fallback</Trans>
+                )}
+              </span>
+              <button
+                ref={role === "primary" ? primaryButton : undefined}
+                type="button"
+                aria-label={label}
+                aria-describedby={
+                  (role === "primary" ? primary : fallback)
+                    ? `${id}-${role}`
+                    : undefined
+                }
+                disabled={disabled}
+                onClick={() => {
+                  edit(role);
+                }}
+                className="flex h-11 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2.5 text-start text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 enabled:hover:bg-muted disabled:border-border md:pointer-fine:h-9"
+              >
+                {selection && !inherited ? (
+                  <>
+                    <ProviderIcon
+                      provider={selection.provider}
+                      className="size-4"
+                    />
+                    <span
+                      className="min-w-0 truncate"
+                      title={model ?? undefined}
+                    >
+                      {model}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {level}
+                    </span>
+                  </>
+                ) : (
+                  <span className="flex min-w-0 items-baseline gap-2 text-muted-foreground">
+                    <span className="shrink-0">{empty}</span>
+                    {value && (
+                      <span className="truncate text-xs" title={value}>
+                        {model} {level}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {!disabled && (
+                  <ChevronDownIcon
+                    aria-hidden
+                    className="ms-auto size-4 shrink-0 text-muted-foreground"
+                  />
+                )}
+              </button>
+            </div>
           );
-        } else if (sameSelection(selection, saved)) {
-          onDone(false);
-        } else {
-          void submit(selection);
-        }
-      }}
-    >
-      <DialogTitle>{t(slotTitles[tier][role])}</DialogTitle>
-      <ModelSlot
-        providers={settings.providers}
-        savedProvider={saved?.provider ?? null}
-        draft={draft}
-        disabled={pending}
-        onChange={(next) => {
-          setDraft(next);
-          setFailure(null);
-        }}
-      />
-      <StatusMessage ref={failureRef} tone="error">
-        {failure}
-      </StatusMessage>
-      {canClear && clearsFallback ? (
-        <p id={clearNoteId} className="text-sm text-muted-foreground">
-          <Trans>
-            Using the medium models also removes the fallback model of this
-            tier.
-          </Trans>
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        {canClear ? (
+        })}
+      </div>
+      {primary}
+      {fallback}
+      {missing.map((provider) => {
+        const providerName = provider.name;
+        return (
           <Button
-            type="button"
+            key={provider.id}
             variant="outline"
-            disabled={pending}
-            aria-describedby={clearsFallback ? clearNoteId : undefined}
-            onClick={() => void submit(null)}
+            className="max-w-full self-start pointer-coarse:h-11"
+            onClick={() => {
+              reconnect(provider, primaryButton.current);
+            }}
           >
-            {role === "primary" ? (
-              <Trans>Use the medium models</Trans>
+            {provider.signIn && !provider.acceptsApiKey ? (
+              <Trans>Sign in to {providerName}</Trans>
             ) : (
-              <Trans>Remove fallback</Trans>
+              <Trans>Set up {providerName}</Trans>
             )}
           </Button>
-        ) : null}
-        <div className="ms-auto flex flex-wrap gap-2">
-          <DialogClose
-            disabled={pending}
-            render={<Button type="button" variant="outline" />}
-          >
-            <Trans>Cancel</Trans>
-          </DialogClose>
-          <Button type="submit" isPending={pending}>
-            <Trans>Save</Trans>
-          </Button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
-function defaultLevel(
-  model: ModelDto,
-  previous: ThinkingLevel | null,
-): ThinkingLevel {
-  const levels = model.thinkingLevels;
-  if (previous !== null && levels.includes(previous)) return previous;
-  if (levels.includes("medium")) return "medium";
-  return levels[0] ?? "off";
-}
-
-function ModelSlot({
-  providers,
-  savedProvider,
-  draft,
-  disabled,
-  onChange,
-}: {
-  providers: ModelProviderDto[];
-  savedProvider: ProviderRef | null;
-  draft: SlotDraft;
-  disabled: boolean;
-  onChange: (draft: SlotDraft) => void;
-}) {
-  const { t } = useLingui();
-  const ids = { provider: useId(), model: useId(), level: useId() };
-  const levelItems = (draft.model?.thinkingLevels ?? []).map((level) => ({
-    value: level,
-    label: t(thinkingLabels[level]),
-  }));
-  const choices = providers
-    .filter(
-      (provider) =>
-        isConfigured(provider) ||
-        provider.id === draft.provider ||
-        provider.id === savedProvider,
-    )
-    .map((provider) => {
-      const name = provider.name;
-      return {
-        id: provider.id,
-        name: isConfigured(provider) ? name : t`${name} (not set up)`,
-      };
-    });
-  const provider = providers.find((item) => item.id === draft.provider);
-
-  return (
-    <div className="flex flex-col gap-4">
-      <Field>
-        <FieldLabel htmlFor={ids.provider}>
-          <Trans>Provider</Trans>
-        </FieldLabel>
-        <ProviderSelect
-          id={ids.provider}
-          providers={choices}
-          value={draft.provider}
-          placeholder={t`Choose a provider`}
-          disabled={disabled}
-          onChange={(next) => {
-            onChange({ provider: next, model: null, level: null });
-          }}
-        />
-      </Field>
-      {provider === undefined ? null : (
-        <>
-          <Field>
-            <FieldLabel htmlFor={ids.model}>
-              <Trans>Model</Trans>
-            </FieldLabel>
-            <ModelPicker
-              id={ids.model}
-              models={provider.models}
-              value={draft.model}
-              disabled={disabled}
-              onChange={(model) => {
-                onChange({
-                  ...draft,
-                  model,
-                  level:
-                    model === null ? null : defaultLevel(model, draft.level),
-                });
-              }}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={ids.level}>
-              <Trans>Thinking level</Trans>
-            </FieldLabel>
-            <Select
-              items={levelItems}
-              value={draft.level}
-              disabled={disabled || draft.model === null}
-              onValueChange={(level) => {
-                if (level !== null) onChange({ ...draft, level });
-              }}
-            >
-              <SelectTrigger id={ids.level}>
-                <SelectValue
-                  placeholder={
-                    draft.model === null
-                      ? t`Choose a model`
-                      : t`Choose a thinking level`
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {levelItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldHelp>
-              <Trans>Higher levels think longer and use more tokens.</Trans>
-            </FieldHelp>
-          </Field>
-        </>
-      )}
-    </div>
+        );
+      })}
+    </li>
   );
 }

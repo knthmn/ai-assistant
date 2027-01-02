@@ -37,6 +37,7 @@ import {
   ProviderOptionsFields,
 } from "./ProviderOptionsFields";
 import { ProviderSelect } from "./ProviderSelect";
+import { DeleteProviderNote } from "./ProviderUsage";
 import { WarningNote } from "./SettingsWarning";
 
 export type ProviderDialogTarget =
@@ -57,12 +58,14 @@ function isCatalogProvider(
 const ENDPOINT_CHOICE = "endpoint";
 
 export function ProviderDialog({
+  finalFocus,
   target,
   settings,
   now,
   onClose,
 }: {
   target: ProviderDialogTarget | null;
+  finalFocus: () => boolean | HTMLElement;
   settings: ModelSettingsDto;
   now: number;
   onClose: () => void;
@@ -80,6 +83,7 @@ export function ProviderDialog({
       }}
     >
       <DialogContent
+        finalFocus={finalFocus}
         showCloseButton={false}
         className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto sm:max-w-136"
       >
@@ -95,10 +99,11 @@ export function ProviderDialog({
               <ProviderForm
                 provider={editing}
                 settings={settings}
-                adding={false}
+                adding={editing.status === "none"}
                 details={
                   editing.catalog === null ? null : (
                     <CatalogDetails
+                      settings={settings}
                       provider={editing}
                       catalog={editing.catalog}
                       claudeVersion={settings.claudeCode.version}
@@ -378,10 +383,7 @@ function ProviderForm({
               confirmLabel={t`Delete`}
               onConfirm={() => void remove()}
             >
-              <Trans>
-                The saved login of {name} is removed. The assistant cannot use
-                its models until you add it again.
-              </Trans>
+              <DeleteProviderNote settings={settings} provider={provider} />
             </ConfirmDialog>
           </>
         )}

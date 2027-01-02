@@ -1,44 +1,6 @@
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import { type HeadingLevel, headingTags } from "./heading";
-
-export function PageSection({
-  title,
-  description,
-  headingRef,
-  children,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  headingRef?: Ref<HTMLHeadingElement>;
-  children: ReactNode;
-}) {
-  const headingId = useId();
-
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-5 border-t pt-8 first:border-t-0 first:pt-0"
-    >
-      <div className="flex flex-col gap-1">
-        <h2
-          id={headingId}
-          ref={headingRef}
-          tabIndex={headingRef === undefined ? undefined : -1}
-          className="text-lg font-semibold text-balance outline-none"
-        >
-          {title}
-        </h2>
-        {description === undefined ? null : (
-          <p className="max-w-prose text-sm text-pretty text-muted-foreground">
-            {description}
-          </p>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export function ItemList({
   label,

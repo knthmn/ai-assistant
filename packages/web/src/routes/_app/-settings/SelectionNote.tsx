@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 
-import type {
-  AgentSelection,
-  ModelProviderDto,
-  ModelSettingsDto,
-  ModelTier,
-  SelectionIssue,
-  SelectionStatusDto,
+import {
+  isCustomEndpointId,
+  type TierSlotRole,
+  type AgentSelection,
+  type ModelProviderDto,
+  type ModelSettingsDto,
+  type ModelChoice,
+  type SelectionIssue,
+  type SelectionStatusDto,
 } from "@/definitions/models.defn";
 
 import { IconNote } from "./IconNote";
@@ -25,7 +27,7 @@ export function selectionStatus(
   );
 }
 
-export function isBlocked(
+function isBlocked(
   settings: ModelSettingsDto,
   selection: AgentSelection | null,
 ): boolean {
@@ -48,9 +50,9 @@ export function isUsable(
   );
 }
 
-export type BlockedOutcome = "fallback" | "noFallback" | "fallbackUnusable";
+type BlockedOutcome = "fallback" | "noFallback" | "fallbackUnusable";
 
-export function blockedOutcome(
+function blockedOutcome(
   settings: ModelSettingsDto,
   fallback: AgentSelection | null,
 ): BlockedOutcome {
@@ -58,7 +60,7 @@ export function blockedOutcome(
   return isUsable(settings, fallback) ? "fallback" : "fallbackUnusable";
 }
 
-export function SelectionNote({
+function SelectionNote({
   id,
   status,
   provider,
@@ -68,7 +70,7 @@ export function SelectionNote({
   id: string;
   status: SelectionStatusDto & { issue: SelectionIssue };
   provider: ModelProviderDto | undefined;
-  tier: ModelTier;
+  tier: ModelChoice;
   outcome: BlockedOutcome | null;
 }) {
   const { t } = useLingui();
@@ -118,13 +120,7 @@ export function SelectionNote({
       return (
         <IconNote id={id} tone="error">
           <BlockedTwice issue={issue} level={level} user={user} />{" "}
-          {tier === "medium" ? (
-            <Trans>
-              Medium and the assistant cannot be used until you choose again.
-            </Trans>
-          ) : (
-            <Trans>{user} cannot be used until you choose again.</Trans>
-          )}
+          <Trans>{user} cannot be used until you choose again.</Trans>
         </IconNote>
       );
   }
@@ -255,13 +251,13 @@ function BlockedTwice({
   }
 }
 
-export function FollowerNote({
+function FollowerNote({
   id,
   tier,
   outcome,
 }: {
   id: string;
-  tier: Exclude<ModelTier, "medium">;
+  tier: Exclude<ModelChoice, "medium">;
   outcome: BlockedOutcome;
 }) {
   const { t } = useLingui();
@@ -273,6 +269,132 @@ export function FollowerNote({
   ) : (
     <IconNote id={id} tone="error">
       <Trans>{name} uses Medium’s model, so it cannot be used either.</Trans>
+    </IconNote>
+  );
+}
+
+export function useChoiceNote(
+  settings: ModelSettingsDto,
+  tier: ModelChoice,
+  role: TierSlotRole,
+  id: string,
+) {
+  const { t, i18n } = useLingui();
+  const own = settings.tiers[tier];
+  const slot = own ?? settings.tiers.medium;
+  const primary = role === "primary";
+  const selection = slot?.[role] ?? null;
+  const name = t(tierLabels[tier]);
+  if (selection === null) {
+    if (!primary) return null;
+    if (tier === "assistant")
+      return (
+        <IconNote id={id} tone="error">
+          <Trans>
+            The assistant cannot answer until you choose a model for Medium or
+            for the assistant.
+          </Trans>
+        </IconNote>
+      );
+    if (tier === "medium")
+      return (
+        <IconNote id={id} tone="error">
+          <Trans>Choose a primary model for Medium so agents can work.</Trans>
+        </IconNote>
+      );
+    return null;
+  }
+  const status = selectionStatus(settings, selection);
+  const provider = settings.providers.find((p) => p.id === selection.provider);
+  const backup = slot?.fallback ?? null;
+  const outcome = primary ? blockedOutcome(settings, backup) : null;
+  const model = status?.modelName ?? selection.modelId;
+  const fallback =
+    selectionStatus(settings, backup)?.modelName ?? backup?.modelId;
+  const active = primary
+    ? settings.fallbackActive.find((item) => item.tier === tier)
+    : undefined;
+  if (active && outcome === "fallback") {
+    const until = new Intl.DateTimeFormat(i18n.locale, {
+      timeStyle: "short",
+    }).format(new Date(active.until));
+    const error = active.error;
+    return (
+      <IconNote id={id} tone="warning">
+        <Trans>
+          {model} failed ({error}).
+        </Trans>{" "}
+        {tier === "assistant" && own === null ? (
+          <Trans>
+            The assistant uses Medium’s fallback, {fallback}, until {until}.
+          </Trans>
+        ) : (
+          <Trans>
+            {name} uses its fallback, {fallback}, until {until}.
+          </Trans>
+        )}
+      </IconNote>
+    );
+  }
+  if (status?.issue && provider?.status !== "none") {
+    if (own === null && tier !== "medium")
+      return status.issue.state === "blocked" && outcome !== null ? (
+        <FollowerNote id={id} tier={tier} outcome={outcome} />
+      ) : null;
+    return (
+      <SelectionNote
+        id={id}
+        status={{ ...status, issue: status.issue }}
+        provider={provider}
+        tier={tier}
+        outcome={outcome}
+      />
+    );
+  }
+  if (isUsable(settings, selection)) return null;
+  const providerName = provider?.name;
+  const problem =
+    provider?.status === "none"
+      ? t`${providerName} is not set up.`
+      : t`The model is not available. Choose another model.`;
+  if (!primary)
+    return own === null ? null : (
+      <IconNote id={id} tone="warning">
+        <Trans>Fallback: {problem}</Trans>
+      </IconNote>
+    );
+  const canAnswer =
+    outcome === "fallback" && !isCustomEndpointId(selection.provider);
+  if (tier === "assistant")
+    return (
+      <IconNote id={id} tone={canAnswer ? "warning" : "error"}>
+        {problem}{" "}
+        {canAnswer ? (
+          <Trans>The assistant can use {fallback} instead.</Trans>
+        ) : (
+          <Trans>The assistant cannot answer.</Trans>
+        )}
+      </IconNote>
+    );
+  if (own === null && tier !== "medium" && outcome)
+    return (
+      <FollowerNote
+        id={id}
+        tier={tier}
+        outcome={canAnswer ? "fallback" : "fallbackUnusable"}
+      />
+    );
+  return (
+    <IconNote id={id} tone={canAnswer ? "warning" : "error"}>
+      {problem}
+      {canAnswer && (
+        <>
+          {" "}
+          <Trans>
+            {name} can use {fallback} instead.
+          </Trans>
+        </>
+      )}
     </IconNote>
   );
 }

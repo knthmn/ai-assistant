@@ -152,6 +152,9 @@ export function createModelRuntime(
     agentModels: withTiers(models, {
       tiers: () => settings.read().tiers,
       resolve: (slot) => resolveSelection(models, catalogs, slot),
+      hasCredentials: async (provider) =>
+        isCustomEndpointId(provider) ||
+        (await credentials.read(provider)) !== undefined,
       state: fallback,
       onSwitch: deps.onFallback,
     }),

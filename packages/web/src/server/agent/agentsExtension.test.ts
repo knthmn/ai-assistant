@@ -456,7 +456,7 @@ describe("agent extension", () => {
     harness.resume();
     return harness.root(context, {
       agent: {
-        model: tierModel("medium"),
+        model: tierModel("assistant"),
         extensions: {
           remove: [
             { name: SUBAGENT_RUN_EXTENSION_NAME },
@@ -649,9 +649,15 @@ describe("agent extension", () => {
     );
   });
 
-  it("changes the tier of an agent with send", async () => {
+  it("changes the tier with send and resumes on it with the same history", async () => {
     scriptMain({
-      go: { action: "start", tier: "medium", name: "worker", message: "One" },
+      go: {
+        action: "start",
+        tier: "small",
+        name: "worker",
+        message: "First task",
+      },
+      again: { action: "send", name: "worker", message: "Third task" },
       harder: {
         action: "send",
         tier: "large",
@@ -671,10 +677,16 @@ describe("agent extension", () => {
     await expect.poll(() => reports(root)).toHaveLength(1);
     await say(root, "harder");
     await expect.poll(() => reports(root)).toHaveLength(2);
+    await say(root, "again");
+    await expect.poll(() => reports(root)).toHaveLength(3);
     await say(root, "list");
 
+    expect(JSON.stringify(childRequests.at(-1)?.messages)).toContain(
+      "First task",
+    );
     expect(childRequests.map((request) => request.model)).toEqual([
-      model.id,
+      "faux-slow",
+      "faux-other",
       "faux-other",
     ]);
     expect(await toolResults(root)).toContainEqual(

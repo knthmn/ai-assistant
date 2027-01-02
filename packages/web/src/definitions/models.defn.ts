@@ -192,6 +192,9 @@ export type AgentSelection = z.infer<typeof AgentSelection>;
 export const ModelTier = z.enum(["small", "medium", "large"]);
 export type ModelTier = z.infer<typeof ModelTier>;
 
+export const ModelChoice = z.enum(["assistant", ...ModelTier.options]);
+export type ModelChoice = z.infer<typeof ModelChoice>;
+
 export const TierSlot = z.object({
   primary: AgentSelection,
   fallback: AgentSelection.optional(),
@@ -294,7 +297,7 @@ export const ModelProviderDto = z.object({
 export type ModelProviderDto = z.infer<typeof ModelProviderDto>;
 
 export const FallbackStatusDto = z.object({
-  tier: ModelTier,
+  tier: ModelChoice,
   until: z.iso.datetime(),
   error: z.string(),
 });
@@ -314,6 +317,7 @@ export type TierSlotDto = z.infer<typeof TierSlotDto>;
 
 export const ModelSettingsDto = z.object({
   tiers: z.object({
+    assistant: TierSlotDto.nullable(),
     small: TierSlotDto.nullable(),
     medium: TierSlotDto.nullable(),
     large: TierSlotDto.nullable(),
@@ -335,7 +339,7 @@ export const TierSlotRole = z.enum(["primary", "fallback"]);
 export type TierSlotRole = z.infer<typeof TierSlotRole>;
 
 export const TierSlotSetInput = z.object({
-  tier: ModelTier,
+  tier: ModelChoice,
   role: TierSlotRole,
   selection: AgentSelection.nullable(),
 });

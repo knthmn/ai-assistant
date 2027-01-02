@@ -23,7 +23,7 @@ import {
   LoginProviderId,
   ModelProviderId,
   type ModelProviderDto,
-  ModelTier,
+  ModelChoice,
   type ModelSettingsDto,
   ProviderOptions,
   type ProviderDraft,
@@ -99,11 +99,12 @@ export class ModelSettingsService {
     const { tiers, providers: options, endpoints } = settings.value;
     return ok({
       tiers: {
+        assistant: slotDto(tiers.assistant),
         small: slotDto(tiers.small),
         medium: slotDto(tiers.medium),
         large: slotDto(tiers.large),
       },
-      ready: this.#isReady(tiers.medium, statuses.value),
+      ready: this.#isReady(tiers, statuses.value),
       fallbackActive: this.deps.modelRuntime.fallback
         .all(Date.now())
         .map((active) => ({
@@ -161,7 +162,7 @@ export class ModelSettingsService {
     if (settings.isErr()) return false;
     const statuses = await this.#statuses(settings.value.endpoints);
     if (statuses.isErr()) return false;
-    return this.#isReady(settings.value.tiers.medium, statuses.value);
+    return this.#isReady(settings.value.tiers, statuses.value);
   }
 
   public async setTierSlot(
@@ -187,7 +188,7 @@ export class ModelSettingsService {
     });
     if (written.isErr()) return err(written.error);
     const { tiers } = written.value;
-    for (const tier of ModelTier.options) {
+    for (const tier of ModelChoice.options) {
       const follows = input.tier === "medium" && tiers[tier] === undefined;
       if (tier === input.tier || follows) {
         this.deps.modelRuntime.fallback.clear(tier);
@@ -235,6 +236,10 @@ export class ModelSettingsService {
         });
       }
       this.deps.modelRuntime.catalogs.remove(provider);
+      const { fallback } = this.deps.modelRuntime;
+      for (const active of fallback.all(Date.now())) {
+        if (active.fallback.provider === provider) fallback.clear(active.tier);
+      }
     } catch {
       return err({ type: "MODEL_SETTINGS_UNAVAILABLE" });
     }
@@ -634,14 +639,14 @@ export class ModelSettingsService {
   }
 
   #isReady(
-    slot: TierSlot | undefined,
+    tiers: ModelSettings["tiers"],
     statuses: ReadonlyMap<ProviderRef, ProviderStatus>,
   ): boolean {
+    const slot = tiers.assistant ?? tiers.medium;
     if (slot === undefined) return false;
-    if (this.#resolve(slot.primary)?.issue?.state === "blocked") {
-      return this.#isUsable(slot.fallback, statuses);
-    }
-    return this.#isUsable(slot.primary, statuses);
+    if (this.#isUsable(slot.primary, statuses)) return true;
+    if (isCustomEndpointId(slot.primary.provider)) return false;
+    return this.#isUsable(slot.fallback, statuses);
   }
 
   #isUsable(

@@ -4,6 +4,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { DetailList } from "@/components/layout/item";
 import { StatusMessage } from "@/components/layout/status";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,6 +51,7 @@ import { client } from "@/lib/orpc";
 
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ApiKeyField, TestResult } from "./ProviderFields";
+import { ProviderUsage, DeleteProviderNote } from "./ProviderUsage";
 
 type ModelRow = {
   rowKey: string;
@@ -634,6 +636,11 @@ export function EndpointForm({
           ) : null}
         </StatusMessage>
       </fieldset>
+      {provider && (
+        <DetailList>
+          <ProviderUsage settings={settings} provider={provider} />
+        </DetailList>
+      )}
       <TestResult test={test} />
       <StatusMessage ref={failureRef} tone="error">
         {failure}
@@ -660,10 +667,7 @@ export function EndpointForm({
               confirmLabel={t`Delete`}
               onConfirm={() => void remove()}
             >
-              <Trans>
-                The endpoint and its saved key are removed. The assistant cannot
-                use its models until you add it again.
-              </Trans>
+              <DeleteProviderNote settings={settings} provider={provider} />
             </ConfirmDialog>
           </>
         )}

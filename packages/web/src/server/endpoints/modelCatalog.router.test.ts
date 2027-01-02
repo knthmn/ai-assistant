@@ -15,7 +15,7 @@ import {
 import type {
   AgentSelection,
   ModelProviderId,
-  ModelTier,
+  ModelChoice,
   TierSlotRole,
 } from "@/definitions/models.defn";
 import { modelsRouter } from "@/server/endpoints/models.router";
@@ -128,7 +128,7 @@ describe("modelsRouter.refreshCatalog", () => {
   }
 
   function setSlot(
-    tier: ModelTier,
+    tier: ModelChoice,
     role: TierSlotRole,
     selection: AgentSelection,
   ) {
@@ -165,7 +165,7 @@ describe("modelsRouter.refreshCatalog", () => {
     );
   }
 
-  function ask(tier: ModelTier = "medium") {
+  function ask(tier: ModelChoice = "medium") {
     const { agentModels } = getContainer().cradle.modelRuntime;
     const model = agentModels.getModel(TIER_PROVIDER, tier);
     if (model === undefined) throw new Error("tier has no model");
@@ -179,6 +179,42 @@ describe("modelsRouter.refreshCatalog", () => {
   function requestedModels() {
     return claude.calls().map(({ args }) => args[args.indexOf("--model") + 1]);
   }
+
+  it.each(["gpt-4.1", "gpt-new"])(
+    "answers on the assistant backup after deleting the provider of %s",
+    async (modelId) => {
+      await saveKey("openai");
+      lists.set("openai", () => Response.json([row("openai", "gpt-new")]));
+      await refresh();
+      await signIn();
+      await setSlot("assistant", "primary", {
+        provider: "openai",
+        modelId,
+        thinkingLevel: "off",
+      });
+      await setSlot("assistant", "fallback", fallback);
+      await call(
+        modelsRouter.removeProvider,
+        { provider: "openai" },
+        context(),
+      );
+      expect((await get()).ready).toBe(true);
+      await expect(
+        call(modelsRouter.status, undefined, context()),
+      ).resolves.toEqual({ ready: true });
+      expect((await ask("assistant")).stopReason).toBe("stop");
+      expect(requestedModels().at(-1)).toBe(fallback.modelId);
+      expect((await get()).fallbackActive.map(({ tier }) => tier)).toEqual([
+        "assistant",
+      ]);
+      await call(
+        modelsRouter.removeProvider,
+        { provider: "claude-code" },
+        context(),
+      );
+      expect(await get()).toMatchObject({ ready: false, fallbackActive: [] });
+    },
+  );
 
   it("adds new models, keeps bundled ones and names what was added", async () => {
     await saveKey("openai");

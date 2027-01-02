@@ -8,7 +8,7 @@ import {
   type CatalogFailureType,
   type CatalogRefreshDto,
   type ModelProviderId,
-  ModelTier,
+  ModelChoice,
   type TierSlotRole,
 } from "@/definitions/models.defn";
 import { fetchClaudeCatalog } from "@/server/models/claudeCatalog";
@@ -178,7 +178,7 @@ export class ModelCatalogRefresh {
     const { catalogs, fallback, settings } = this.deps;
     const { tiers } = settings.read();
     const blocked = (role: TierSlotRole) =>
-      ModelTier.options.filter((tier) => {
+      ModelChoice.options.filter((tier) => {
         const selection = (tiers[tier] ?? tiers.medium)?.[role];
         return (
           selection?.provider === provider &&

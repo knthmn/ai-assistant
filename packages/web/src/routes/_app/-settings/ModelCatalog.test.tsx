@@ -64,7 +64,7 @@ function settingsOf(
   change: Partial<ModelSettingsDto> = {},
 ): ModelSettingsDto {
   return {
-    tiers: { small: null, medium: null, large: null },
+    tiers: { assistant: null, small: null, medium: null, large: null },
     ready: true,
     fallbackActive: [],
     providers,
@@ -285,6 +285,7 @@ describe("selection warnings", () => {
       {
         ready: options.fallback !== undefined,
         tiers: {
+          assistant: null,
           small: null,
           medium: { primary, fallback: options.fallback ?? null },
           large: null,
@@ -363,7 +364,7 @@ describe("selection warnings", () => {
     );
     expect(
       await screen.findByText(
-        "Claude no longer lists “opus”, and the fallback of Medium is not available either. Medium and the assistant cannot be used until you choose again.",
+        "Claude no longer lists “opus”, and the fallback of Medium is not available either. Medium cannot be used until you choose again.",
       ),
     ).toBeInTheDocument();
   });

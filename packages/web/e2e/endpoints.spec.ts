@@ -164,14 +164,13 @@ test.describe("OpenAI-compatible endpoints", () => {
       page.getByRole("button", { name: `Edit ${name}` }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: /^Medium Primary / }).click();
+    await page.getByRole("button", { name: /^Assistant Primary / }).click();
     const primary = page.getByRole("dialog", {
-      name: "Primary model of the medium tier",
+      name: "Model for the assistant",
     });
-    await primary.getByRole("combobox", { name: "Provider" }).click();
+    await primary.getByRole("button", { name: "Show providers" }).click();
     await page.getByRole("option", { name, exact: true }).click();
-    await primary.getByRole("button", { name: "Show models" }).click();
-    await page.getByRole("option", { name: "stub-model" }).click();
+    await page.getByRole("radio", { name: /stub-model/ }).click();
     await primary.getByRole("button", { name: "Save" }).click();
     await expect(primary).toBeHidden();
 

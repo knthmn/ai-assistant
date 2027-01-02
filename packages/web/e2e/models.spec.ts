@@ -57,28 +57,25 @@ test.describe("Model settings", () => {
     });
     await primaryButton.click();
     const primary = page.getByRole("dialog", {
-      name: "Primary model of the medium tier",
+      name: "Model for Medium",
     });
-    await primary.getByRole("combobox", { name: "Provider" }).click();
+    await primary.getByRole("button", { name: "Show providers" }).click();
     await page.getByRole("option", { name: "Groq", exact: true }).click();
-    await primary.getByLabel("Model", { exact: true }).fill("120B");
-    await page.getByRole("option", { name: model }).first().click();
+    await primary.getByLabel("Search models").fill("120B");
+    await page.getByRole("radio", { name: model }).first().click();
     await primary.getByRole("button", { name: "Save" }).click();
     await expect(primary).toBeHidden();
     await expect(primaryButton).toHaveAccessibleName(
       new RegExp(`^Medium Primary ${model} · `),
     );
 
-    await page
-      .getByRole("button", { name: "Medium Fallback No fallback" })
-      .click();
+    await page.getByRole("button", { name: "Medium Fallback None" }).click();
     const fallback = page.getByRole("dialog", {
-      name: "Fallback model of the medium tier",
+      name: "Fallback for Medium",
     });
-    await fallback.getByRole("combobox", { name: "Provider" }).click();
+    await fallback.getByRole("button", { name: "Show providers" }).click();
     await page.getByRole("option", { name: "Cerebras", exact: true }).click();
-    await fallback.getByRole("button", { name: "Show models" }).click();
-    await page.getByRole("option", { name: /Qwen3.8 27B/ }).click();
+    await page.getByRole("radio", { name: /Qwen3.8 27B/ }).click();
     await fallback.getByRole("button", { name: "Save" }).click();
     await expect(fallback).toBeHidden();
     await expect(
@@ -108,6 +105,9 @@ test.describe("Model settings", () => {
     await page.getByRole("button", { name: "Edit Groq" }).click();
     const dialog = page.getByRole("dialog", { name: "Groq" });
     await dialog.getByRole("button", { name: "Delete provider" }).click();
+    await expect(
+      page.getByRole("alertdialog", { name: "Delete Groq?" }),
+    ).toContainText("Assistant");
     await page
       .getByRole("alertdialog", { name: "Delete Groq?" })
       .getByRole("button", { name: "Delete" })
@@ -116,9 +116,10 @@ test.describe("Model settings", () => {
       0,
     );
     await expect(
-      page.getByText(
-        "The provider of the medium primary model is not set up. Add it under Model providers.",
-      ),
+      page.getByText(/The assistant can use Qwen3.8 27B.*instead/),
     ).toBeVisible();
+    await page.goto("/");
+    await waitForHydration(page);
+    await expect(notice).toHaveCount(0);
   });
 });

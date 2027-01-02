@@ -16,6 +16,7 @@ import { useModelSettingsUpdate } from "@/lib/modelSettings";
 import { client } from "@/lib/orpc";
 
 import { IconNote } from "./IconNote";
+import { ProviderUsage } from "./ProviderUsage";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -81,17 +82,6 @@ export function RefreshModels({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        isPending={running || refresh.isPending}
-        onClick={() => {
-          refresh.mutate();
-        }}
-      >
-        {running || refresh.isPending ? null : <RefreshCwIcon aria-hidden />}
-        <Trans>Refresh models</Trans>
-      </Button>
       <StatusMessage tone={refresh.isError || unsupported ? "error" : "muted"}>
         {refresh.isError ? (
           <Trans>Could not refresh the models.</Trans>
@@ -117,6 +107,18 @@ export function RefreshModels({
           </span>
         )}
       </StatusMessage>
+      <Button
+        type="button"
+        variant="outline"
+        className="pointer-coarse:h-11"
+        isPending={running || refresh.isPending}
+        onClick={() => {
+          refresh.mutate();
+        }}
+      >
+        {running || refresh.isPending ? null : <RefreshCwIcon aria-hidden />}
+        <Trans>Refresh models</Trans>
+      </Button>
     </>
   );
 }
@@ -336,6 +338,7 @@ function FailureReason({ catalog }: { catalog: ModelCatalogDto }) {
 }
 
 export function CatalogDetails({
+  settings,
   provider,
   catalog,
   claudeVersion,
@@ -343,6 +346,7 @@ export function CatalogDetails({
 }: {
   provider: ModelProviderDto;
   catalog: ModelCatalogDto;
+  settings: ModelSettingsDto;
   claudeVersion: string | null;
   now: number;
 }) {
@@ -357,6 +361,7 @@ export function CatalogDetails({
         <Trans>Models</Trans>
       </h3>
       <DetailList>
+        <ProviderUsage settings={settings} provider={provider} />
         <Detail label={<Trans>Available</Trans>}>
           {failure !== null && checkedAt !== null ? (
             <Plural
