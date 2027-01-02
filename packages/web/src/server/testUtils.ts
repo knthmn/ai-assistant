@@ -223,7 +223,7 @@ export function tierModelsOf(provider: Provider, modelId: string) {
       state: new FallbackState(),
       onSwitch: () => undefined,
     }),
-    activeModel: () => tierModel("medium"),
+    activeModel: () => tierModel("assistant"),
   };
 }
 

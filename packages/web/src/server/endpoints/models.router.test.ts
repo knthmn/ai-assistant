@@ -16,12 +16,13 @@ import {
   ENDPOINTS_MAX,
   isCustomEndpointId,
   type ModelSettingsDto,
-  ModelTier,
+  ModelChoice,
   type TierSlotRole,
 } from "@/definitions/models.defn";
 import { modelsRouter } from "@/server/endpoints/models.router";
 import { syncEndpoints } from "@/server/models/ModelRuntime";
 import { DEFAULT_PROVIDER_OPTIONS } from "@/server/models/ModelSettingsStore";
+import { TIER_PROVIDER } from "@/server/models/tiers";
 import { useTestDependencies } from "@/server/testUtils";
 
 const haiku: AgentSelection = {
@@ -65,7 +66,7 @@ describe("modelsRouter", () => {
   }
 
   function setSlot(
-    tier: ModelTier,
+    tier: ModelChoice,
     role: TierSlotRole,
     selection: AgentSelection | null,
   ) {
@@ -76,7 +77,7 @@ describe("modelsRouter", () => {
     const settings = await call(modelsRouter.get, undefined, context());
 
     expect(settings).toMatchObject({
-      tiers: { small: null, medium: null, large: null },
+      tiers: { assistant: null, small: null, medium: null, large: null },
       ready: false,
       fallbackActive: [],
       options: DEFAULT_PROVIDER_OPTIONS,
@@ -202,7 +203,7 @@ describe("modelsRouter", () => {
     await setSlot("medium", "primary", haiku);
     await setSlot("large", "primary", haiku);
     const until = Date.now() + 60_000;
-    const start = (tier: ModelTier) => {
+    const start = (tier: ModelChoice) => {
       modelRuntime.fallback.start({
         tier,
         primary: haiku,
@@ -215,7 +216,7 @@ describe("modelsRouter", () => {
       (await call(modelsRouter.get, undefined, context())).fallbackActive.map(
         (item) => item.tier,
       );
-    for (const tier of ModelTier.options) start(tier);
+    for (const tier of ModelChoice.options) start(tier);
 
     expect(
       (await call(modelsRouter.get, undefined, context())).fallbackActive,
@@ -225,7 +226,7 @@ describe("modelsRouter", () => {
       error: "large down",
     });
     await setSlot("large", "primary", gpt);
-    expect(await active()).toEqual(["small", "medium"]);
+    expect(await active()).toEqual(["assistant", "small", "medium"]);
 
     start("large");
     await setSlot("medium", "primary", gpt);
@@ -264,6 +265,31 @@ describe("modelsRouter", () => {
     await setSlot("large", "fallback", haiku);
     const removed = await setSlot("large", "primary", null);
     expect(removed.tiers.large).toBeNull();
+  });
+
+  it("saves and resets the assistant independently of Medium", async () => {
+    await call(
+      modelsRouter.saveProvider,
+      { provider: "anthropic", key: "key" },
+      context(),
+    );
+    await setSlot("medium", "primary", gpt);
+    await setSlot("medium", "fallback", haiku);
+    const own = await setSlot("assistant", "primary", gpt);
+    expect(own.tiers.assistant).toEqual({ primary: gpt, fallback: null });
+    expect(own.ready).toBe(false);
+    await expect(
+      setSlot("assistant", "primary", { ...gpt, thinkingLevel: "high" }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_THINKING_LEVEL" });
+    await setSlot("medium", "fallback", null);
+    const changed = await setSlot("medium", "primary", haiku);
+    expect(changed.tiers.assistant).toEqual(own.tiers.assistant);
+    await expect(
+      call(modelsRouter.status, undefined, context()),
+    ).resolves.toEqual({ ready: false });
+    const reset = await setSlot("assistant", "primary", null);
+    expect(reset.tiers.assistant).toBeNull();
+    expect(reset.ready).toBe(true);
   });
 
   it("is not ready when the primary provider has no credential", async () => {
@@ -626,7 +652,13 @@ describe("modelsRouter", () => {
         modelId: "qwen3:32b",
         thinkingLevel: "off",
       };
+      await call(
+        modelsRouter.saveProvider,
+        { provider: "anthropic", key: "synthetic-key" },
+        context(),
+      );
       await setSlot("medium", "primary", primary);
+      await setSlot("medium", "fallback", haiku);
 
       const settings = await call(
         modelsRouter.removeEndpoint,
@@ -634,6 +666,12 @@ describe("modelsRouter", () => {
         context(),
       );
 
+      expect(
+        getContainer().cradle.modelRuntime.agentModels.getModel(
+          TIER_PROVIDER,
+          "assistant",
+        ),
+      ).toBeUndefined();
       expect(settings.providers.some((item) => item.id === id)).toBe(false);
       expect(settings).toMatchObject({
         tiers: { medium: { primary } },

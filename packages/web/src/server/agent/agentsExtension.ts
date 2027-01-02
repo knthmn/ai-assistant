@@ -523,7 +523,7 @@ export function createAgentsExtension(deps: AgentToolDeps) {
           ModelTier.options.map((tier) => Type.Literal(tier)),
           {
             description:
-              "Model tier. Required for start; send can change it. Change it only when the work needs another tier: a new model loses the agent's prompt cache. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work, your own tier. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion. A tier that the user did not set up uses the medium model. See /app/docs/features/agents.md.",
+              "Model tier. Required for start; send can change it. Change it only when the work needs another tier: a new model loses the agent's prompt cache. small: bulk or mechanical work such as triage, extraction and reformatting. medium: normal work. large: debugging, finding the cause of a problem, decisions with consequences, or a second opinion. A tier that the user did not set up uses the medium model. See /app/docs/features/agents.md.",
           },
         ),
       ),

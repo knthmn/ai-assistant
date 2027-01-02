@@ -85,13 +85,13 @@ An agent can run its own subagents with `run_subagent`, for a separate job insid
 
 ## Model tiers
 
-Each agent runs on one of the [model tiers](../setup/models.md): `small`, `medium` or `large`. The assistant chooses the tier when it starts the agent. It can change the tier with `send` when the work needs another one, but it does so only when needed, because a new model loses the agent's prompt cache. The assistant itself always uses `medium`.
+Each agent runs on one of the [model tiers](../setup/models.md): `small`, `medium` or `large`. The assistant chooses the tier when it starts the agent. It can change the tier with `send` when the work needs another one, but it does so only when needed, because a new model loses the agent's prompt cache. Only the user can choose the actual models and change the assistant’s own model in Settings.
 
 - `small` is for bulk or mechanical work, such as triage, extraction and reformatting.
 - `medium` is for normal work.
 - `large` is for debugging, finding the cause of a problem, decisions with consequences, or a second opinion.
 
-A tier that is not set up uses the `medium` model. When you change the model of a tier, running agents use the new model from their next request.
+Resuming an agent without a new tier keeps its tier and history. A tier that is not set up uses the `medium` model, thinking level and fallback. When you change the model of a tier, running agents use the new model from their next request.
 
 ## Reports
 

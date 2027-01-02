@@ -1,9 +1,10 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { ModelTier, ThinkingLevel } from "@/definitions/models.defn";
+import type { ModelChoice, ThinkingLevel } from "@/definitions/models.defn";
 
-export const tierLabels: Record<ModelTier, MessageDescriptor> = {
+export const tierLabels: Record<ModelChoice, MessageDescriptor> = {
+  assistant: msg`Assistant`,
   small: msg`Small`,
   medium: msg`Medium`,
   large: msg`Large`,

@@ -198,7 +198,7 @@ describe("createAgentHarness", () => {
     await harness.close();
   });
 
-  it("runs on a tier model and follows changes of the tier", async () => {
+  it("follows Medium until the assistant gets its own model", async () => {
     const first = fauxProvider({
       provider: "first",
       models: [{ id: "first-model", reasoning: true }],
@@ -240,7 +240,7 @@ describe("createAgentHarness", () => {
         state: new FallbackState(),
         onSwitch: () => undefined,
       }),
-      activeModel: () => tierModel("medium"),
+      activeModel: () => tierModel("assistant"),
       logger: pino({ level: "silent" }),
       redactor: { redact: (text: string) => text },
     });
@@ -248,7 +248,8 @@ describe("createAgentHarness", () => {
     await harness.submit({ type: "input", content: "one", requestId: "1" });
 
     tiers = {
-      medium: {
+      ...tiers,
+      assistant: {
         primary: {
           provider: "second",
           modelId: "second-model",
@@ -595,7 +596,7 @@ describe("createAgentHarness", () => {
           state: new FallbackState(),
           onSwitch: () => undefined,
         }),
-        activeModel: () => tierModel("medium"),
+        activeModel: () => tierModel("assistant"),
         logger: pino({ level: "silent" }),
         redactor: { redact: (text: string) => text },
       });

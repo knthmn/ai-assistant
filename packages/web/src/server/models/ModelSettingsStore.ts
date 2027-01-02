@@ -23,6 +23,7 @@ const StoredTierSlot = TierSlot.strict();
 const CurrentModelSettings = z.strictObject({
   tiers: z
     .strictObject({
+      assistant: StoredTierSlot.optional(),
       small: StoredTierSlot.optional(),
       medium: StoredTierSlot.optional(),
       large: StoredTierSlot.optional(),

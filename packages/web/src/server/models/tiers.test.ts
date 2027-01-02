@@ -7,7 +7,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ModelTier } from "@/definitions/models.defn";
+import type { ModelChoice } from "@/definitions/models.defn";
 import {
   CONTEXT_BUDGET_TOKENS,
   FALLBACK_COOLDOWN_MS,
@@ -33,6 +33,8 @@ function setup(
   tiers: TierSelection = { medium: { primary, fallback } },
   windows: { main?: number; spare?: number } = {},
   blocked: ReadonlySet<string> = new Set(),
+  hasCredentials: (provider: string) => Promise<boolean> = () =>
+    Promise.resolve(true),
 ) {
   const main = fauxProvider({
     provider: "main",
@@ -73,6 +75,7 @@ function setup(
           };
     },
     state,
+    hasCredentials,
     now: () => now,
     onSwitch: (event) => {
       switches.push(event);
@@ -96,7 +99,7 @@ function setup(
     advance: (ms: number) => {
       now += ms;
     },
-    ask: (tier: ModelTier = "medium") => ask(TIER_PROVIDER, tier),
+    ask: (tier: ModelChoice = "medium") => ask(TIER_PROVIDER, tier),
     askModel: ask,
   };
 }
@@ -254,6 +257,72 @@ describe("withTiers", () => {
     expect(switches.map((event) => event.tier)).toEqual(["small"]);
     expect(state.all(1_000).map((event) => event.tier)).toEqual(["small"]);
     expect((await ask("medium")).provider).toBe("main");
+  });
+
+  it("switches the assistant without switching Medium or Small", async () => {
+    const { main, spare, ask, state } = setup();
+    main.setResponses([
+      failure("down"),
+      fauxAssistantMessage("medium"),
+      fauxAssistantMessage("small"),
+    ]);
+    spare.setResponses([fauxAssistantMessage("backup")]);
+    expect((await ask("assistant")).provider).toBe("spare");
+    expect((await ask("medium")).provider).toBe("main");
+    expect((await ask("small")).provider).toBe("main");
+    expect(state.all(1_000).map((event) => event.tier)).toEqual(["assistant"]);
+  });
+
+  it("does not switch after partial output or cancellation", async () => {
+    const { main, spare, ask, switches } = setup();
+    main.setResponses([
+      fauxAssistantMessage("partial", {
+        stopReason: "error",
+        errorMessage: "lost connection",
+      }),
+      fauxAssistantMessage([], { stopReason: "aborted" }),
+    ]);
+    expect((await ask("assistant")).stopReason).toBe("error");
+    expect((await ask("assistant")).stopReason).toBe("aborted");
+    expect(spare.state.callCount).toBe(0);
+    expect(switches).toEqual([]);
+  });
+
+  it("keeps the primary error if the backup provider is not configured", async () => {
+    const { main, spare, ask, switches } = setup(undefined, {}, undefined, () =>
+      Promise.resolve(false),
+    );
+    main.setResponses([failure("down")]);
+    expect(await ask("assistant")).toMatchObject({
+      provider: "main",
+      errorMessage: "down",
+    });
+    expect(spare.state.callCount).toBe(0);
+    expect(switches).toEqual([]);
+  });
+
+  it("does not switch when cancelled during the backup credential check", async () => {
+    const controller = new AbortController();
+    const { main, spare, models, switches } = setup(
+      undefined,
+      {},
+      undefined,
+      () => {
+        controller.abort();
+        return Promise.resolve(true);
+      },
+    );
+    main.setResponses([failure("down")]);
+    const model = models.getModel(TIER_PROVIDER, "assistant");
+    if (model === undefined) throw new Error("model missing");
+    await models.completeSimple(
+      model,
+      { messages: [] },
+      { signal: controller.signal },
+    );
+    expect(controller.signal.aborted).toBe(true);
+    expect(spare.state.callCount).toBe(0);
+    expect(switches).toEqual([]);
   });
 
   it("keeps the primary error on a context overflow", async () => {

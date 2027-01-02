@@ -27,8 +27,13 @@ export function useModelSettings() {
       queryClient.setQueryData(modelStatusQueryKey, { ready: settings.ready });
       return settings;
     },
-    refetchInterval: ({ state }) =>
-      state.data?.catalogRefresh.running === true ? REFRESH_POLL_MS : false,
+    refetchInterval: ({ state }) => {
+      if (state.data?.catalogRefresh.running) return REFRESH_POLL_MS;
+      const active = state.data?.fallbackActive;
+      if (!active?.length) return false;
+      const until = Math.min(...active.map((item) => Date.parse(item.until)));
+      return Math.max(REFRESH_POLL_MS, until - Date.now());
+    },
   });
   return { query, now: Math.max(opened, query.dataUpdatedAt) };
 }
