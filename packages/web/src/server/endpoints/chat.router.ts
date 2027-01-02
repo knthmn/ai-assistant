@@ -8,6 +8,8 @@ import { MediaPageDto, MediaQuery } from "@/definitions/media.defn";
 import {
   CHAT_STREAM_HEARTBEAT_MS,
   CHAT_STREAM_LIFETIME_MS,
+  ChatChangeEventDto,
+  ChatChangesInput,
   ChatEventDto,
   ChatStreamInput,
   ChatSummaryDto,
@@ -16,6 +18,8 @@ import {
   MessageDeliveryQuery,
   MessageSendDto,
   MessageDto,
+  MessageHistoryPageDto,
+  MessageHistoryQuery,
   MessagePageDto,
   MessageQuery,
   MessageSearchQuery,
@@ -77,11 +81,28 @@ function subscribeSignals(
   };
 }
 
+function threadsEvent({ thread }: Pick<Cradle, "thread">) {
+  return {
+    type: "threads",
+    threads: thread.list({}),
+    mainUnread: thread.mainUnread(),
+    mainReadUpToId: thread.mainReadUpToId(),
+  } as const;
+}
+
+function statusEvent({ assistant }: Pick<Cradle, "assistant">) {
+  return { type: "status", ...assistant.status() } as const;
+}
+
 export const chatRouter = {
   list: authedProcedure
     .input(MessageQuery)
     .output(MessagePageDto)
     .handler(({ context, input }) => context.cradle.message.list(input)),
+  history: authedProcedure
+    .input(MessageHistoryQuery)
+    .output(MessageHistoryPageDto)
+    .handler(({ context, input }) => context.cradle.message.history(input)),
   delivery: authedProcedure
     .input(MessageDeliveryQuery)
     .output(MessageDto.nullable())
@@ -228,8 +249,7 @@ export const chatRouter = {
     .input(ChatStreamInput)
     .output(eventIterator(ChatEventDto))
     .handler(async function* ({ context, input, signal }) {
-      const { chatEvents, chatPresence, message, assistant, auth, thread } =
-        context.cradle;
+      const { chatEvents, chatPresence, message, auth } = context.cradle;
       const leave = chatPresence.enter();
       const openedAt = Date.now();
       let expired = false;
@@ -245,17 +265,8 @@ export const chatRouter = {
           if (batch.length < STREAM_BATCH_SIZE) return;
         }
       }
-      function threads() {
-        return {
-          type: "threads",
-          threads: thread.list({}),
-          mainUnread: thread.mainUnread(),
-          mainReadUpToId: thread.mainReadUpToId(),
-        } as const;
-      }
-      function status() {
-        return { type: "status", ...assistant.status() } as const;
-      }
+      const threads = () => threadsEvent(context.cradle);
+      const status = () => statusEvent(context.cradle);
 
       try {
         yield threads();
@@ -298,6 +309,59 @@ export const chatRouter = {
               to: event.to,
             } as const;
           } else {
+            yield event;
+          }
+        }
+      } finally {
+        if (expired) {
+          setTimeout(leave, CHAT_PRESENCE_GRACE_MS).unref();
+        } else {
+          leave();
+        }
+        await signals.close();
+      }
+    }),
+  changes: authedProcedure
+    .input(ChatChangesInput)
+    .output(eventIterator(ChatChangeEventDto))
+    .handler(async function* ({ context, input, signal }) {
+      const { chatEvents, chatPresence, message, auth } = context.cradle;
+      if (input.since > message.revision()) {
+        yield { type: "reset" } as const;
+        return;
+      }
+      const leave = chatPresence.enter();
+      const openedAt = Date.now();
+      let expired = false;
+      const signals = subscribeSignals(chatEvents, signal);
+      let since = input.since;
+      function* changes() {
+        for (;;) {
+          const batch = message.changesAfter(since, STREAM_BATCH_SIZE);
+          if (batch.revision === since) return;
+          since = batch.revision;
+          yield { type: "messages", ...batch } as const;
+        }
+      }
+
+      try {
+        yield threadsEvent(context.cradle);
+        yield statusEvent(context.cradle);
+        yield* changes();
+        for await (const event of signals.live) {
+          if (event === "heartbeat") {
+            if (!auth.hasSession(context.session.token)) return;
+            if (Date.now() - openedAt >= CHAT_STREAM_LIFETIME_MS) {
+              expired = true;
+              return;
+            }
+          }
+          yield* changes();
+          if (event === "heartbeat" || event.type === "status") {
+            yield statusEvent(context.cradle);
+          } else if (event.type === "threads") {
+            yield threadsEvent(context.cradle);
+          } else if (event.type === "replyFailed") {
             yield event;
           }
         }

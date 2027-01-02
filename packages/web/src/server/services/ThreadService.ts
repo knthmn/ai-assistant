@@ -20,6 +20,7 @@ import {
   threadRefOf,
 } from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
+import { logMessageChanges } from "@/server/database/changeLog";
 import { chatMainTable } from "@/server/database/chatMain.schema";
 import { chatThreadTable } from "@/server/database/chatThread.schema";
 import type { Drizzle } from "@/server/database/database";
@@ -339,15 +340,12 @@ export class ThreadService {
           .filter((row) => row.threadId !== to)
           .map((row) => ({ id: row.id, from: row.threadId }));
         if (moved.length > 0) {
+          const movedIds = moved.map((row) => row.id);
           tx.update(messageTable)
             .set({ threadId: to })
-            .where(
-              inArray(
-                messageTable.id,
-                moved.map((row) => row.id),
-              ),
-            )
+            .where(inArray(messageTable.id, movedIds))
             .run();
+          logMessageChanges(tx, movedIds);
           if (to !== null) unarchiveThread(tx, to);
         }
         return ok({ to, moved, created });

@@ -30,6 +30,7 @@ export const messageTable = snakeCase.table(
   (table) => [
     index("message_thread_id_id").on(table.threadId, table.id),
     index("message_edited_at").on(table.editedAt),
+    index("message_reply_to_id").on(table.replyToId),
     check(
       "message_author",
       sql`${table.author} in (${sql.raw(messageAuthors.map((author) => `'${author}'`).join(", "))})`,
@@ -40,3 +41,11 @@ export const messageTable = snakeCase.table(
     ),
   ],
 );
+
+export const messageChangeTable = snakeCase.table("message_change", {
+  revision: integer().primaryKey({ autoIncrement: true }),
+  messageId: text()
+    .notNull()
+    .unique()
+    .references(() => messageTable.id, { onDelete: "cascade" }),
+});

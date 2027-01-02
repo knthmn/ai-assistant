@@ -10,6 +10,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  max,
   sql,
 } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
@@ -20,6 +21,8 @@ import {
   type MessageAuthor,
   type MessageDto,
   MESSAGE_EDIT_WINDOW_MS,
+  type MessageHistoryPageDto,
+  type MessageHistoryQuery,
   type MessageLevel,
   type MessagePageDto,
   type MessageQuery,
@@ -38,12 +41,16 @@ import {
 } from "@/definitions/thread.defn";
 import type { Cradle } from "@/server/cradle";
 import { attachmentTable } from "@/server/database/attachment.schema";
+import { logMessageChanges } from "@/server/database/changeLog";
 import {
   inOrder,
   searchCondition,
   searchIds,
 } from "@/server/database/ftsQuery";
-import { messageTable } from "@/server/database/message.schema";
+import {
+  messageChangeTable,
+  messageTable,
+} from "@/server/database/message.schema";
 import { messageSearchIndex } from "@/server/database/searchIndex";
 import {
   insertMessageLinks,
@@ -165,7 +172,10 @@ export class MessageService {
           )
           .run();
       }
-      if (row !== undefined) insertMessageLinks(tx, row.id, row.text);
+      if (row !== undefined) {
+        insertMessageLinks(tx, row.id, row.text);
+        logMessageChanges(tx, [row.id]);
+      }
       return row;
     });
     if (inserted !== undefined) {
@@ -239,6 +249,7 @@ export class MessageService {
           .where(eq(messageTable.id, row.id))
           .run();
         replaceMessageLinks(tx, row.id, input.text);
+        logMessageChanges(tx, [row.id]);
         return ok({ changed: true });
       },
     );
@@ -266,18 +277,27 @@ export class MessageService {
 
   public markRead(ids: readonly string[], readAt = new Date()): void {
     if (ids.length === 0) return;
-    const marked = this.deps.database
-      .update(messageTable)
-      .set({ readAt })
-      .where(
-        and(
-          inArray(messageTable.id, [...ids]),
-          eq(messageTable.author, "user"),
-          isNull(messageTable.readAt),
-        ),
-      )
-      .returning({ id: messageTable.id })
-      .all();
+    const marked = this.deps.database.transaction((tx) => {
+      const rows = tx
+        .update(messageTable)
+        .set({ readAt })
+        .where(
+          and(
+            inArray(messageTable.id, [...ids]),
+            eq(messageTable.author, "user"),
+            isNull(messageTable.readAt),
+          ),
+        )
+        .returning({ id: messageTable.id })
+        .all();
+      if (rows.length > 0) {
+        logMessageChanges(
+          tx,
+          rows.map((row) => row.id),
+        );
+      }
+      return rows;
+    });
     if (marked.length === 0) return;
     this.deps.chatEvents.publish("chat", {
       type: "read",
@@ -335,11 +355,15 @@ export class MessageService {
     id: string,
     size: { width: number; height: number },
   ): void {
-    this.deps.database
-      .update(attachmentTable)
-      .set(size)
-      .where(eq(attachmentTable.id, id))
-      .run();
+    this.deps.database.transaction((tx) => {
+      const row = tx
+        .update(attachmentTable)
+        .set(size)
+        .where(eq(attachmentTable.id, id))
+        .returning({ messageId: attachmentTable.messageId })
+        .get();
+      if (row !== undefined) logMessageChanges(tx, [row.messageId]);
+    });
   }
 
   public list(
@@ -365,6 +389,52 @@ export class MessageService {
     return {
       messages: this.#withFiles(page),
       hasMore: rows.length > query.limit,
+    };
+  }
+
+  public history(query: MessageHistoryQuery): MessageHistoryPageDto {
+    const revision = this.revision();
+    const rows = this.deps.database
+      .select(messageColumns)
+      .from(messageTable)
+      .where(
+        query.before === undefined
+          ? undefined
+          : lt(messageTable.id, query.before),
+      )
+      .orderBy(desc(messageTable.id))
+      .limit(query.limit + 1)
+      .all();
+    return {
+      messages: this.#withFiles(rows.slice(0, query.limit)),
+      hasMore: rows.length > query.limit,
+      revision,
+    };
+  }
+
+  public revision(): number {
+    return (
+      this.deps.database
+        .select({ revision: max(messageChangeTable.revision) })
+        .from(messageChangeTable)
+        .get()?.revision ?? 0
+    );
+  }
+
+  public changesAfter(
+    revision: number,
+    limit: number,
+  ): { messages: MessageDto[]; revision: number } {
+    const changes = this.deps.database
+      .select()
+      .from(messageChangeTable)
+      .where(gt(messageChangeTable.revision, revision))
+      .orderBy(asc(messageChangeTable.revision))
+      .limit(limit)
+      .all();
+    return {
+      messages: this.listByIds(changes.map((change) => change.messageId)),
+      revision: changes.at(-1)?.revision ?? revision,
     };
   }
 

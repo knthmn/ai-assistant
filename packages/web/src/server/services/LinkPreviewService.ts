@@ -9,6 +9,7 @@ import type {
 } from "@/definitions/linkPreview.defn";
 import type { ChatEventDto } from "@/definitions/message.defn";
 import type { Cradle } from "@/server/cradle";
+import { logMessageChanges } from "@/server/database/changeLog";
 import { linkPreviewTable } from "@/server/database/linkPreview.schema";
 import { messageTable } from "@/server/database/message.schema";
 import { messageLinkTable } from "@/server/database/messageLink.schema";
@@ -72,6 +73,16 @@ function toDto(row: PreviewRow): LinkPreviewDto {
   };
 }
 
+function messagesWithPreview(
+  db: Pick<Cradle["database"], "select">,
+  previewId: string,
+) {
+  return db
+    .select({ messageId: messageLinkTable.messageId })
+    .from(messageLinkTable)
+    .where(eq(messageLinkTable.previewId, previewId));
+}
+
 export type LinkPreviewEvent = Extract<ChatEventDto, { type: "linkPreview" }>;
 
 export class LinkPreviewService {
@@ -122,7 +133,11 @@ export class LinkPreviewService {
     const queued = this.deps.database.transaction((tx) => {
       const added: string[] = [];
       const links = tx
-        .select({ id: messageLinkTable.id, url: messageLinkTable.url })
+        .select({
+          id: messageLinkTable.id,
+          messageId: messageLinkTable.messageId,
+          url: messageLinkTable.url,
+        })
         .from(messageLinkTable)
         .where(
           and(
@@ -132,6 +147,7 @@ export class LinkPreviewService {
         )
         .all();
       const byUrl = new Map<string, string>();
+      const linked = new Set<string>();
       for (const link of links) {
         const url = normalizePreviewUrl(link.url);
         if (url === undefined) continue;
@@ -164,7 +180,9 @@ export class LinkPreviewService {
           .set({ previewId })
           .where(eq(messageLinkTable.id, link.id))
           .run();
+        linked.add(link.messageId);
       }
+      if (linked.size > 0) logMessageChanges(tx, [...linked]);
       const retries = tx
         .selectDistinct({ id: linkPreviewTable.id })
         .from(linkPreviewTable)
@@ -189,6 +207,7 @@ export class LinkPreviewService {
           .set({ status: "pending" })
           .where(eq(linkPreviewTable.id, retry.id))
           .run();
+        logMessageChanges(tx, messagesWithPreview(tx, retry.id));
         added.push(retry.id);
       }
       return added;
@@ -396,27 +415,25 @@ export class LinkPreviewService {
         { err: result.error, previewId: id, attempts },
         "Could not fetch a link preview",
       );
-      database
-        .update(linkPreviewTable)
-        .set({ status: "failed", attempts, fetchedAt })
-        .where(eq(linkPreviewTable.id, id))
-        .run();
-    } else {
-      database
-        .update(linkPreviewTable)
-        .set({
-          status: result.status,
-          title: result.title,
-          description: result.description,
-          siteName: result.siteName,
-          imageWidth: result.image?.width ?? null,
-          imageHeight: result.image?.height ?? null,
-          attempts,
-          fetchedAt,
-        })
-        .where(eq(linkPreviewTable.id, id))
-        .run();
     }
+    const fetched =
+      result.status === "failed"
+        ? { status: result.status }
+        : {
+            status: result.status,
+            title: result.title,
+            description: result.description,
+            siteName: result.siteName,
+            imageWidth: result.image?.width ?? null,
+            imageHeight: result.image?.height ?? null,
+          };
+    database.transaction((tx) => {
+      tx.update(linkPreviewTable)
+        .set({ ...fetched, attempts, fetchedAt })
+        .where(eq(linkPreviewTable.id, id))
+        .run();
+      logMessageChanges(tx, messagesWithPreview(tx, id));
+    });
     for (const event of this.events(id)) {
       this.deps.chatEvents.publish("chat", event);
     }

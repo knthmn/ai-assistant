@@ -25,7 +25,10 @@ import {
   MESSAGE_SEARCH_LIMIT,
 } from "@/definitions/message.defn";
 import type { ChatSignal } from "@/server/cradle";
-import { messageTable } from "@/server/database/message.schema";
+import {
+  messageChangeTable,
+  messageTable,
+} from "@/server/database/message.schema";
 import { chatRouter } from "@/server/endpoints/chat.router";
 import { agentStateStub, useTestDependencies } from "@/server/testUtils";
 
@@ -607,6 +610,312 @@ describe("chatRouter.stream", () => {
       await expect(pending).rejects.toThrow();
 
       expect(vi.getTimerCount()).toBe(timers - 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("chatRouter.history", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+
+  afterEach(nukeAppState);
+
+  function history(input: { before?: string; limit?: number } = {}) {
+    return call(chatRouter.history, input, {
+      context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+    });
+  }
+
+  function append(text: string, thread = "main") {
+    return getContainer().cradle.message.append({
+      author: "user",
+      level: "normal",
+      text,
+      thread,
+    });
+  }
+
+  it("returns revision 0 without messages", async () => {
+    nukeAppState();
+
+    await expect(history()).resolves.toEqual({
+      messages: [],
+      hasMore: false,
+      revision: 0,
+    });
+  });
+
+  it("pages through the messages of all chats, newest first", async () => {
+    const { message, thread } = getContainer().cradle;
+    const first = append("first");
+    const second = append("second", thread.create({ title: "T" }).id);
+    const third = append("third");
+
+    const page = await history({ limit: 2 });
+    const added = append("added while paging");
+    const rest = await history({ before: second.id, limit: 2 });
+
+    expect(page).toMatchObject({ messages: [third, second], hasMore: true });
+    expect(rest).toMatchObject({ messages: [first], hasMore: false });
+    expect(message.changesAfter(page.revision, 10).messages).toEqual([added]);
+  });
+
+  it("includes messages from before the change log", async () => {
+    const stored = append("old");
+    getContainer()
+      .cradle.database.delete(messageChangeTable)
+      .where(eq(messageChangeTable.messageId, stored.id))
+      .run();
+
+    await expect(history()).resolves.toEqual({
+      messages: [stored],
+      hasMore: false,
+      revision: 0,
+    });
+  });
+
+  it("does not start link preview downloads", async () => {
+    append("see https://example.com/post");
+    const attach = vi.spyOn(getContainer().cradle.linkPreview, "attach");
+
+    await history();
+
+    expect(attach).not.toHaveBeenCalled();
+    attach.mockRestore();
+  });
+
+  it("requires a session", async () => {
+    await expect(
+      call(
+        chatRouter.history,
+        {},
+        {
+          context: { headers: new Headers(), cradle: getContainer().cradle },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+});
+
+describe("chatRouter.changes", () => {
+  const { getContainer, nukeAppState, signedInHeaders } = useTestDependencies();
+  let controller: AbortController;
+  const opened: AsyncGenerator[] = [];
+
+  beforeEach(() => {
+    controller = new AbortController();
+  });
+
+  afterEach(async () => {
+    controller.abort();
+    await Promise.allSettled(opened.map((events) => events.return(undefined)));
+    opened.length = 0;
+    nukeAppState();
+  });
+
+  async function open(since: number) {
+    const events = await call(
+      chatRouter.changes,
+      { since },
+      {
+        context: { headers: signedInHeaders(), cradle: getContainer().cradle },
+        signal: controller.signal,
+      },
+    );
+    opened.push(events);
+    return async () => {
+      const result = await events.next();
+      if (result.done === true) throw new Error("stream ended");
+      return result.value;
+    };
+  }
+
+  async function openLive() {
+    const next = await open(getContainer().cradle.message.revision());
+    await expect(next()).resolves.toMatchObject({ type: "threads" });
+    await expect(next()).resolves.toMatchObject({ type: "status" });
+    return next;
+  }
+
+  function append(text: string, replyToId?: string) {
+    return getContainer().cradle.message.append({
+      author: "user",
+      level: "normal",
+      text,
+      replyToId,
+    });
+  }
+
+  it("sends missed changes once, with their newest state", async () => {
+    const { message } = getContainer().cradle;
+    const old = append("old");
+    const since = message.revision();
+    const added = append("added");
+    message.markRead([old.id], new Date(1000));
+    message.markRead([added.id], new Date(2000));
+    const next = await open(since);
+    await next();
+    await next();
+
+    await expect(next()).resolves.toEqual({
+      type: "messages",
+      messages: [
+        { ...old, readAt: new Date(1000) },
+        { ...added, readAt: new Date(2000) },
+      ],
+      revision: message.revision(),
+    });
+  });
+
+  it("sends missed changes in batches", async () => {
+    const { message } = getContainer().cradle;
+    const since = message.revision();
+    const sent = Array.from({ length: 150 }, (_, index) =>
+      append(`message ${String(index)}`),
+    );
+    const next = await open(since);
+    await next();
+    await next();
+
+    const first = await next();
+    const second = await next();
+
+    if (first.type !== "messages" || second.type !== "messages") {
+      throw new Error("expected messages");
+    }
+    expect(first.messages).toHaveLength(100);
+    expect([...first.messages, ...second.messages]).toEqual(sent);
+    expect(second.revision).toBe(message.revision());
+  });
+
+  it("sends new messages live", async () => {
+    const next = await openLive();
+
+    const sent = append("Hi");
+
+    await expect(next()).resolves.toMatchObject({
+      type: "messages",
+      messages: [sent],
+    });
+  });
+
+  it("sends an edited message and the replies that quote it", async () => {
+    const { message } = getContainer().cradle;
+    const quoted = message.append({
+      author: "assistant",
+      level: "normal",
+      text: "before",
+    });
+    const reply = append("reply", quoted.id);
+    const next = await openLive();
+
+    message.editAssistantText({ id: quoted.id, text: "after" });
+
+    await expect(next()).resolves.toMatchObject({
+      type: "messages",
+      messages: [
+        { id: quoted.id, text: "after" },
+        { id: reply.id, replyTo: { excerpt: "after" } },
+      ],
+    });
+  });
+
+  it("sends moved messages and the replies that quote them", async () => {
+    const { thread } = getContainer().cradle;
+    const quoted = append("quoted");
+    const reply = append("reply", quoted.id);
+    const next = await openLive();
+
+    const moved = thread.move([quoted.id], { new: {} });
+    const threadId = moved._unsafeUnwrap().to;
+
+    await expect(next()).resolves.toMatchObject({
+      type: "messages",
+      messages: [
+        { id: quoted.id, threadId },
+        { id: reply.id, threadId: null, replyTo: { threadId } },
+      ],
+    });
+    await expect(next()).resolves.toMatchObject({
+      type: "threads",
+      threads: [{ id: threadId }],
+    });
+  });
+
+  it("sends changes without an event on the next heartbeat", async () => {
+    vi.useFakeTimers();
+    try {
+      const { message } = getContainer().cradle;
+      const sent = message.append({
+        author: "user",
+        level: "normal",
+        text: "",
+        files: [
+          {
+            id: v7(),
+            name: "photo.png",
+            mediaType: "image/png",
+            size: 1,
+            width: null,
+            height: null,
+          },
+        ],
+      });
+      const reply = append("reply", sent.id);
+      const next = await openLive();
+      const [file] = sent.files;
+      if (file === undefined) throw new Error("no file");
+
+      message.setAttachmentSize(file.id, { width: 4, height: 3 });
+      await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+
+      await expect(next()).resolves.toMatchObject({
+        type: "messages",
+        messages: [
+          { id: sent.id, files: [{ width: 4, height: 3 }] },
+          { id: reply.id, replyTo: { file: { width: 4, height: 3 } } },
+        ],
+      });
+      await expect(next()).resolves.toMatchObject({ type: "status" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends failed replies", async () => {
+    const next = await openLive();
+    const event: ChatSignal = { type: "replyFailed", messageId: v7() };
+
+    getContainer().cradle.chatEvents.publish("chat", event);
+
+    await expect(next()).resolves.toEqual(event);
+  });
+
+  it("sends a reset and ends when the revision is not known", async () => {
+    const next = await open(getContainer().cradle.message.revision() + 1);
+
+    await expect(next()).resolves.toEqual({ type: "reset" });
+    await expect(next()).rejects.toThrow("stream ended");
+    expect(getContainer().cradle.chatPresence.isOpen()).toBe(false);
+  });
+
+  it("ends after its lifetime and keeps the chat open briefly", async () => {
+    vi.useFakeTimers();
+    try {
+      const { chatPresence } = getContainer().cradle;
+      const next = await openLive();
+      const heartbeats = CHAT_STREAM_LIFETIME_MS / CHAT_STREAM_HEARTBEAT_MS;
+      for (let index = 1; index < heartbeats; index++) {
+        await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+        await expect(next()).resolves.toMatchObject({ type: "status" });
+      }
+      await vi.advanceTimersByTimeAsync(CHAT_STREAM_HEARTBEAT_MS);
+
+      await expect(next()).rejects.toThrow("stream ended");
+      expect(chatPresence.isOpen()).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(chatPresence.isOpen()).toBe(false);
     } finally {
       vi.useRealTimers();
     }
