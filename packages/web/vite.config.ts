@@ -111,6 +111,7 @@ export default defineConfig({
     preset: process.env["NITRO_PRESET"] ?? "node-server",
     plugins: ["./src/server/boot.ts"],
     features: { websocket: true },
+    compressPublicAssets: { brotli: true, gzip: true },
     routes: {
       [VIEWER_SOCKET_PATH]: "./src/server/browser/viewerSocket.nitro.ts",
     },

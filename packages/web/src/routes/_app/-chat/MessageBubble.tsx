@@ -6,12 +6,11 @@ import {
   CopyIcon,
   EllipsisIcon,
   InfoIcon,
-  type LucideIcon,
   ReplyIcon,
   SpoolIcon,
   SquareCheckIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/Markdown";
@@ -20,18 +19,20 @@ import {
   type SearchHighlight,
 } from "@/components/SearchMatches";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Menu, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { TooltipTrigger } from "@/components/ui/tooltip";
 import type { AttachmentDto } from "@/definitions/attachment.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 import { filesOutsideText } from "@/lib/markdownImages";
 
 import { LinkPreviewCard } from "./LinkPreviewCard";
 import { useOpenMedia } from "./mediaViewerControls";
+import {
+  type MessageAction,
+  MessageMenuItems,
+  useMessageActionHandles,
+  useToolbarStop,
+} from "./MessageActions";
 import { MessageFiles, PendingFiles } from "./MessageFiles";
 import { MessageQuote } from "./MessageQuote";
 import { PendingStatus } from "./PendingStatus";
@@ -49,12 +50,12 @@ const UNMARKED_MATCH_CLASS =
 const SWIPE_CLASS =
   "touch-pan-y touch-pinch-zoom transition-[translate] duration-200 ease-out data-swiping:transition-none motion-reduce:transition-none";
 
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   showRead = false,
   highlighted = false,
   searchHighlight,
-  toolbarTabbable = false,
+  timeZone,
   onToolbarFocus,
   onMove,
   onReply,
@@ -66,7 +67,7 @@ export function MessageBubble({
   showRead?: boolean;
   highlighted?: boolean;
   searchHighlight?: SearchHighlight | undefined;
-  toolbarTabbable?: boolean;
+  timeZone?: string | undefined;
   onMove?: ((message: MessageDto) => void) | undefined;
   onReply?: ((message: MessageDto) => void) | undefined;
   onSelect?: ((message: MessageDto) => void) | undefined;
@@ -82,8 +83,10 @@ export function MessageBubble({
     [openMedia],
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
   const longPress = useLongPress(() => {
+    setMenuMounted(true);
     setMenuOpen(true);
   });
   const swipeIconRef = useRef<HTMLSpanElement>(null);
@@ -162,37 +165,43 @@ export function MessageBubble({
   const toolbar = hasActions && (
     <>
       <MessageToolbar
-        tabbable={toolbarTabbable}
+        messageId={message.id}
         onFocus={() => {
           onToolbarFocus?.(message.id);
         }}
         actions={actions}
         moreActions={moreActions}
       />
-      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-        <MenuPopup
-          anchor={articleRef}
-          align="center"
-          aria-label={t`Message actions`}
+      {menuMounted && (
+        <Menu
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          onOpenChangeComplete={(open) => {
+            if (!open) setMenuMounted(false);
+          }}
         >
-          {[...actions, ...moreActions].map((action) => (
-            <MenuItem key={action.label} onClick={action.onSelect}>
-              <action.icon aria-hidden />
-              {action.label}
-            </MenuItem>
-          ))}
-        </MenuPopup>
-      </Menu>
+          <MenuPopup
+            anchor={articleRef}
+            align="center"
+            aria-label={t`Message actions`}
+          >
+            <MessageMenuItems actions={[...actions, ...moreActions]} />
+          </MenuPopup>
+        </Menu>
+      )}
     </>
   );
   const details = (
     <div className="relative flex w-fit items-center gap-1.5 text-xs text-muted-foreground">
       <time dateTime={message.createdAt.toISOString()}>
-        {new Intl.DateTimeFormat(i18n.locale, { timeStyle: "short" }).format(
-          message.createdAt,
-        )}
+        {new Intl.DateTimeFormat(i18n.locale, {
+          timeStyle: "short",
+          timeZone,
+        }).format(message.createdAt)}
       </time>
-      {message.editedAt !== null && <EditedTag editedAt={message.editedAt} />}
+      {message.editedAt !== null && (
+        <EditedTag editedAt={message.editedAt} timeZone={timeZone} />
+      )}
       {showRead && (
         <span className="shrink-0">
           <CircleCheckIcon aria-hidden className="size-3.5" />
@@ -291,29 +300,38 @@ export function MessageBubble({
       {details}
     </UserBubble>
   );
-}
+});
 
-function EditedTag({ editedAt }: { editedAt: Date }) {
+function EditedTag({
+  editedAt,
+  timeZone,
+}: {
+  editedAt: Date;
+  timeZone: string | undefined;
+}) {
+  const { tooltip } = useMessageActionHandles();
   const { i18n } = useLingui();
   const at = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone,
   }).format(editedAt);
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span />}>
-        <Trans>Edited</Trans>
-        <span className="sr-only">
-          {" "}
-          <time dateTime={editedAt.toISOString()}>{at}</time>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
+    <TooltipTrigger
+      handle={tooltip}
+      payload={
         <Trans>
           Edited <time dateTime={editedAt.toISOString()}>{at}</time>
         </Trans>
-      </TooltipContent>
-    </Tooltip>
+      }
+      render={<span />}
+    >
+      <Trans>Edited</Trans>
+      <span className="sr-only">
+        {" "}
+        <time dateTime={editedAt.toISOString()}>{at}</time>
+      </span>
+    </TooltipTrigger>
   );
 }
 
@@ -520,12 +538,6 @@ function withSwipe(
   };
 }
 
-interface MessageAction {
-  label: string;
-  icon: LucideIcon;
-  onSelect: () => void;
-}
-
 function siblingButton(
   toolbar: HTMLElement,
   key: string,
@@ -547,16 +559,18 @@ function siblingButton(
 function MessageToolbar({
   actions,
   moreActions,
-  tabbable,
+  messageId,
   onFocus,
 }: {
   actions: MessageAction[];
   moreActions: MessageAction[];
-  tabbable: boolean;
+  messageId: string;
   onFocus: () => void;
 }) {
   const { t } = useLinguiMacro();
   const moreLabel = t`More actions`;
+  const handles = useMessageActionHandles();
+  const tabbable = useToolbarStop(messageId);
   return (
     <div
       role="toolbar"
@@ -588,55 +602,46 @@ function MessageToolbar({
       className="pointer-events-none flex items-center opacity-0 transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 has-data-popup-open:pointer-events-auto has-data-popup-open:opacity-100 motion-reduce:transition-none pointer-coarse:not-focus-within:sr-only"
     >
       {actions.map((action, index) => (
-        <Tooltip key={action.label}>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-adaptive"
-                tabIndex={tabbable && index === 0 ? 0 : -1}
-                aria-label={action.label}
-                onClick={action.onSelect}
-              />
-            }
-          >
-            <action.icon aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{action.label}</TooltipContent>
-        </Tooltip>
+        <TooltipTrigger
+          key={action.label}
+          handle={handles.tooltip}
+          payload={action.label}
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-adaptive"
+              tabIndex={tabbable && index === 0 ? 0 : -1}
+              aria-label={action.label}
+              onClick={action.onSelect}
+            />
+          }
+        >
+          <action.icon aria-hidden />
+        </TooltipTrigger>
       ))}
       {moreActions.length > 0 && (
-        <Menu>
-          <Tooltip>
-            <TooltipTrigger
+        <TooltipTrigger
+          handle={handles.tooltip}
+          payload={moreLabel}
+          render={
+            <MenuTrigger
+              handle={handles.menu}
+              payload={moreActions}
               render={
-                <MenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-adaptive"
-                      tabIndex={tabbable && actions.length === 0 ? 0 : -1}
-                      aria-label={moreLabel}
-                    />
-                  }
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-adaptive"
+                  tabIndex={tabbable && actions.length === 0 ? 0 : -1}
+                  aria-label={moreLabel}
                 />
               }
-            >
-              <EllipsisIcon aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{moreLabel}</TooltipContent>
-          </Tooltip>
-          <MenuPopup>
-            {moreActions.map((action) => (
-              <MenuItem key={action.label} onClick={action.onSelect}>
-                <action.icon aria-hidden />
-                {action.label}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
+            />
+          }
+        >
+          <EllipsisIcon aria-hidden />
+        </TooltipTrigger>
       )}
     </div>
   );

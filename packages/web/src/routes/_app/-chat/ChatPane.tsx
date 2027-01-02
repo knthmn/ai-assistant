@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -20,6 +21,7 @@ import type { MessageDto } from "@/definitions/message.defn";
 import {
   MAIN_THREAD,
   MOVE_MESSAGES_MAX,
+  type ThreadSummaryDto,
   type ThreadTarget,
   threadRefOf,
 } from "@/definitions/thread.defn";
@@ -79,6 +81,8 @@ import { usePageVisible } from "./usePageVisible";
 import { type PendingMessage, usePendingMessages } from "./usePendingMessages";
 import { useUnreadDivider } from "./useUnreadDivider";
 
+const NO_THREADS: readonly ThreadSummaryDto[] = [];
+
 export function ChatPane({
   view,
   focusMessageId,
@@ -105,7 +109,7 @@ export function ChatPane({
   }, []);
 
   const threads = useQuery(threadsOptions);
-  const allThreads = threads.data ?? [];
+  const allThreads = threads.data ?? NO_THREADS;
   const listed =
     view.kind === "thread"
       ? allThreads.find((thread) => thread.id === view.id)
@@ -140,7 +144,8 @@ export function ChatPane({
     networkMode: search.open ? "always" : "online",
     enabled: view.kind !== "new" && !missingThread,
   });
-  const messages = view.kind === "new" ? [] : threadMessages(shown.data);
+  const shownData = view.kind === "new" ? undefined : shown.data;
+  const messages = useMemo(() => threadMessages(shownData), [shownData]);
   const loaded = view.kind === "new" || shown.data !== undefined;
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -360,10 +365,6 @@ export function ChatPane({
     }
   }, [selection.active]);
 
-  function focusComposer() {
-    composerRef.current?.focus();
-  }
-
   function goToMain() {
     if (composerRef.current === null) return;
     focusComposerAfterNavigation("/");
@@ -387,6 +388,40 @@ export function ChatPane({
       setMainSearchOpen(false);
     };
   }, [mainSearching]);
+
+  const focusComposer = useCallback(() => {
+    composerRef.current?.focus();
+  }, []);
+
+  const startSelection = selection.start;
+  const selectMessage = useCallback(
+    (message: MessageDto) => {
+      startSelection(message.id);
+    },
+    [startSelection],
+  );
+  const moveMessage = useCallback((message: MessageDto) => {
+    dialogOrigin.current = {
+      messageId: message.id,
+      opener: document.activeElement,
+    };
+    setMoveFromSelection(false);
+    setMoving([message]);
+  }, []);
+  const showInfo = useCallback((message: MessageDto) => {
+    dialogOrigin.current = {
+      messageId: message.id,
+      opener: document.activeElement,
+    };
+    setInfo(message);
+  }, []);
+  const replyTo = useCallback(
+    (message: MessageDto) => {
+      startReply(chatKey, message);
+      focusComposer();
+    },
+    [chatKey, focusComposer],
+  );
 
   function focusAfterDialog() {
     const list = listRef.current;
@@ -615,38 +650,15 @@ export function ChatPane({
               }
               submissions={submissions}
               bottomInset={bottomInset}
-              cards={view.kind === "main" ? allThreads : []}
+              cards={view.kind === "main" ? allThreads : NO_THREADS}
               emptyText={
                 view.kind === "main"
                   ? undefined
                   : t`No messages yet. Send a message to start this thread.`
               }
-              onMove={
-                view.kind === "new"
-                  ? undefined
-                  : (message: MessageDto) => {
-                      dialogOrigin.current = {
-                        messageId: message.id,
-                        opener: document.activeElement,
-                      };
-                      setMoveFromSelection(false);
-                      setMoving([message]);
-                    }
-              }
-              onSelect={
-                view.kind === "new"
-                  ? undefined
-                  : (message: MessageDto) => {
-                      selection.start(message.id);
-                    }
-              }
-              onInfo={(message: MessageDto) => {
-                dialogOrigin.current = {
-                  messageId: message.id,
-                  opener: document.activeElement,
-                };
-                setInfo(message);
-              }}
+              onMove={view.kind === "new" ? undefined : moveMessage}
+              onSelect={view.kind === "new" ? undefined : selectMessage}
+              onInfo={showInfo}
               selection={
                 selection.active
                   ? {
@@ -656,14 +668,7 @@ export function ChatPane({
                   : undefined
               }
               listRef={listRef}
-              onReply={
-                view.kind === "new"
-                  ? undefined
-                  : (message: MessageDto) => {
-                      startReply(chatKey, message);
-                      focusComposer();
-                    }
-              }
+              onReply={view.kind === "new" ? undefined : replyTo}
               onLatestSeen={setSeenId}
               unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}

@@ -10,11 +10,11 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-import { messageHighlight } from "@/components/SearchMatches";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +24,7 @@ import type { ThreadSummaryDto } from "@/definitions/thread.defn";
 import { ChatLiveStatus } from "./AgentLiveStatus";
 import { type ScrollPosition, scrollPositions } from "./chatSession";
 import { dayLabel, type TimelineItem, timelineItems } from "./chatView";
+import { MessageActionsProvider } from "./MessageActions";
 import { MessageBubble, PendingBubble } from "./MessageBubble";
 import { focusMessageRow } from "./messageFocus";
 import { readScrollPosition, restoreScrollPosition } from "./scrollAnchor";
@@ -185,15 +186,30 @@ export function MessageList({
   }
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [now, setNow] = useState(() => new Date());
-  const sections = timelineSections(
-    timelineItems({
-      messages,
-      threads: cards,
-      hasOlder,
-      timeZone,
-      unreadAfter,
-    }),
-    timeZone,
+  const sections = useMemo(
+    () =>
+      timelineSections(
+        timelineItems({
+          messages,
+          threads: cards,
+          hasOlder,
+          timeZone,
+          unreadAfter,
+        }),
+        timeZone,
+      ),
+    [messages, cards, hasOlder, timeZone, unreadAfter],
+  );
+  const pattern = search?.pattern;
+  const highlights = useMemo(
+    () =>
+      pattern === undefined
+        ? undefined
+        : {
+            current: { pattern, current: true },
+            other: { pattern, current: false },
+          },
+    [pattern],
   );
   const oldest = messages[0]?.id;
   const newestMessage = messages.at(-1);
@@ -538,232 +554,241 @@ export function MessageList({
   }
 
   return (
-    <div className="relative min-h-0 flex-1">
-      <section
-        ref={setScroller}
-        data-scroll-restoration-id={scrollRestorationId}
-        onScroll={handleScroll}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        aria-label={label ?? t`Messages`}
-        style={{
-          maskImage: `linear-gradient(to bottom, black calc(100% - ${String(bottomInset + BOTTOM_FADE_PX)}px), transparent calc(100% - ${String(bottomInset)}px)), linear-gradient(black, black)`,
-          maskSize: "calc(100% - 1rem) 100%, 1rem 100%",
-          maskPosition: "left top, right top",
-          maskRepeat: "no-repeat",
-        }}
-        className="relative h-full scroll-pt-10 overflow-x-hidden overflow-y-auto overscroll-contain focus-ring outline-none focus-visible:ring-inset"
-      >
-        <div
-          ref={contentRef}
-          className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-4 pb-4 md:px-6"
+    <MessageActionsProvider toolbarStop={toolbarStop} listRef={scrollRef}>
+      <div className="relative min-h-0 flex-1">
+        <section
+          ref={setScroller}
+          data-scroll-restoration-id={scrollRestorationId}
+          onScroll={handleScroll}
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+          tabIndex={0}
+          aria-label={label ?? t`Messages`}
+          style={{
+            maskImage: `linear-gradient(to bottom, black calc(100% - ${String(bottomInset + BOTTOM_FADE_PX)}px), transparent calc(100% - ${String(bottomInset)}px)), linear-gradient(black, black)`,
+            maskSize: "calc(100% - 1rem) 100%, 1rem 100%",
+            maskPosition: "left top, right top",
+            maskRepeat: "no-repeat",
+          }}
+          className="relative h-full scroll-pt-10 overflow-x-hidden overflow-y-auto overscroll-contain focus-ring outline-none focus-visible:ring-inset"
         >
-          <div ref={topRef} aria-hidden />
-          <div role="status">
-            {olderFailed &&
-              (loadingOlder ? (
-                <p className="text-center text-sm text-muted-foreground">
-                  <Trans>Loading older messages…</Trans>
-                </p>
-              ) : (
-                <div className="flex items-center justify-center gap-2 text-sm text-destructive">
-                  <Trans>Could not load older messages.</Trans>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      scrollRef.current?.focus();
-                      onLoadOlder();
-                    }}
-                  >
-                    <Trans>Try again</Trans>
-                  </Button>
-                </div>
-              ))}
-          </div>
-          {sections.length === 0 && pending.length === 0 && (
-            <p className="py-12 text-center text-muted-foreground">
-              {emptyText ?? (
-                <Trans>No messages yet. Send a message to start.</Trans>
-              )}
-            </p>
-          )}
-          {sections.map((section) => (
-            <div key={section.key} className="flex flex-col">
-              {section.date !== undefined && (
-                <DayLine label={dayLabel(i18n, section.date, now, timeZone)} />
-              )}
-              {section.entries.map((entry, index) => {
-                const spacing =
-                  index === 0 && section.date === undefined
-                    ? undefined
-                    : entry.type === "message" && !entry.groupStart
-                      ? "mt-2"
-                      : "mt-5";
-                if (entry.type === "card") {
-                  return (
-                    <ThreadCard
-                      key={`card:${entry.thread.id}`}
-                      thread={entry.thread}
-                      className={spacing}
-                    />
-                  );
-                }
-                if (entry.type === "unread") {
-                  return (
-                    <p
-                      key="unread"
-                      data-unread-divider=""
-                      className={cn(
-                        "flex items-center gap-3 text-xs font-medium text-primary",
-                        spacing,
-                      )}
+          <div
+            ref={contentRef}
+            className="mx-auto flex max-w-4xl flex-col gap-5 px-4 pt-4 pb-4 md:px-6"
+          >
+            <div ref={topRef} aria-hidden />
+            <div role="status">
+              {olderFailed &&
+                (loadingOlder ? (
+                  <p className="text-center text-sm text-muted-foreground">
+                    <Trans>Loading older messages…</Trans>
+                  </p>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 text-sm text-destructive">
+                    <Trans>Could not load older messages.</Trans>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        scrollRef.current?.focus();
+                        onLoadOlder();
+                      }}
                     >
-                      <span aria-hidden className="h-px flex-1 bg-primary/40" />
-                      <Trans>New messages</Trans>
-                      <span aria-hidden className="h-px flex-1 bg-primary/40" />
-                    </p>
-                  );
-                }
-                const { message } = entry;
-                if (selection !== undefined) {
+                      <Trans>Try again</Trans>
+                    </Button>
+                  </div>
+                ))}
+            </div>
+            {sections.length === 0 && pending.length === 0 && (
+              <p className="py-12 text-center text-muted-foreground">
+                {emptyText ?? (
+                  <Trans>No messages yet. Send a message to start.</Trans>
+                )}
+              </p>
+            )}
+            {sections.map((section) => (
+              <div key={section.key} className="flex flex-col">
+                {section.date !== undefined && (
+                  <DayLine
+                    label={dayLabel(i18n, section.date, now, timeZone)}
+                  />
+                )}
+                {section.entries.map((entry, index) => {
+                  const spacing =
+                    index === 0 && section.date === undefined
+                      ? undefined
+                      : entry.type === "message" && !entry.groupStart
+                        ? "mt-2"
+                        : "mt-5";
+                  if (entry.type === "card") {
+                    return (
+                      <ThreadCard
+                        key={`card:${entry.thread.id}`}
+                        thread={entry.thread}
+                        className={spacing}
+                      />
+                    );
+                  }
+                  if (entry.type === "unread") {
+                    return (
+                      <p
+                        key="unread"
+                        data-unread-divider=""
+                        className={cn(
+                          "flex items-center gap-3 text-xs font-medium text-primary",
+                          spacing,
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className="h-px flex-1 bg-primary/40"
+                        />
+                        <Trans>New messages</Trans>
+                        <span
+                          aria-hidden
+                          className="h-px flex-1 bg-primary/40"
+                        />
+                      </p>
+                    );
+                  }
+                  const { message } = entry;
+                  const searchHighlight =
+                    message.id === search?.currentId
+                      ? highlights?.current
+                      : highlights?.other;
+                  if (selection !== undefined) {
+                    return (
+                      <SelectableMessage
+                        key={message.id}
+                        message={message}
+                        selected={selection.selected.has(message.id)}
+                        onToggle={selection.onToggle}
+                        className={spacing}
+                      >
+                        <MessageBubble
+                          message={message}
+                          showRead={
+                            message.author === "user" && message.readAt !== null
+                          }
+                          highlighted={message.id === highlightedId}
+                          searchHighlight={searchHighlight}
+                          timeZone={timeZone}
+                        />
+                      </SelectableMessage>
+                    );
+                  }
                   return (
-                    <SelectableMessage
-                      key={message.id}
-                      message={message}
-                      selected={selection.selected.has(message.id)}
-                      onToggle={selection.onToggle}
-                      className={spacing}
-                    >
+                    <div key={message.id} className={spacing}>
                       <MessageBubble
                         message={message}
                         showRead={
                           message.author === "user" && message.readAt !== null
                         }
                         highlighted={message.id === highlightedId}
-                        searchHighlight={messageHighlight(
-                          search?.pattern,
-                          search?.currentId,
-                          message.id,
-                        )}
+                        searchHighlight={searchHighlight}
+                        timeZone={timeZone}
+                        onToolbarFocus={setToolbarChoice}
+                        onMove={onMove}
+                        onReply={onReply}
+                        onSelect={onSelect}
+                        onInfo={onInfo}
                       />
-                    </SelectableMessage>
+                    </div>
                   );
-                }
-                return (
-                  <div key={message.id} className={spacing}>
-                    <MessageBubble
-                      message={message}
-                      showRead={
-                        message.author === "user" && message.readAt !== null
-                      }
-                      highlighted={message.id === highlightedId}
-                      searchHighlight={messageHighlight(
-                        search?.pattern,
-                        search?.currentId,
-                        message.id,
-                      )}
-                      toolbarTabbable={message.id === toolbarStop}
-                      onToolbarFocus={setToolbarChoice}
-                      onMove={onMove}
-                      onReply={onReply}
-                      onSelect={onSelect}
-                      onInfo={onInfo}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-          {pending.length > 0 &&
-            sections.at(-1)?.key !== dayKey(now, timeZone) && (
-              <DayLine label={dayLabel(i18n, now, now, timeZone)} />
-            )}
-          {pending.map((message) => (
-            <PendingBubble
-              key={message.clientKey}
-              message={message}
-              missing={missing}
-              onEdit={() => {
-                onEdit(message);
-              }}
+                })}
+              </div>
+            ))}
+            {pending.length > 0 &&
+              sections.at(-1)?.key !== dayKey(now, timeZone) && (
+                <DayLine label={dayLabel(i18n, now, now, timeZone)} />
+              )}
+            {pending.map((message) => (
+              <PendingBubble
+                key={message.clientKey}
+                message={message}
+                missing={missing}
+                onEdit={() => {
+                  onEdit(message);
+                }}
+                onRetry={() => {
+                  onRetry(message);
+                }}
+                onDiscard={() => {
+                  onDiscard(message);
+                }}
+              />
+            ))}
+            <ChatLiveStatus
+              threadId={threadId}
+              awaitingReply={awaitingReply}
               onRetry={() => {
-                onRetry(message);
-              }}
-              onDiscard={() => {
-                onDiscard(message);
+                scrollRef.current?.focus({ preventScroll: true });
               }}
             />
-          ))}
-          <ChatLiveStatus
-            threadId={threadId}
-            awaitingReply={awaitingReply}
-            onRetry={() => {
-              scrollRef.current?.focus({ preventScroll: true });
-            }}
-          />
-        </div>
-        <div
-          role="status"
-          className="mx-auto max-w-4xl px-4 pb-6 text-sm md:px-6"
-        >
-          {replyFailed ? (
-            <p className="text-destructive">
-              <Trans>
-                The assistant could not reply. Check the server log.
-              </Trans>
-            </p>
-          ) : null}
-        </div>
-        <div aria-hidden style={{ height: bottomInset }} />
-        <div aria-live="polite" className="sr-only">
-          <p key={announcement.key}>{announcement.text}</p>
-        </div>
-      </section>
-      {!searching && (
-        <div
-          style={{ bottom: bottomInset + 12 }}
-          className="pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-2 px-4"
-        >
-          {matchBehind !== undefined &&
-            messages.some(
-              (message) => message.id === matchBehind.messageId,
-            ) && (
+          </div>
+          <div
+            role="status"
+            className="mx-auto max-w-4xl px-4 pb-6 text-sm md:px-6"
+          >
+            {replyFailed ? (
+              <p className="text-destructive">
+                <Trans>
+                  The assistant could not reply. Check the server log.
+                </Trans>
+              </p>
+            ) : null}
+          </div>
+          <div aria-hidden style={{ height: bottomInset }} />
+          <div aria-live="polite" className="sr-only">
+            <p key={announcement.key}>{announcement.text}</p>
+          </div>
+        </section>
+        {!searching && (
+          <div
+            style={{ bottom: bottomInset + 12 }}
+            className="pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-2 px-4"
+          >
+            {matchBehind !== undefined &&
+              messages.some(
+                (message) => message.id === matchBehind.messageId,
+              ) && (
+                <Button
+                  type="button"
+                  variant="floating"
+                  className="pointer-events-auto pointer-coarse:h-11"
+                  onClick={() => {
+                    backToMatch(matchBehind);
+                  }}
+                >
+                  <Trans>Back to match</Trans>
+                </Button>
+              )}
+            {showJump && (
               <Button
                 type="button"
                 variant="floating"
+                onClick={jumpToLatest}
+                aria-label={
+                  arrived > 0
+                    ? t`Jump to latest, ${plural(arrived, {
+                        one: "# new message",
+                        other: "# new messages",
+                      })}`
+                    : undefined
+                }
                 className="pointer-events-auto pointer-coarse:h-11"
-                onClick={() => {
-                  backToMatch(matchBehind);
-                }}
               >
-                <Trans>Back to match</Trans>
+                <ArrowDownIcon />
+                <Trans>Jump to latest</Trans>
+                {arrived > 0 && (
+                  <Badge className="tabular-nums">{arrived}</Badge>
+                )}
               </Button>
             )}
-          {showJump && (
-            <Button
-              type="button"
-              variant="floating"
-              onClick={jumpToLatest}
-              aria-label={
-                arrived > 0
-                  ? t`Jump to latest, ${plural(arrived, {
-                      one: "# new message",
-                      other: "# new messages",
-                    })}`
-                  : undefined
-              }
-              className="pointer-events-auto pointer-coarse:h-11"
-            >
-              <ArrowDownIcon />
-              <Trans>Jump to latest</Trans>
-              {arrived > 0 && <Badge className="tabular-nums">{arrived}</Badge>}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+          </div>
+        )}
+      </div>
+    </MessageActionsProvider>
   );
 }
 

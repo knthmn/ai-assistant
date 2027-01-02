@@ -13,6 +13,54 @@ import type { PendingMessage } from "./usePendingMessages";
 
 export type ThreadData = InfiniteData<MessagePageDto, string | undefined>;
 
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a instanceof Date || b instanceof Date) {
+    return (
+      a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+    );
+  }
+  if (
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    a === null ||
+    b === null ||
+    Array.isArray(a) !== Array.isArray(b)
+  ) {
+    return false;
+  }
+  const left = Object.entries(a);
+  const right = new Map<string, unknown>(Object.entries(b));
+  return (
+    left.length === right.size &&
+    left.every(
+      ([key, value]) => right.has(key) && sameValue(value, right.get(key)),
+    )
+  );
+}
+
+export function keepUnchangedMessages(
+  previous: ThreadData | undefined,
+  next: ThreadData,
+): ThreadData {
+  if (previous === undefined) return next;
+  const known = new Map(
+    previous.pages.flatMap((page) =>
+      page.messages.map((message) => [message.id, message] as const),
+    ),
+  );
+  return {
+    ...next,
+    pages: next.pages.map((page) => ({
+      ...page,
+      messages: page.messages.map((message) => {
+        const old = known.get(message.id);
+        return old !== undefined && sameValue(old, message) ? old : message;
+      }),
+    })),
+  };
+}
+
 export function insertMessage(
   data: ThreadData | undefined,
   message: MessageDto,

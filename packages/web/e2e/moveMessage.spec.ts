@@ -94,6 +94,46 @@ async function openMove(page: Page, text: string) {
 const filler = (count: number) =>
   Array.from({ length: count }, (_, index) => `Filler ${String(index)}`);
 
+test("the message menu takes the focus when it switches to another message", async ({
+  page,
+}) => {
+  const tag = randomUUID().slice(0, 8);
+  const { threadId } = seedThread(`Menus ${tag}`, [
+    `First ${tag}`,
+    `Second ${tag}`,
+  ]);
+  await page.goto(`/threads/${threadId}`);
+  await waitForHydration(page);
+  const more = (text: string) =>
+    article(page, text).getByRole("button", {
+      name: "More actions",
+      includeHidden: true,
+    });
+  const menu = page.getByRole("menu");
+
+  await more(`First ${tag}`).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await more(`Second ${tag}`).evaluate((button: HTMLElement) => {
+    button.click();
+  });
+  await expect(more(`Second ${tag}`)).toHaveAttribute("aria-expanded", "true");
+  await expect(menu).toHaveCount(1);
+  await expect(
+    menu.locator(":focus").or(menu.and(page.locator(":focus"))),
+  ).toHaveCount(1);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+
+  const info = page.getByRole("dialog").filter({ hasText: /info/iu });
+  await expect(info).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(info).toBeHidden();
+  await expect(
+    isPhone(page) ? article(page, `Second ${tag}`) : more(`Second ${tag}`),
+  ).toBeFocused();
+});
+
 test.describe("Move message", () => {
   test("cancelling keeps the draft and the reading position", async ({
     page,
@@ -114,11 +154,13 @@ test.describe("Move message", () => {
     const { button, dialog } = await openMove(page, `Topic ${tag}`);
     await expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
     await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
-    await dialog.evaluate((element) =>
-      Promise.all(
-        element.getAnimations({ subtree: true }).map((item) => item.finished),
-      ),
-    );
+    await expect
+      .poll(() =>
+        dialog.evaluate(
+          (element) => element.getAnimations({ subtree: true }).length,
+        ),
+      )
+      .toBe(0);
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 

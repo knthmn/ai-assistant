@@ -8,6 +8,7 @@ import {
   focusLocation,
   focusStep,
   insertMessage,
+  keepUnchangedMessages,
   markRead,
   messageGroups,
   placeMessages,
@@ -42,6 +43,27 @@ function thread(...pages: string[][]): ThreadData {
     pageParams: pages.map(() => undefined),
   };
 }
+
+describe("keepUnchangedMessages", () => {
+  it("keeps the same object for a message that a refetch did not change", () => {
+    const previous = thread(["2", "1"]);
+    const read = { ...message("1"), readAt: new Date(1) };
+    const next: ThreadData = {
+      pages: [
+        { messages: [message("3"), message("2")], hasMore: true },
+        { messages: [read], hasMore: false },
+      ],
+      pageParams: [undefined, "2"],
+    };
+
+    const result = threadMessages(keepUnchangedMessages(previous, next));
+    const before = threadMessages(previous);
+
+    expect(result).toEqual(threadMessages(next));
+    expect(result[1]).toBe(before[1]);
+    expect(result[0]).not.toBe(before[0]);
+  });
+});
 
 describe("insertMessage", () => {
   it("adds a message to the newest page in id order", () => {
