@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import type { ChatSignal, Cradle } from "@/server/cradle";
 import { linkPreviewTable } from "@/server/database/linkPreview.schema";
 import { messageTable } from "@/server/database/message.schema";
+import { messageLinkTable } from "@/server/database/messageLink.schema";
 import {
   LINK_PREVIEW_CONCURRENCY,
   LinkPreviewService,
@@ -245,6 +246,53 @@ describe("LinkPreviewService", () => {
     message.list({ thread: "main", limit: 5 });
     await linkPreview.idle();
     expect(http).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs a message change when a preview is fetched or attached", async () => {
+    const { database, linkPreview, message } = getContainer().cradle;
+    const url = "https://example.com/post";
+    routes.set(url, page(url, "<title>A post</title>"));
+    const sent = append(url);
+    const beforeFetch = message.revision();
+    await linkPreview.idle();
+
+    expect(message.changesAfter(beforeFetch, 10).messages).toMatchObject([
+      { id: sent.id, linkCard: { preview: { title: "A post" } } },
+    ]);
+
+    database
+      .update(messageLinkTable)
+      .set({ previewId: null })
+      .where(eq(messageLinkTable.messageId, sent.id))
+      .run();
+    const beforeAttach = message.revision();
+    linkPreview.attach([sent.id]);
+
+    expect(message.changesAfter(beforeAttach, 10).messages).toMatchObject([
+      { id: sent.id, linkCard: { preview: { title: "A post" } } },
+    ]);
+    const afterAttach = message.revision();
+    linkPreview.attach([sent.id]);
+    expect(message.revision()).toBe(afterAttach);
+  });
+
+  it("logs a message change when a failed preview is retried", async () => {
+    const { database, linkPreview, message } = getContainer().cradle;
+    const sent = append("https://example.com/missing");
+    await linkPreview.idle();
+    database
+      .update(linkPreviewTable)
+      .set({ fetchedAt: new Date(0) })
+      .where(eq(linkPreviewTable.status, "failed"))
+      .run();
+    const before = message.revision();
+
+    linkPreview.attach([sent.id]);
+
+    expect(message.changesAfter(before, 10).messages).toMatchObject([
+      { id: sent.id },
+    ]);
+    await linkPreview.idle();
   });
 
   it("does not refetch a ready preview", async () => {

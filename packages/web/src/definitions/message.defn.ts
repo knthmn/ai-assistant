@@ -100,6 +100,17 @@ export const MessagePageDto = z.object({
 });
 export type MessagePageDto = z.infer<typeof MessagePageDto>;
 
+export const MessageHistoryQuery = z.object({
+  before: z.uuid().toLowerCase().optional(),
+  limit: z.number().int().min(1).max(500).default(200),
+});
+export type MessageHistoryQuery = z.infer<typeof MessageHistoryQuery>;
+
+export const MessageHistoryPageDto = MessagePageDto.extend({
+  revision: z.number().int().nonnegative(),
+});
+export type MessageHistoryPageDto = z.infer<typeof MessageHistoryPageDto>;
+
 export const MESSAGE_SEARCH_LIMIT = 500;
 export const MESSAGE_SEARCH_MAX_LENGTH = 200;
 
@@ -132,17 +143,24 @@ export type AgentStatus = z.infer<typeof AgentStatus>;
 export const MessageReadDto = z.object({ id: z.uuid(), readAt: z.date() });
 export type MessageReadDto = z.infer<typeof MessageReadDto>;
 
+const ChatStatusEventDto = AgentStatus.extend({ type: z.literal("status") });
+const ChatReplyFailedEventDto = z.object({
+  type: z.literal("replyFailed"),
+  messageId: z.uuid(),
+});
+const ChatThreadsEventDto = z.object({
+  type: z.literal("threads"),
+  threads: z.array(ThreadSummaryDto),
+  mainUnread: z.boolean(),
+  mainReadUpToId: z.uuid().nullable(),
+});
+
 export const ChatEventDto = z.discriminatedUnion("type", [
   z.object({ type: z.literal("message"), message: MessageDto }),
-  AgentStatus.extend({ type: z.literal("status") }),
-  z.object({ type: z.literal("replyFailed"), messageId: z.uuid() }),
+  ChatStatusEventDto,
+  ChatReplyFailedEventDto,
   z.object({ type: z.literal("read"), messages: z.array(MessageReadDto) }),
-  z.object({
-    type: z.literal("threads"),
-    threads: z.array(ThreadSummaryDto),
-    mainUnread: z.boolean(),
-    mainReadUpToId: z.uuid().nullable(),
-  }),
+  ChatThreadsEventDto,
   z.object({ type: z.literal("updated"), message: MessageDto }),
   z.object({
     type: z.literal("moved"),
@@ -163,6 +181,24 @@ export const ChatEventDto = z.discriminatedUnion("type", [
   }),
 ]);
 export type ChatEventDto = z.infer<typeof ChatEventDto>;
+
+export const ChatChangesInput = z.object({
+  since: z.number().int().nonnegative(),
+});
+export type ChatChangesInput = z.infer<typeof ChatChangesInput>;
+
+export const ChatChangeEventDto = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("messages"),
+    messages: z.array(MessageDto),
+    revision: z.number().int().positive(),
+  }),
+  z.object({ type: z.literal("reset") }),
+  ChatThreadsEventDto,
+  ChatStatusEventDto,
+  ChatReplyFailedEventDto,
+]);
+export type ChatChangeEventDto = z.infer<typeof ChatChangeEventDto>;
 
 export const ChatSummaryDto = z.object({
   mainUnread: z.boolean(),

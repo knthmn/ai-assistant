@@ -7,7 +7,7 @@ import { chatMainTable } from "./chatMain.schema";
 import { chatThreadTable } from "./chatThread.schema";
 import { linkPreviewTable } from "./linkPreview.schema";
 import { memoryTable } from "./memory.schema";
-import { messageTable } from "./message.schema";
+import { messageChangeTable, messageTable } from "./message.schema";
 import {
   messageLinkBackfillTable,
   messageLinkTable,
@@ -38,6 +38,7 @@ export const schema = {
   linkPreview: linkPreviewTable,
   memory: memoryTable,
   message: messageTable,
+  messageChange: messageChangeTable,
   messageLink: messageLinkTable,
   messageLinkBackfill: messageLinkBackfillTable,
   oauthAccount: oauthAccountTable,
