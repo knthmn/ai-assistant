@@ -26,6 +26,7 @@ A sign-in lasts {{auth.sessionLifetime}} and is renewed while you use the app. `
 - Leaks of the database. The server stores only hashes of session tokens and setup links.
 - Leaks of setup links. A link works once and only for {{auth.setupLinkLifetime}}. Its token is in the URL fragment, so it does not reach server or proxy logs.
 - Cross-site request forgery. The session cookie is `SameSite=Strict`, and procedure calls need a CSRF header.
+- Session cookies planted by another subdomain. When `ORIGIN` is https, the cookie has the `__Host-` prefix, so browsers accept it only from the app's own host.
 - A lost device, after you run `passkey:revoke --passkeys` and add new passkeys.
 
 ### What it does not protect against

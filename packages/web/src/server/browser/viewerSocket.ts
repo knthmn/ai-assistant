@@ -102,7 +102,7 @@ export function createViewerSocketHooks(options: {
 
     open(peer) {
       const cradle = options.cradle();
-      const token = readSessionToken(peer.request.headers);
+      const token = readSessionToken(peer.request.headers, cradle.appOrigin);
       const connection: Connection = {
         upstream: undefined,
         queue: [],

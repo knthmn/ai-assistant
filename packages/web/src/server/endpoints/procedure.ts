@@ -48,7 +48,7 @@ export function resolveSession(context: {
   cradle: Cradle;
   resHeaders?: Headers;
 }): Session | null {
-  const token = readSessionToken(context.headers);
+  const token = readSessionToken(context.headers, context.cradle.appOrigin);
   const session = token === null ? null : context.cradle.auth.getSession(token);
   if (session?.renewed === true) {
     context.resHeaders?.append(
