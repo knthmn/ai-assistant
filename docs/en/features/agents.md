@@ -10,9 +10,9 @@ The assistant hands most of its work to agents and keeps answering in the chat. 
 
 ## How to use it
 
-You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done." When the assistant gives an agent work that you wait for, it tells you in one short message.
+You do not need to do anything. The assistant decides when to use an agent. You can ask for one, for example "Research this in the background and tell me when you are done." The chat with your request shows the agent while it works; by default, the assistant sends no message that it started one.
 
-A thread shows the agents that work for it (see [Live status](#live-status)). No chat shows the other agents; ask the assistant what they do.
+The main chat and each thread show the agents that work on requests made there (see [Live status](#live-status)). No chat shows the other agents, such as those that do scheduled work; ask the assistant what they do.
 
 ## How it works
 
@@ -28,7 +28,7 @@ The assistant manages agents with the `agent` tool:
 
 ## Live status
 
-The app keeps a live status of each working agent. A [thread](threads.md) shows the agents that work for it below its messages, each with its title, current step and detail. When an agent finishes or fails, its report can wait until the assistant is free. Its row then says "Result on its way" until the assistant replies in that thread, or has read the report and finished without a reply there. If the agent gets new work in the meantime, the waiting result keeps its own row. When an agent stops without a report, such as after `cancel`, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. The chat does not show agents without a thread; ask the assistant about them.
+The app keeps a live status of each working agent. The main chat and each [thread](threads.md) show the agents that work on requests made there below the messages, each with its title, current step and detail. When an agent finishes or fails, its report can wait until the assistant is free. Its row then says "Result on its way" until the assistant replies in that chat, or has read the report and finished without a reply there. If the assistant replies but continues the work itself, "Assistant is working…" takes over (see [Chat](chat.md)). If the agent gets new work in the meantime, the waiting result keeps its own row. When an agent stops without a report, such as after `cancel`, its row says "No longer working" for about 5 seconds, or longer while the pointer is on the list. No chat shows agents that work without a chat; ask the assistant about them.
 
 - **Title:** a short label of the task, such as "Comparing flights to Tokyo", that the assistant gives with `start`, `send` or `interrupt`. Without one, the status shows the first line of the agent's first task.
 - **Steps:** the actions that the agent names with an optional `step` field on its tool calls, such as "Checking prices on Skyscanner". The status shows the current step, how long it has run, and up to {{agents.stepsShown}} steps in total.
@@ -38,11 +38,12 @@ Subagents have no live status. While one runs, the agent's detail names it.
 
 ### Thread of the work
 
-Work belongs to a [thread](threads.md) only when it is used to respond to your message there. The assistant decides this each time it starts an agent or gives it new instructions. Other work has no thread, such as a scheduled check or a request in main.
+Work belongs to the chat with your message that it answers: main or a [thread](threads.md). The assistant sets this each time it starts an agent or gives it new instructions. Work that you did not ask for in a message has no chat, such as a scheduled check.
 
 - **You ask about scheduled work in a thread while it runs:** when your message gives the agent new instructions, its work moves to that thread. The same agent continues. If the assistant only answers you from `status` or `peek`, the work does not move.
-- **New instructions without a thread:** while the agent works for a thread, its work stays there until it finishes.
-- **The next work** gets its own thread, or none. An agent does not keep the thread of its earlier work.
+- **New instructions without a chat:** while the agent works for main or a thread, its work stays there until it finishes.
+- **Follow-up work after a report:** when the assistant handles an agent's report and gives that agent more work, the work stays in the chat of the report, unless the assistant names another chat. Work without a chat stays without one.
+- **Other new work** gets its own chat, or none. An agent does not keep the chat of its earlier work.
 
 ## Interrupts
 

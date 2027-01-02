@@ -125,6 +125,7 @@ export type ChatStreamInput = z.infer<typeof ChatStreamInput>;
 
 export const AgentStatus = z.object({
   working: z.boolean(),
+  assistantChats: z.array(ThreadRef),
   agents: z.array(AgentLiveStatusDto).nullable(),
 });
 export type AgentStatus = z.infer<typeof AgentStatus>;

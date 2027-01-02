@@ -667,7 +667,13 @@ export function ChatPane({
               onLatestSeen={setSeenId}
               unreadAfter={unreadDivider.unreadAfter}
               label={inPanel ? t`Thread messages` : undefined}
-              threadId={view.kind === "thread" ? view.id : null}
+              chat={
+                view.kind === "main"
+                  ? MAIN_THREAD
+                  : view.kind === "thread"
+                    ? view.id
+                    : undefined
+              }
             />
           )}
           <div

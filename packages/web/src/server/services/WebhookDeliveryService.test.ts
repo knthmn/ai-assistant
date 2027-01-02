@@ -128,6 +128,7 @@ describe("WebhookDeliveryService with the agent", () => {
           text: "Someone pushed to main",
           thread: "main",
           level: "normal",
+          status: "done",
         }),
         { stopReason: "toolUse" },
       ),
@@ -166,6 +167,7 @@ describe("WebhookDeliveryService with the agent", () => {
           text: "Hi",
           thread: "main",
           level: "normal",
+          status: "done",
         }),
         {
           stopReason: "toolUse",

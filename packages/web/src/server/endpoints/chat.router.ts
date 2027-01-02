@@ -297,6 +297,7 @@ export const chatRouter = {
               from: event.from,
               to: event.to,
             } as const;
+            yield status();
           } else {
             yield event;
           }

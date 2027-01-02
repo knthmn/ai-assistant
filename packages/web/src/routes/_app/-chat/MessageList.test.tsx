@@ -103,6 +103,7 @@ function message(id: string, author: MessageDto["author"]): MessageDto {
   };
 }
 
+const THREAD_ID = "01900002-0000-7000-8000-0000000000b3";
 const messages = [message("0001", "user"), message("0002", "assistant")];
 
 function renderList(
@@ -155,32 +156,16 @@ describe("MessageList", () => {
   });
 
   it.each<[string, boolean, Partial<ComponentProps<typeof MessageList>>]>([
-    ["the user wrote last", true, { messages: [message("0001", "user")] }],
-    ["the assistant wrote last", false, {}],
-    [
-      "a message is being sent",
-      true,
-      {
-        pending: [
-          {
-            clientKey: "k",
-            thread: "main",
-            text: "Next",
-            files: [],
-            replyTo: null,
-            state: "sending",
-          },
-        ],
-      },
-    ],
-    [
-      "the reply failed",
-      false,
-      { messages: [message("0001", "user")], replyFailed: true },
-    ],
+    ["it works for the chat after a partial answer", true, { chat: "main" }],
+    ["it works for another chat", false, { chat: THREAD_ID }],
+    ["the list is no chat", false, {}],
   ])("shows the working assistant when %s: %s", (_case, shown, extra) => {
     act(() => {
-      receiveLiveStatus({ working: true, agents: [] });
+      receiveLiveStatus({
+        working: true,
+        assistantChats: ["main"],
+        agents: [],
+      });
     });
     try {
       renderList(undefined, vi.fn(), extra);
@@ -191,6 +176,46 @@ describe("MessageList", () => {
       act(clearLiveStatus);
     }
   });
+
+  it.each([
+    ["older", false, 1],
+    ["newer", true, -1],
+  ])(
+    "with an agent row and an %s user message, shows the assistant: %s",
+    (_case, shown, offset) => {
+      const asked = message("0001", "user");
+      act(() => {
+        receiveLiveStatus({
+          working: true,
+          assistantChats: ["main"],
+          agents: [
+            {
+              id: "flights",
+              name: "flights",
+              chat: "main",
+              title: "Comparing flights",
+              step: null,
+              detail: null,
+              startedAt: new Date(asked.createdAt.getTime() + offset),
+              reporting: false,
+            },
+          ],
+        });
+      });
+      try {
+        renderList(undefined, vi.fn(), {
+          chat: "main",
+          messages: [asked, message("0002", "assistant")],
+        });
+        expect(screen.getByText("Comparing flights")).toBeInTheDocument();
+        expect(screen.queryAllByText("Assistant is working…")).toHaveLength(
+          shown ? 1 : 0,
+        );
+      } finally {
+        act(clearLiveStatus);
+      }
+    },
+  );
 
   it("scrolls to and briefly highlights the focused message", () => {
     const onFocused = vi.fn();

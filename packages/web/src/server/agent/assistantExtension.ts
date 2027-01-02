@@ -23,6 +23,12 @@ import {
 } from "@/definitions/message.defn";
 import { MAIN_THREAD, type ThreadSummaryDto } from "@/definitions/thread.defn";
 import { REPLY_REMINDER } from "@/server/agent/agentState";
+import {
+  REPLY_TOOL_NAME,
+  type ReplyDetails,
+  type ReplyStatus,
+  replyStatuses,
+} from "@/server/agent/chatWork";
 import { describeDuration } from "@/server/agent/describeDuration";
 import type { EnvFileError } from "@/server/agent/envFiles";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
@@ -41,6 +47,7 @@ export const REPLY_TO_NOT_FOUND_TEXT =
 export type AssistantReply = {
   level: MessageLevel;
   thread: string;
+  status: ReplyStatus;
   text: string;
   sourceId: string;
   files: readonly string[];
@@ -61,13 +68,13 @@ export function createAssistantExtension(deps: {
     reply: AssistantReply,
     env: ExecutionEnv | undefined,
     context: Context,
-  ) => Promise<Result<{ id: string }, ReplyError>>;
+  ) => Promise<Result<{ id: string; closes: string[] }, ReplyError>>;
   editMessage: (
     edit: MessageEdit,
   ) => Result<{ changed: boolean }, MessageEditError>;
 }): Extension {
   const addMessage = defineTool({
-    name: "add_message",
+    name: REPLY_TOOL_NAME,
     description: `Send a chat message to the user. This is the only way the user sees your reply. You can call it several times in a run. The level changes only the notification: attention is urgent, normal is not. A message in an archived thread unarchives it. For ${EDIT_WINDOW_TEXT} after sending, you can correct its text with edit_message.`,
     parameters: Type.Object({
       level: Type.Union(messageLevels.map((level) => Type.Literal(level))),
@@ -75,6 +82,13 @@ export function createAssistantExtension(deps: {
         minLength: 1,
         description: `Where to send the message: "${MAIN_THREAD}" or a thread ID.`,
       }),
+      status: Type.Union(
+        replyStatuses.map((status) => Type.Literal(status)),
+        {
+          description:
+            "Your own work for the chat in thread after this message. done: you have nothing left to do there now, also when only agents continue. working: you continue this work yourself in this turn. The chat shows that you are working until you send a message there with done, or your turn ends.",
+        },
+      ),
       text: Type.String({
         minLength: 1,
         maxLength: MESSAGE_TEXT_MAX_LENGTH,
@@ -103,6 +117,7 @@ export function createAssistantExtension(deps: {
         {
           level: args.level,
           thread: args.thread,
+          status: args.status,
           text: args.text,
           sourceId: await toolSourceId(api, "tool", context),
           files,
@@ -122,7 +137,13 @@ export function createAssistantExtension(deps: {
           isError: true,
         };
       }
+      const details: ReplyDetails = {
+        messageId: result.value.id,
+        status: args.status,
+        closes: result.value.closes,
+      };
       return {
+        details,
         output: [
           {
             type: "text",

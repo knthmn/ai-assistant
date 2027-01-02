@@ -29,6 +29,7 @@ import type { Logger } from "pino";
 import { Type } from "typebox";
 
 import { ModelTier } from "@/definitions/models.defn";
+import { MAIN_THREAD, type ThreadRef } from "@/definitions/thread.defn";
 import { ACTIVITY_EXTENSION_NAME } from "@/server/agent/activityExtension";
 import { failedReplyNotice } from "@/server/agent/agentHarness";
 import {
@@ -36,12 +37,13 @@ import {
   AgentsDoc,
   agentTitle,
   currentThread,
+  type WaitingReport,
 } from "@/server/agent/agentRegistry";
-import { REPLY_TOOL_NAME } from "@/server/agent/agentState";
 import {
   ASSISTANT_EXTENSION_NAME,
   answerText,
 } from "@/server/agent/assistantExtension";
+import { REPLY_TOOL_NAME } from "@/server/agent/chatWork";
 import { formatLocalTime } from "@/server/agent/formatLocalTime";
 import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { KEEP_AWAKE_EXTENSION_NAME } from "@/server/agent/keepAwakeExtension";
@@ -52,10 +54,10 @@ import {
 } from "@/server/agent/liveStatusExtension";
 import { type Redactor, redactJson } from "@/server/agent/redaction";
 import {
+  AGENT_THREAD_DESCRIPTION,
+  AGENT_THREAD_NOT_FOUND_TEXT,
   NO_THREAD,
-  parseWorkThread,
-  WORK_THREAD_DESCRIPTION,
-  WORK_THREAD_NOT_FOUND_TEXT,
+  parseAgentThread,
 } from "@/server/agent/threadLabel";
 import { THREADS_EXTENSION_NAME } from "@/server/agent/threadsExtension";
 import { TIMERS_EXTENSION_NAME } from "@/server/agent/timersExtension";
@@ -405,7 +407,7 @@ async function endReport(
   }
 }
 
-async function endAnsweredReports(
+async function markAnsweredReports(
   tx: Tx,
   conversationId: ConversationId,
   threadId: string,
@@ -414,14 +416,31 @@ async function endAnsweredReports(
   const waiting = agents.flatMap((agent) => agent.waitingReports ?? []);
   for (const report of waiting) {
     if (report.threadId !== threadId) continue;
-    const submission = await tx.submissionByRequest(
-      conversationId,
-      reportRequestId(report.reporter),
-    );
-    if (submission !== undefined && submission.status !== "queued") {
-      await endReport(tx, conversationId, report.reporter);
-    }
+    if (await reportRead(tx, conversationId, report)) report.answered = true;
   }
+}
+
+async function reportRead(
+  tx: Tx,
+  conversationId: ConversationId,
+  report: WaitingReport,
+): Promise<boolean> {
+  const submission = await tx.submissionByRequest(
+    conversationId,
+    reportRequestId(report.reporter),
+  );
+  return submission?.status === "placed";
+}
+
+async function handledReport(
+  tx: Tx,
+  conversationId: ConversationId,
+  agent: AgentRecord,
+): Promise<WaitingReport | undefined> {
+  for (const report of (agent.waitingReports ?? []).toReversed()) {
+    if (await reportRead(tx, conversationId, report)) return report;
+  }
+  return undefined;
 }
 
 function withReportReplies<T extends ToolRegistration>(
@@ -437,7 +456,7 @@ function withReportReplies<T extends ToolRegistration>(
       try {
         await api.commit(
           (tx) =>
-            endAnsweredReports(tx, api.conversationId, thread.toLowerCase()),
+            markAnsweredReports(tx, api.conversationId, thread.toLowerCase()),
           context,
         );
         onChange?.();
@@ -544,7 +563,7 @@ export function createAgentsExtension(deps: AgentToolDeps) {
       thread: Type.Optional(
         Type.String({
           minLength: 1,
-          description: `Required for start, send, interrupt and thread. ${WORK_THREAD_DESCRIPTION} It decides only where the user sees the agent's live status.`,
+          description: `Required for start, send, interrupt and thread. ${AGENT_THREAD_DESCRIPTION} It decides only where the user sees the agent's live status.`,
         }),
       ),
       message: Type.Optional(
@@ -695,11 +714,18 @@ export function createAgentsExtension(deps: AgentToolDeps) {
       if (action !== "start" && existing === undefined) {
         return failure(`No agent named ${name}. Use start.`);
       }
-      if (args.thread === undefined) {
-        return failure(`${action} needs a thread. ${WORK_THREAD_DESCRIPTION}`);
+      const needsThread = `${action} needs a thread. ${AGENT_THREAD_DESCRIPTION}`;
+      if (
+        args.thread === undefined &&
+        (action === "start" || action === "thread")
+      ) {
+        return failure(needsThread);
       }
-      const threadId = parseWorkThread(args.thread, deps.threads.exists);
-      if (threadId === undefined) return failure(WORK_THREAD_NOT_FOUND_TEXT);
+      const threadId =
+        args.thread === undefined
+          ? null
+          : parseAgentThread(args.thread, deps.threads.exists);
+      if (threadId === undefined) return failure(AGENT_THREAD_NOT_FOUND_TEXT);
       if (message === undefined) {
         await api.commit(async (tx) => {
           const state = await tx.doc(AgentsDoc, api.conversationId);
@@ -731,6 +757,13 @@ export function createAgentsExtension(deps: AgentToolDeps) {
       const outcome = await api.commit(async (tx) => {
         const state = await tx.doc(AgentsDoc, api.conversationId);
         let agent = state.agents.find((entry) => entry.name === name);
+        const handled =
+          agent === undefined || threadId !== null
+            ? undefined
+            : await handledReport(tx, api.conversationId, agent);
+        if (args.thread === undefined && handled === undefined) {
+          return "noThread" as const;
+        }
         const pending =
           agent?.lastReporter !== undefined &&
           (await undelivered(tx, agent.conversationId, agent.lastReporter))
@@ -774,7 +807,7 @@ export function createAgentsExtension(deps: AgentToolDeps) {
         } else if (agent !== undefined) {
           if (tier !== undefined) agent.tier = tier;
           if (title !== undefined) agent.title = title;
-          await setWorkThread(tx, agent, threadId);
+          await setWorkThread(tx, agent, threadId, handled?.threadId ?? null);
           if (
             agent.lastReporter === undefined ||
             !(await delivering(tx, agent.lastReporter))
@@ -799,10 +832,8 @@ export function createAgentsExtension(deps: AgentToolDeps) {
         if (interrupts) agent.interruptedBy = reporterId;
         return {
           status: interrupts && pending !== undefined ? "pending" : "ok",
-          kept:
-            threadId === null && agent.threadUntil !== undefined
-              ? (agent.threadId ?? null)
-              : null,
+          kept: threadId === null ? (agent.threadId ?? null) : null,
+          untilFinished: agent.threadUntil !== undefined,
         } as const;
       }, context);
       if (typeof outcome !== "string") deps.onChange?.();
@@ -810,11 +841,15 @@ export function createAgentsExtension(deps: AgentToolDeps) {
       const kept =
         typeof outcome === "string" || outcome.kept === null
           ? ""
-          : ` Its current work stays in the thread ${deps.threads.label(outcome.kept)} until it finishes; use the thread action to change it now.`;
+          : outcome.untilFinished
+            ? ` Its current work stays in the thread ${describeThread(outcome.kept, deps.threads.label)} until it finishes; use the thread action to change it now.`
+            : ` Its work stays in the thread ${describeThread(outcome.kept, deps.threads.label)}, as its report; use the thread action to change it.`;
 
       switch (status) {
         case "noTier":
           return failure("start needs a tier.");
+        case "noThread":
+          return failure(needsThread);
         case "taken":
           return failure(
             `An agent named ${name} already exists. Use send, or choose another name.`,
@@ -1141,7 +1176,10 @@ async function delivering(tx: Tx, reporter: TaskId): Promise<boolean> {
   return (task.state.checkpoint as ReporterState).phase === "deliver";
 }
 
-async function threadNow(tx: Tx, agent: AgentRecord): Promise<string | null> {
+async function threadNow(
+  tx: Tx,
+  agent: AgentRecord,
+): Promise<ThreadRef | null> {
   const held =
     agent.threadUntil !== undefined &&
     (await delivering(tx, agent.threadUntil));
@@ -1151,19 +1189,22 @@ async function threadNow(tx: Tx, agent: AgentRecord): Promise<string | null> {
 async function setWorkThread(
   tx: Tx,
   agent: AgentRecord,
-  threadId: string | null,
+  threadId: ThreadRef | null,
+  reportThreadId: ThreadRef | null,
 ) {
   const { lastReporter } = agent;
+  const current = await threadNow(tx, agent);
   if (
     threadId === null &&
     lastReporter !== undefined &&
-    (await threadNow(tx, agent)) !== null &&
+    current !== null &&
+    current !== reportThreadId &&
     (await delivering(tx, lastReporter))
   ) {
     agent.threadUntil ??= lastReporter;
     return;
   }
-  agent.threadId = threadId;
+  agent.threadId = threadId ?? reportThreadId;
   delete agent.threadUntil;
 }
 
@@ -1171,7 +1212,8 @@ function describeThread(
   threadId: string | null,
   label: (id: string) => string,
 ): string {
-  return threadId === null ? NO_THREAD : label(threadId);
+  if (threadId === null) return NO_THREAD;
+  return threadId === MAIN_THREAD ? MAIN_THREAD : label(threadId);
 }
 
 async function undelivered(

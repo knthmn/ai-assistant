@@ -12,7 +12,7 @@ The assistant records the work it did in Monitoring > Activity, separate from th
 
 Monitoring opens on **Overview**. It shows:
 
-- Now: what the assistant and each agent are doing, with the task, the current step, the tool activity, a link to the [thread](threads.md) and the start time. An agent whose work belongs to no thread shows "No thread". This includes work you asked for in Main chat. A [waiting result](agents.md) appears separately as "Result on its way" and does not count as current work.
+- Now: what the assistant and each agent are doing, with the task, the current step, the tool activity, a link to Main chat or the [thread](threads.md) that the work belongs to, and the start time. An agent whose work you did not ask for in a message, such as a scheduled check, shows "No thread". A [waiting result](agents.md) appears separately as "Result on its way" and does not count as current work.
 - Warnings and failures, last 7 days: how many there are, and the newest five.
 - Latest work: the newest five entries for completed work.
 

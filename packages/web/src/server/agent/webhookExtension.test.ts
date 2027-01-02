@@ -178,6 +178,7 @@ describe("webhook tool", () => {
             text: "ok",
             thread: "main",
             level: "normal",
+            status: "done",
           }),
           { stopReason: "toolUse" },
         );

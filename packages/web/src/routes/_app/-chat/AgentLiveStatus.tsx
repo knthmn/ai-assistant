@@ -8,6 +8,7 @@ import type {
   AgentDetailDto,
   AgentLiveStatusDto,
 } from "@/definitions/agentStatus.defn";
+import { MAIN_THREAD, type ThreadRef } from "@/definitions/thread.defn";
 import { useAgo } from "@/lib/useAgo";
 import { useFullTime } from "@/lib/useFullTime";
 
@@ -40,8 +41,8 @@ export function useWorkingThreads(): ReadonlySet<string> {
       new Set(
         connection === "lost"
           ? []
-          : agents.flatMap(({ threadId }) =>
-              threadId === null ? [] : [threadId],
+          : agents.flatMap(({ chat }) =>
+              chat === null || chat === MAIN_THREAD ? [] : [chat],
             ),
       ),
     [connection, agents],
@@ -165,7 +166,7 @@ function AgentOrigin({ agent }: { agent: AgentLiveStatusDto }) {
   const fullTime = useFullTime();
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs/5 text-muted-foreground">
-      <ThreadPlace threadId={agent.threadId} link />
+      <ThreadPlace threadId={agent.chat} link />
       <time
         dateTime={agent.startedAt.toISOString()}
         title={fullTime(agent.startedAt)}
@@ -362,24 +363,32 @@ export function LiveStatusLost({
 }
 
 export function ChatLiveStatus({
-  threadId,
-  awaitingReply,
+  chat,
+  lastUserMessageAt,
   onRetry,
 }: {
-  threadId: string | null;
-  awaitingReply: boolean;
+  chat: ThreadRef | undefined;
+  lastUserMessageAt: Date | undefined;
   onRetry?: (() => void) | undefined;
 }) {
   const { t } = useLingui();
   const status = useLiveStatus();
   const rows = useMemo(
     () =>
-      threadId === null
+      chat === undefined
         ? []
-        : agentRows(status, (agent) => agent.threadId === threadId),
-    [status, threadId],
+        : agentRows(status, (agent) => agent.chat === chat),
+    [status, chat],
   );
-  const assistant = status.working && awaitingReply;
+  const assistant =
+    chat !== undefined &&
+    status.assistantChats.includes(chat) &&
+    rows.every(
+      ({ agent, stopped }) =>
+        stopped ||
+        (lastUserMessageAt !== undefined &&
+          lastUserMessageAt > agent.startedAt),
+    );
   return (
     <>
       <AgentChanges rows={rows} />

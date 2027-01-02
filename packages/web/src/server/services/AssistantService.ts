@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, type Extension } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
@@ -9,7 +11,7 @@ import {
 import { err, ok, type Result } from "neverthrow";
 
 import { type AgentStatus, type MessageDto } from "@/definitions/message.defn";
-import { MAIN_THREAD } from "@/definitions/thread.defn";
+import { MAIN_THREAD, type ThreadRef } from "@/definitions/thread.defn";
 import { createActivityExtension } from "@/server/agent/activityExtension";
 import {
   createAgentsExtension,
@@ -26,6 +28,13 @@ import {
   REPLY_TO_NOT_FOUND_TEXT,
   type ReplyError,
 } from "@/server/agent/assistantExtension";
+import {
+  CHAT_USER_ENTRY_KIND,
+  type ChatWork,
+  chatsOf,
+  openChatWork,
+  type ReplyStatus,
+} from "@/server/agent/chatWork";
 import { createCompactionLogExtension } from "@/server/agent/compactionLogExtension";
 import { createConnectionExtension } from "@/server/agent/connectionExtension";
 import { createCoreExtension } from "@/server/agent/coreExtension";
@@ -71,6 +80,9 @@ export class AssistantService {
   #started: Promise<void> | undefined;
   #isStarted = false;
   #working = false;
+  #chatWork: readonly ChatWork[] = [];
+  #submitting = new Set<string>();
+  #workingReplies = new Set<string>();
   #watchingAgents = false;
   #lastPlaced: string | undefined;
   #watchingSandbox = false;
@@ -161,8 +173,11 @@ export class AssistantService {
           const state = this.deps.agent.state();
           return state.awaitingReply && !state.replyReminded;
         },
-        sendMessage: (reply, env, context) =>
-          this.sendReply(reply, env, context),
+        sendMessage: async (reply, env, context) =>
+          (await this.sendReply(reply, env, context)).map(({ id }) => ({
+            id,
+            closes: this.#closedBy(id, reply.status),
+          })),
         editMessage: (edit) => this.editReply(edit),
       }),
       createThreadsExtension({
@@ -260,7 +275,7 @@ export class AssistantService {
   }
 
   public async sendReply(
-    reply: AssistantReply,
+    reply: Omit<AssistantReply, "status">,
     env: ExecutionEnv | undefined,
     context: Context,
   ): Promise<Result<{ id: string }, ReplyError>> {
@@ -342,10 +357,38 @@ export class AssistantService {
   public status(): AgentStatus {
     return {
       working: this.#working,
+      assistantChats: this.#assistantChats(),
       agents:
         this.deps.agentLiveStatus.list() ??
         (this.#started === undefined ? [] : null),
     };
+  }
+
+  #closedBy(replyId: string, status: ReplyStatus): string[] {
+    if (status === "working") {
+      this.#workingReplies.add(replyId);
+      return [];
+    }
+    const placed = new Set(this.deps.agent.placedChatMessageIds());
+    const read = this.deps.agent
+      .state()
+      .chatWork.filter(
+        (item) => item.type === "reply" || placed.has(item.messageId),
+      );
+    const open = [...new Set([...openChatWork(read), ...this.#workingReplies])];
+    const threadIds = this.deps.thread.threadIdsOf([replyId, ...open]);
+    return open.filter((id) => threadIds.get(id) === threadIds.get(replyId));
+  }
+
+  #assistantChats(): ThreadRef[] {
+    const placed = new Set(
+      this.#submitting.size === 0 ? [] : this.deps.agent.placedChatMessageIds(),
+    );
+    const open = [
+      ...openChatWork(this.#chatWork),
+      ...[...this.#submitting].filter((messageId) => !placed.has(messageId)),
+    ];
+    return chatsOf(open, this.deps.thread.threadIdsOf(open));
   }
 
   #onAgentState(state: AgentState, initial = false) {
@@ -360,9 +403,16 @@ export class AssistantService {
         );
       }
     }
-    if (state.working === this.#working) return;
+    if (
+      state.working === this.#working &&
+      isDeepStrictEqual(state.chatWork, this.#chatWork)
+    ) {
+      return;
+    }
     if (this.#working && !state.working) this.deps.watchDelivery.notify();
     this.#working = state.working;
+    if (!state.working) this.#workingReplies.clear();
+    this.#chatWork = state.chatWork;
     this.#publishStatus();
   }
 
@@ -372,6 +422,8 @@ export class AssistantService {
 
   public async replyTo(message: MessageDto): Promise<void> {
     const release = this.deps.sandbox.hold();
+    this.#submitting.add(message.id);
+    this.#publishStatus();
     try {
       await this.start();
       const reply = await this.deps.agent.submit({
@@ -384,7 +436,7 @@ export class AssistantService {
         ),
         requestId: message.id,
         whenBusy: USER_INPUT_WHEN_BUSY,
-        entry: { kind: "chat.user", data: { messageId: message.id } },
+        entry: { kind: CHAT_USER_ENTRY_KIND, data: { messageId: message.id } },
       });
       if (reply.status === "unanswered") {
         if (!this.#answered(message.id)) this.#publishReplyFailed(message.id);
@@ -410,6 +462,8 @@ export class AssistantService {
         "Could not submit the message to the agent",
       );
     } finally {
+      this.#submitting.delete(message.id);
+      this.#publishStatus();
       release();
     }
   }

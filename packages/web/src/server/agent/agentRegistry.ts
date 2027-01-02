@@ -6,12 +6,14 @@ import {
 } from "@earendil-works/pi-durable";
 
 import type { ModelTier } from "@/definitions/models.defn";
+import type { ThreadRef } from "@/definitions/thread.defn";
 
 export type WaitingReport = {
   reporter: TaskId;
-  threadId: string | null;
+  threadId: ThreadRef | null;
   title: string;
   startedAt: number;
+  answered?: boolean;
 };
 
 export type AgentRecord = {
@@ -21,7 +23,7 @@ export type AgentRecord = {
   oneOff?: boolean;
   firstTask?: string;
   title?: string;
-  threadId?: string | null;
+  threadId?: ThreadRef | null;
   threadUntil?: TaskId;
   lastSentAt?: number;
   workStartedAt?: number;
@@ -51,7 +53,7 @@ export function agentTitle(agent: AgentRecord): string {
 export function currentThread(
   agent: AgentRecord,
   isDelivering: (reporter: TaskId) => boolean,
-): string | null {
+): ThreadRef | null {
   if (agent.threadUntil !== undefined && !isDelivering(agent.threadUntil)) {
     return null;
   }

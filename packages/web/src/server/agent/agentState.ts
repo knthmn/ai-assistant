@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   ConversationId,
   ConversationView,
@@ -5,8 +7,18 @@ import type {
   TaskGraph,
 } from "@earendil-works/pi-durable";
 
+import {
+  CHAT_USER_ENTRY_KIND,
+  type ChatWork,
+  chatMessageId,
+  isReplyResult,
+  type PlacedChatWork,
+  placedChatWork,
+} from "@/server/agent/chatWork";
+
 export type AgentState = {
   working: boolean;
+  chatWork: readonly ChatWork[];
   lastPlacedChatMessageId: string | undefined;
   awaitingReply: boolean;
   replyReminded: boolean;
@@ -14,6 +26,7 @@ export type AgentState = {
 
 export const IDLE_AGENT_STATE: AgentState = {
   working: false,
+  chatWork: [],
   lastPlacedChatMessageId: undefined,
   awaitingReply: false,
   replyReminded: false,
@@ -22,8 +35,6 @@ export const IDLE_AGENT_STATE: AgentState = {
 export const REPLY_REMINDER =
   "[notice] You have not sent a message since the user's last message. If the user needs a reply, send it with add_message. If not, end your turn.";
 
-export const CHAT_USER_ENTRY_KIND = "chat.user";
-export const REPLY_TOOL_NAME = "add_message";
 const CONVERSATION_TASK_KINDS = new Set(["pi.generation", "pi.tool"]);
 
 type InboxItem = { mode: string };
@@ -43,24 +54,9 @@ export function workingConversations(graph: TaskGraph): Set<ConversationId> {
   );
 }
 
-function isReplyResult(entry: EntryRecord): boolean {
-  const [message] = entry.model ?? [];
-  return (
-    message?.role === "toolResult" &&
-    message.toolName === REPLY_TOOL_NAME &&
-    !message.isError
-  );
-}
-
 function isReplyReminder(entry: EntryRecord): boolean {
   const [message] = entry.model ?? [];
   return message?.role === "user" && message.content === REPLY_REMINDER;
-}
-
-function chatMessageId(entry: EntryRecord): string | undefined {
-  if (entry.kind !== CHAT_USER_ENTRY_KIND) return undefined;
-  const data = entry.data as { messageId?: unknown } | undefined;
-  return typeof data?.messageId === "string" ? data.messageId : undefined;
 }
 
 export type ChatProgress = Pick<
@@ -71,6 +67,7 @@ export type ChatProgress = Pick<
 export type ChatHistory = {
   progress: ChatProgress;
   placedIds: readonly string[];
+  work: readonly PlacedChatWork[];
   repliedAfter: boolean;
   remindedAfter: boolean;
 };
@@ -85,6 +82,7 @@ export const NO_CHAT_HISTORY: ChatHistory = {
     placed: false,
   },
   placedIds: [],
+  work: [],
   repliedAfter: false,
   remindedAfter: false,
 };
@@ -115,7 +113,12 @@ export function advanceChatHistory(
       progress = { ...progress, replyReminded: true };
     }
   }
-  return { ...history, progress, placedIds: limitPlaced(placedIds) };
+  return {
+    ...history,
+    progress,
+    placedIds: limitPlaced(placedIds),
+    work: [...history.work, ...entries.flatMap(placedChatWork)],
+  };
 }
 
 export function rewindChatHistory(
@@ -144,6 +147,10 @@ export function rewindChatHistory(
   return {
     progress,
     placedIds: limitPlaced([...older, ...history.placedIds]),
+    work: [
+      ...newestFirst.toReversed().flatMap(placedChatWork),
+      ...history.work,
+    ],
     repliedAfter,
     remindedAfter,
   };
@@ -154,6 +161,7 @@ export function sameAgentState(a: AgentState, b: AgentState): boolean {
     a.working === b.working &&
     a.lastPlacedChatMessageId === b.lastPlacedChatMessageId &&
     a.awaitingReply === b.awaitingReply &&
-    a.replyReminded === b.replyReminded
+    a.replyReminded === b.replyReminded &&
+    isDeepStrictEqual(a.chatWork, b.chatWork)
   );
 }

@@ -116,13 +116,14 @@ describe("AssistantService", () => {
     files?: string[],
     level: "normal" | "attention" = "normal",
     thread = "main",
+    status: "done" | "working" = "done",
   ) {
     return fauxAssistantMessage(
       fauxToolCall(
         "add_message",
         files === undefined
-          ? { text, thread, level }
-          : { text, thread, level, files },
+          ? { text, thread, level, status }
+          : { text, thread, level, files, status },
       ),
       { stopReason: "toolUse" },
     );
@@ -199,6 +200,119 @@ describe("AssistantService", () => {
         text: "Look now",
         files: [{ name: "report.txt", size: 10, mediaType: "text/plain" }],
       });
+    });
+  });
+
+  describe("work status", () => {
+    async function runTurn(
+      steps: ((ids: { asked: string; thread: string }) => {
+        text: string;
+        chat: string;
+        status: "done" | "working";
+      })[],
+      check: (ids: { asked: string; thread: string }) => Promise<void>,
+    ) {
+      const { message, thread, assistant } = getContainer().cradle;
+      const ids = {
+        asked: message.append({ author: "user", level: "normal", text: "Ask" })
+          .id,
+        thread: thread.create({ title: "Topic" }).id,
+      };
+      const asked = message.list({ limit: 1 }).messages[0];
+      if (asked === undefined) throw new Error("no message");
+      const gate = Promise.withResolvers<undefined>();
+      const waiting = Promise.withResolvers<undefined>();
+      faux.setResponses([
+        ...steps.map((step) => () => {
+          const { text, chat: target, status } = step(ids);
+          return addMessage(text, undefined, "normal", target, status);
+        }),
+        async () => {
+          waiting.resolve(undefined);
+          await gate.promise;
+          return fauxAssistantMessage("end");
+        },
+      ]);
+      const ended = assistant.replyTo(asked);
+      try {
+        await waiting.promise;
+        await check(ids);
+      } finally {
+        gate.resolve(undefined);
+        await ended;
+      }
+      await expect.poll(() => assistant.status().assistantChats).toEqual([]);
+    }
+
+    const chats = () => getContainer().cradle.assistant.status().assistantChats;
+    const working = () => getContainer().cradle.assistant.status().working;
+
+    it("keeps the chat after a partial answer and clears it after the last one", async () => {
+      await runTurn(
+        [() => ({ text: "Partial", chat: "main", status: "working" })],
+        async () => {
+          await expect.poll(chats).toEqual(["main"]);
+        },
+      );
+      await runTurn(
+        [
+          () => ({ text: "Partial", chat: "main", status: "working" }),
+          () => ({ text: "Done", chat: "main", status: "done" }),
+        ],
+        async () => {
+          await expect.poll(chats).toEqual([]);
+          expect(working()).toBe(true);
+        },
+      );
+    });
+
+    it("keeps main when the last reply is in another chat", async () => {
+      await runTurn(
+        [
+          () => ({ text: "Partial", chat: "main", status: "working" }),
+          ({ thread }) => ({ text: "Other", chat: thread, status: "done" }),
+        ],
+        async ({ thread }) => {
+          const { message } = getContainer().cradle;
+          expect(message.list({ limit: 1, thread }).messages).toMatchObject([
+            { text: "Other" },
+          ]);
+          await expect.poll(chats).toEqual(["main"]);
+        },
+      );
+    });
+
+    it("clears both chats when a topic with a partial answer moved before the last reply", async () => {
+      await runTurn(
+        [
+          () => ({ text: "Partial", chat: "main", status: "working" }),
+          ({ thread }) => {
+            const { message, thread: threads } = getContainer().cradle;
+            threads.move(
+              message.list({ limit: 2 }).messages.map(({ id }) => id),
+              thread,
+            );
+            expect(chats()).toEqual([thread]);
+            return { text: "Done", chat: thread, status: "done" };
+          },
+        ],
+        async () => {
+          await expect.poll(chats).toEqual([]);
+          expect(working()).toBe(true);
+        },
+      );
+    });
+
+    it("does not show finished work again when its message moves", async () => {
+      await runTurn(
+        [() => ({ text: "Done", chat: "main", status: "done" })],
+        async ({ asked, thread }) => {
+          await expect.poll(chats).toEqual([]);
+          getContainer().cradle.thread.move([asked], thread);
+          expect(chats()).toEqual([]);
+          expect(working()).toBe(true);
+        },
+      );
     });
   });
 
@@ -734,6 +848,7 @@ describe("AssistantService", () => {
           text: "About that",
           thread: "main",
           level: "normal",
+          status: "done",
           replyTo: original.id.toUpperCase(),
         }),
         { stopReason: "toolUse" },
@@ -758,6 +873,7 @@ describe("AssistantService", () => {
           text: "Lost",
           thread: "main",
           level: "normal",
+          status: "done",
           replyTo: "0198f2a0-0000-7000-8000-000000000000",
         }),
         { stopReason: "toolUse" },
@@ -1094,13 +1210,17 @@ describe("AssistantService status", () => {
     events.length = 0;
 
     agentState.setState({ working: true });
-    expect(assistant.status()).toEqual({ working: true, agents: [] });
+    expect(assistant.status()).toEqual({
+      working: true,
+      assistantChats: [],
+      agents: [],
+    });
     agentState.setState({ replyReminded: true });
     expect(events).toEqual([{ type: "status" }]);
 
     const status = {
       name: "flights",
-      threadId: null,
+      chat: null,
       title: "Comparing flights",
       step: null,
       detail: null,
@@ -1117,7 +1237,11 @@ describe("AssistantService status", () => {
       { type: "status" },
       { type: "status" },
     ]);
-    expect(assistant.status()).toEqual({ working: false, agents: [status] });
+    expect(assistant.status()).toEqual({
+      working: false,
+      assistantChats: [],
+      agents: [status],
+    });
   });
 
   it("marks exactly the placed chat messages as read", async () => {
@@ -1172,8 +1296,49 @@ describe("AssistantService status", () => {
     await pending;
 
     expect(events).toEqual([
+      { type: "status" },
       { type: "replyFailed", messageId: expect.any(String) as string },
+      { type: "status" },
     ]);
+  });
+
+  it("shows each chat's own work, where its messages are now", async () => {
+    const { assistant, message, thread } = getContainer().cradle;
+    await assistant.start();
+    const a = thread.create({ title: "A" }).id;
+    const b = thread.create({ title: "B" }).id;
+    const append = (chat: string) =>
+      message.append({
+        author: "user",
+        level: "normal",
+        text: "Hi",
+        thread: chat,
+      });
+    const first = append(a);
+    const second = append(b);
+    const work = [
+      { type: "message" as const, messageId: first.id },
+      { type: "message" as const, messageId: second.id },
+    ];
+    const chats = () => assistant.status().assistantChats;
+
+    agentState.setState({ working: true, chatWork: work });
+    expect(chats()).toEqual([a, b]);
+    thread.move([first.id], "main");
+    expect(chats()).toEqual(["main", b]);
+    agentState.setState({ working: false, chatWork: [] });
+    expect(chats()).toEqual([]);
+  });
+
+  it("shows work for a message before the agent takes it in", async () => {
+    const pending = reply("Hello");
+    const { assistant } = getContainer().cradle;
+    expect(assistant.status().assistantChats).toEqual(["main"]);
+
+    await expect.poll(() => replies).toHaveLength(1);
+    replies[0]?.resolve({ status: "unanswered", reason: "error", detail: "x" });
+    await pending;
+    expect(assistant.status().assistantChats).toEqual([]);
   });
 });
 

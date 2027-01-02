@@ -79,7 +79,12 @@ describe("keep-awake extension", () => {
       }),
       collect(() => call("release_machine", {})),
       collect(() =>
-        call("add_message", { text: "Done", thread: "main", level: "normal" }),
+        call("add_message", {
+          text: "Done",
+          thread: "main",
+          level: "normal",
+          status: "done",
+        }),
       ),
     ]);
 
@@ -118,6 +123,7 @@ describe("keep-awake extension", () => {
           text: "Ok",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -142,6 +148,7 @@ describe("keep-awake extension", () => {
           text: "Sorry",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -164,6 +171,7 @@ describe("keep-awake extension", () => {
           text: "Sorry",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);

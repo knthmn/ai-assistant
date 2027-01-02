@@ -107,7 +107,12 @@ describe("timers extension", () => {
         return call("cancel_timer", { id });
       }),
       collect(() =>
-        call("add_message", { text: "Done", thread: "main", level: "normal" }),
+        call("add_message", {
+          text: "Done",
+          thread: "main",
+          level: "normal",
+          status: "done",
+        }),
       ),
     ]);
 
@@ -139,6 +144,7 @@ describe("timers extension", () => {
           text: "Sorry",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -173,6 +179,7 @@ describe("timers extension", () => {
           text: "Time to stretch",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);

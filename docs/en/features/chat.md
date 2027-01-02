@@ -44,7 +44,7 @@ To search the messages of main or of a thread, select Search in its header. In a
 
 Esc, Close search, the Android back button and the browser back button close the search. The chat then returns to the place where you were reading. If the last match is out of view there, select Back to match to go to it again. If you sent a message during the search, the chat stays at the newest message.
 
-A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. While your newest message in a chat has no reply and the assistant works, "Assistant is working…" shows below it. A thread also shows the [agents](agents.md) that work for it (see [Live status](agents.md#live-status)).
+A user message gets a small tick in a circle when the assistant has read it, that is, when the message is in the assistant's context. "Assistant is working…" shows in each chat with a message that the assistant handles, or that waits for it. With each reply, the assistant says whether it continues to work for that chat: the line stays after a partial answer, and goes away after the last reply there or when the assistant finishes its turn. Main and each thread also show the [agents](agents.md) that work on requests made there (see [Live status](agents.md#live-status)). While an agent shows, the line is hidden, unless you sent a message after the agent started.
 
 If the connection to the server is lost, "Not connected" shows below the messages, also in a chat where nothing works, with the time of the last update and **Try again**. It replaces any status there. The app also keeps trying by itself.
 
@@ -70,7 +70,7 @@ Each message has a level:
 
 The chat shows both levels the same way. Only [notifications](notifications.md) differ.
 
-Each user message reaches the assistant with its local time in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). A reply also has a `[reply to <id>]` tag, and the next line is `> ` with the start of the original on one line, at most {{chat.quoteMaxLength}} characters, or `[file] <name>` when the original has no text. The assistant can set `replyTo` in `add_message` to the ID of any chat message, from a `[message <id>]` tag or an earlier `add_message` result. With an unknown ID, the message is not sent. When you wait for work of about two minutes or more, the assistant first sends one short message that says what it does.
+Each user message reaches the assistant with its local time in the time zone of the server (see [Configuration and data](../setup/configuration.md#time-zone)). A reply also has a `[reply to <id>]` tag, and the next line is `> ` with the start of the original on one line, at most {{chat.quoteMaxLength}} characters, or `[file] <name>` when the original has no text. The assistant can set `replyTo` in `add_message` to the ID of any chat message, from a `[message <id>]` tag or an earlier `add_message` result. With an unknown ID, the message is not sent. Each `add_message` call says with `status` whether the assistant is `done` in that chat or still `working`. By default, the assistant does not announce its work, because the chat shows it. It sends partial results, questions and blockers.
 
 The app keeps two records. The chat messages are in `persist/db/app.sqlite`: this is what you see. The assistant's transcript, with its tool calls and its context, is in `persist/db/agent.sqlite`. The assistant searches the chat messages with `history_search` (see [Memory](memory.md)).
 
