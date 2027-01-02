@@ -92,7 +92,7 @@ describe("authRouter", () => {
     const { status, cookie } = await setUp();
 
     expect(status).toEqual({ signedIn: true });
-    expect(cookie).toMatch(/^session=[\w-]{43};/);
+    expect(cookie).toMatch(/^__Host-session=[\w-]{43};/);
     expect(cookie).toContain("Max-Age=2592000");
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");

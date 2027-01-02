@@ -81,7 +81,7 @@ Write values that come from the code as placeholders, for example `{{webhooks.bo
 
 Clients call procedures through oRPC at `/api/rpc`. The server rejects a procedure call without the header `x-csrf-token: orpc` as a CSRF protection. The oRPC client in `src/lib/orpc.ts` sends it. Other callers, such as `curl`, must send it too.
 
-Procedures other than sign-in need the `session` cookie of a signed-in browser.
+Procedures other than sign-in need the session cookie of a signed-in browser. Its name is `__Host-session` when `ORIGIN` is https and `session` when it is http.
 
 `chat.send` needs a `clientKey` (a UUID made by the client). A resend with the same key stores the message once:
 

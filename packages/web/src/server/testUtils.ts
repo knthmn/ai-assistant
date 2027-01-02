@@ -17,7 +17,7 @@ import { afterAll, beforeAll, inject } from "vite-plus/test";
 import type { AgentHarness } from "@/server/agent/agentHarness";
 import { type AgentState, IDLE_AGENT_STATE } from "@/server/agent/agentState";
 import { createRedactor } from "@/server/agent/redaction";
-import { SESSION_COOKIE } from "@/server/auth/sessionCookie";
+import { sessionCookieName } from "@/server/auth/sessionCookie";
 import { createSession } from "@/server/auth/tokens";
 import { configSchema } from "@/server/config";
 import type { Cradle } from "@/server/cradle";
@@ -203,7 +203,8 @@ export function useTestDependencies(
 
   function signedInHeaders() {
     const token = createSession(getContainer().resolve("database"));
-    return new Headers({ cookie: `${SESSION_COOKIE}=${token}` });
+    const name = sessionCookieName(getContainer().resolve("appOrigin"));
+    return new Headers({ cookie: `${name}=${token}` });
   }
 
   return { getContainer, nukeAppState, agentSubmissions, signedInHeaders };
