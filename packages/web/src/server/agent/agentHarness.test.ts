@@ -290,6 +290,7 @@ describe("createAgentHarness", () => {
       .poll(() => harness.state())
       .toEqual({
         working: true,
+        chatWork: [{ type: "message", messageId: "m1" }],
         lastPlacedChatMessageId: "m1",
         awaitingReply: true,
         replyReminded: false,
@@ -304,10 +305,180 @@ describe("createAgentHarness", () => {
     expect(states.at(-1)).toEqual(IDLE_AGENT_STATE);
     expect(states).toContainEqual({
       working: false,
+      chatWork: [],
       lastPlacedChatMessageId: "m1",
       awaitingReply: true,
       replyReminded: false,
     });
+  });
+
+  it("knows the chat work of the turn and the queue, also after the storage opens again", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ai-assistant-harness-"));
+    const openStorage = () => openNodeSqliteStorage(join(dir, "agent.sqlite"));
+    const replies = defineExtension({
+      name: "replies",
+      tools: [
+        defineTool({
+          name: "add_message",
+          description: "Reply.",
+          parameters: Type.Object({
+            messageId: Type.String(),
+            status: Type.String(),
+            closes: Type.Array(Type.String()),
+          }),
+          execute: (args) => Promise.resolve({ output: [], details: args }),
+        }),
+      ],
+    });
+    const gate = Promise.withResolvers<undefined>();
+    const wait: FauxResponseFactory = async (_transcript, options) => {
+      const aborted = Promise.withResolvers<undefined>();
+      options?.signal?.addEventListener("abort", () => {
+        aborted.resolve(undefined);
+      });
+      await Promise.race([gate.promise, aborted.promise]);
+      return fauxAssistantMessage("done");
+    };
+    const message = (id: string) => ({
+      type: "input" as const,
+      content: id,
+      requestId: id,
+      whenBusy: "followUp" as const,
+      entry: { kind: "chat.user", data: { messageId: id } },
+    });
+    const expected = [
+      { type: "message", messageId: "m2" },
+      { type: "reply", messageId: "r1", status: "working", closes: [] },
+      { type: "message", messageId: "m3" },
+    ];
+    try {
+      const faux = fauxProvider();
+      faux.setResponses([
+        fauxAssistantMessage("first turn"),
+        fauxAssistantMessage(
+          fauxToolCall("add_message", {
+            messageId: "r1",
+            status: "working",
+            closes: [],
+          }),
+          { stopReason: "toolUse" },
+        ),
+        wait,
+      ]);
+      const first = setup(openStorage, faux);
+      await first.start([replies]);
+      await first.submit(message("m1"));
+      await first.enqueue(message("m2"));
+      await expect.poll(() => first.state().chatWork).toHaveLength(2);
+      await first.enqueue(message("m3"));
+      await expect.poll(() => first.state().chatWork).toEqual(expected);
+      await first.close();
+
+      const again = fauxProvider();
+      again.setResponses([wait, fauxAssistantMessage("done")]);
+      const second = setup(openStorage, again);
+      await second.start([replies]);
+      await expect.poll(() => second.state().chatWork).toEqual(expected);
+      gate.resolve(undefined);
+      await expect.poll(() => second.state().chatWork).toEqual([]);
+      await second.close();
+    } finally {
+      gate.resolve(undefined);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("knows the chat state of a long history when an interrupted tool runs again", async () => {
+    const opened: Harness[] = [];
+    const open = Harness.open.bind(Harness);
+    const spy = vi
+      .spyOn(Harness, "open")
+      .mockImplementation(async (...args) => {
+        const harness = await open(...args);
+        opened.push(harness);
+        return harness;
+      });
+    const dir = await mkdtemp(join(tmpdir(), "ai-assistant-harness-"));
+    const openStorage = () => openNodeSqliteStorage(join(dir, "agent.sqlite"));
+    const message = (id: string) => ({
+      type: "input" as const,
+      content: id,
+      requestId: id,
+      entry: { kind: "chat.user", data: { messageId: id } },
+    });
+    const replies = (execute: (signal?: AbortSignal) => Promise<void>) =>
+      defineExtension({
+        name: "replies",
+        tools: [
+          defineTool({
+            name: "add_message",
+            description: "Reply.",
+            parameters: Type.Object({}),
+            replay: "safe",
+            execute: async (_args, _api, { abortSignal }) => {
+              await execute(abortSignal);
+              return { output: [] };
+            },
+          }),
+        ],
+      });
+    try {
+      const faux = fauxProvider();
+      faux.setResponses([
+        fauxAssistantMessage("first turn"),
+        fauxAssistantMessage(fauxToolCall("add_message", {}), {
+          stopReason: "toolUse",
+        }),
+      ]);
+      const first = setup(openStorage, faux);
+      const started = Promise.withResolvers<undefined>();
+      await first.start([
+        replies((signal) => {
+          started.resolve(undefined);
+          return new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              reject(new Error("aborted"));
+            });
+          });
+        }),
+      ]);
+      await first.submit(message("m1"));
+      const inner = opened[0];
+      if (inner === undefined) throw new Error("harness not opened");
+      const root = await inner.root(BACKGROUND_CONTEXT);
+      for (let index = 0; index < 600; index++) {
+        await inner.commit(
+          (tx) => tx.appendEntry(root.id, { kind: "test.note" }),
+          BACKGROUND_CONTEXT,
+        );
+      }
+      await first.enqueue(message("m2"));
+      await started.promise;
+      await first.close();
+
+      const again = fauxProvider();
+      again.setResponses([fauxAssistantMessage("done")]);
+      const second = setup(openStorage, again);
+      const seen = Promise.withResolvers<unknown>();
+      await second.start([
+        replies(() => {
+          seen.resolve({
+            work: second.state().chatWork,
+            placed: second.placedChatMessageIds(),
+          });
+          return Promise.resolve();
+        }),
+      ]);
+      await expect(seen.promise).resolves.toEqual({
+        work: [{ type: "message", messageId: "m2" }],
+        placed: ["m1", "m2"],
+      });
+      await expect.poll(() => second.state().working).toBe(false);
+      await second.close();
+    } finally {
+      spy.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("reports a working agent, also after the storage opens again", async () => {
@@ -350,7 +521,7 @@ describe("createAgentHarness", () => {
       {
         name: "flights",
         title: "Comparing flights",
-        threadId: null,
+        chat: null,
         startedAt: new Date(5),
       },
     ];

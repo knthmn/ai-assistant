@@ -33,13 +33,13 @@ export async function readAgentStatuses(
   const waiting = agents.flatMap((agent) =>
     (agent.waitingReports ?? [])
       .filter(
-        ({ reporter, threadId }) =>
-          threadId !== null && inPhase(reporter, "report"),
+        ({ reporter, threadId, answered }) =>
+          threadId !== null && answered !== true && inPhase(reporter, "report"),
       )
       .map(({ reporter, threadId, title, startedAt }) => ({
         id: `${agent.name}:${String(reporter)}`,
         name: agent.name,
-        threadId,
+        chat: threadId,
         title: redact(title),
         step: null,
         detail: null,
@@ -57,7 +57,7 @@ export async function readAgentStatuses(
       return {
         id: agent.name,
         name: agent.name,
-        threadId: currentThread(agent, isDelivering),
+        chat: currentThread(agent, isDelivering),
         title: status.title,
         step: status.steps.at(-1) ?? null,
         detail: status.detail,

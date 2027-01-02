@@ -57,7 +57,7 @@ function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
     id: change.name ?? "flights",
     name: "flights",
     reporting: false,
-    threadId: null,
+    chat: null,
     title: "Comparing flights",
     step: "Checking prices",
     detail: null,
@@ -68,7 +68,7 @@ function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
 
 function receive(agents: AgentLiveStatusDto[], working = false) {
   act(() => {
-    receiveLiveStatus({ working, agents });
+    receiveLiveStatus({ working, assistantChats: [], agents });
   });
 }
 
@@ -92,7 +92,7 @@ describe("OverviewPage", () => {
     await renderMonitoring(OverviewPage, connected);
     receive(
       [
-        agent({ threadId: ARCHIVED_THREAD_ID }),
+        agent({ chat: ARCHIVED_THREAD_ID }),
         agent({ name: "mail", title: "Sorting mail", step: null }),
       ],
       true,
@@ -135,7 +135,7 @@ describe("OverviewPage", () => {
     return Array.from({ length: count }, (_, index) =>
       agent({
         name: `agent-${String(index)}`,
-        threadId: ARCHIVED_THREAD_ID,
+        chat: ARCHIVED_THREAD_ID,
         startedAt: new Date(index),
       }),
     );
@@ -149,7 +149,7 @@ describe("OverviewPage", () => {
       id: "agent-0:1",
       reporting: true,
       step: null,
-      threadId: ARCHIVED_THREAD_ID,
+      chat: ARCHIVED_THREAD_ID,
       title: "Earlier booking",
       startedAt: new Date(-1000),
     });
@@ -275,7 +275,7 @@ describe("OverviewPage", () => {
     showArchivedThread("Kyoto trip");
     await renderMonitoring(OverviewPage, connected);
     vi.useFakeTimers();
-    receive([agent({ threadId: ARCHIVED_THREAD_ID })]);
+    receive([agent({ chat: ARCHIVED_THREAD_ID })]);
     const link = within(now()).getByRole("link", { name: "Kyoto trip" });
     act(() => {
       link.focus();

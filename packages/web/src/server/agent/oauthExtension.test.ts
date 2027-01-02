@@ -105,6 +105,7 @@ describe("OAuth agent tools", () => {
           text: "Approve Mail in Settings.",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -148,6 +149,7 @@ describe("OAuth agent tools", () => {
           text: "Done",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -190,6 +192,7 @@ describe("OAuth agent tools", () => {
           text: "Done",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -220,6 +223,7 @@ describe("OAuth agent tools", () => {
           text: "Approve reveal in Settings.",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);

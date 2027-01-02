@@ -10,6 +10,7 @@ import {
 
 import { ComponentTestingProvider } from "@/components/testUtils";
 import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
+import { MAIN_THREAD, type ThreadRef } from "@/definitions/thread.defn";
 
 import {
   ChatLiveStatus,
@@ -32,7 +33,7 @@ function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
   return {
     id: change.name ?? "flights",
     name: "flights",
-    threadId: THREAD,
+    chat: THREAD,
     title: "Comparing flights",
     step: "Checking prices",
     detail: {
@@ -47,9 +48,16 @@ function agent(change: Partial<AgentLiveStatusDto> = {}): AgentLiveStatusDto {
   };
 }
 
-function receive(agents: AgentLiveStatusDto[] | null, working = false) {
+function receive(
+  agents: AgentLiveStatusDto[] | null,
+  assistantChats: ThreadRef[] = [],
+) {
   act(() => {
-    receiveLiveStatus({ working, agents });
+    receiveLiveStatus({
+      working: assistantChats.length > 0,
+      assistantChats,
+      agents,
+    });
   });
 }
 
@@ -63,10 +71,13 @@ function Threads() {
   return <output>{[...useWorkingThreads()].join(" ")}</output>;
 }
 
-function renderChat(threadId: string | null = THREAD, awaitingReply = false) {
+function renderChat(
+  chat: ThreadRef | undefined = THREAD,
+  userMessageAt?: Date,
+) {
   return render(
     <ComponentTestingProvider>
-      <ChatLiveStatus threadId={threadId} awaitingReply={awaitingReply} />
+      <ChatLiveStatus chat={chat} lastUserMessageAt={userMessageAt} />
       <LiveStatusLostAlert />
       <Threads />
     </ComponentTestingProvider>,
@@ -87,7 +98,7 @@ describe("ChatLiveStatus", () => {
 
   it("shows the title, step and detail of the agents of the thread", () => {
     renderChat();
-    receive([agent(), agent({ name: "mail", threadId: OTHER, title: "Mail" })]);
+    receive([agent(), agent({ name: "mail", chat: OTHER, title: "Mail" })]);
 
     expect(section()).toHaveTextContent(
       "Comparing flightsChecking pricesReading 2 pages: fares.example",
@@ -107,9 +118,19 @@ describe("ChatLiveStatus", () => {
     expect(section()).toHaveTextContent("Comparing flightsWorking");
   });
 
-  it("shows agents without a thread in no chat", () => {
-    renderChat(null);
-    receive([agent({ threadId: null })]);
+  it("shows the agents of main in the main chat, without a thread mark", () => {
+    renderChat(MAIN_THREAD);
+    receive([agent({ chat: MAIN_THREAD }), agent({ name: "mail" })]);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(section()).toHaveTextContent("Comparing flights");
+    expect(screen.getByRole("status")).toHaveTextContent(THREAD);
+    expect(screen.getByRole("status")).not.toHaveTextContent(MAIN_THREAD);
+  });
+
+  it("shows agents without a chat in no chat", () => {
+    renderChat(MAIN_THREAD);
+    receive([agent({ chat: null })]);
 
     expect(section()).toBeNull();
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
@@ -155,7 +176,7 @@ describe("ChatLiveStatus", () => {
   it("drops an agent that moves to another thread without a message", () => {
     renderChat();
     receive([agent()]);
-    receive([agent({ threadId: OTHER })]);
+    receive([agent({ chat: OTHER })]);
 
     expect(section()).toBeNull();
     expect(screen.queryByText(/No longer working/u)).toBeNull();
@@ -229,7 +250,7 @@ describe("ChatLiveStatus", () => {
   it("keeps a waiting result apart from the agent's new work", () => {
     renderChat();
     const waiting = agent({ id: "flights:1", reporting: true });
-    const next = agent({ threadId: OTHER, title: "Comparing trains" });
+    const next = agent({ chat: OTHER, title: "Comparing trains" });
     receive([agent()]);
     receive([next, waiting]);
     expect(section()).toHaveTextContent("Comparing flightsResult on its way");
@@ -242,10 +263,10 @@ describe("ChatLiveStatus", () => {
     expect(section()).toHaveTextContent("Result on its way");
   });
 
-  it.each([null, THREAD])(
-    "says when the connection is lost in an idle chat, thread %s",
-    (threadId) => {
-      renderChat(threadId);
+  it.each([MAIN_THREAD, THREAD])(
+    "says when the connection is lost in the idle chat %s",
+    (chat) => {
+      renderChat(chat);
       receive([]);
       expect(screen.getByRole("alert")).toBeEmptyDOMElement();
       act(() => {
@@ -260,14 +281,32 @@ describe("ChatLiveStatus", () => {
     },
   );
 
-  it("shows the assistant only while a reply is due", () => {
-    const { unmount } = renderChat(null, true);
-    receive([], true);
-    expect(section()).toHaveTextContent("Assistant is working…");
-    unmount();
-
-    renderChat(null, false);
+  it("shows the assistant only in the chats it works for", () => {
+    renderChat();
+    receive([], [OTHER]);
     expect(section()).toBeNull();
+    receive([], [THREAD, OTHER]);
+    expect(section()).toHaveTextContent("Assistant is working…");
+    receive([], [OTHER]);
+    expect(section()).toBeNull();
+  });
+
+  it("hides the assistant while an agent row shows", () => {
+    renderChat(THREAD, new Date(0));
+    receive([agent({ startedAt: new Date(1000) })], [THREAD]);
+    expect(section()).toHaveTextContent("Comparing flights");
+    expect(section()).not.toHaveTextContent("Assistant is working…");
+
+    receive([], [THREAD]);
+    expect(section()).toHaveTextContent("Assistant is working…");
+  });
+
+  it("shows the assistant next to an agent for a newer user message", () => {
+    renderChat(THREAD, new Date(2000));
+    receive([agent({ startedAt: new Date(1000) })], [THREAD]);
+
+    expect(section()).toHaveTextContent("Comparing flights");
+    expect(section()).toHaveTextContent("Assistant is working…");
   });
 
   it("announces a start and a stop, but not a new step", () => {

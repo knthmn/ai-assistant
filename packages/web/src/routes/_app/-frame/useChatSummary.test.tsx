@@ -30,7 +30,7 @@ vi.mock("@/lib/orpc", async (original) => ({
 
 const agent = {
   name: "flights",
-  threadId: null,
+  chat: null,
   title: "Comparing flights",
   step: null,
   detail: null,
@@ -73,14 +73,14 @@ describe("useChatSummary", () => {
     void writer.write({
       mainUnread: false,
       threads: [],
-      status: { working: false, agents: [agent] },
+      status: { working: false, assistantChats: [], agents: [agent] },
     });
     await flush();
     expect(status.result.current.agents).toEqual([agent]);
 
     void writer.write({
       mainUnread: true,
-      status: { working: true, agents: [] },
+      status: { working: true, assistantChats: [], agents: [] },
     });
     await flush();
     expect(navigation.result.current).toEqual({
@@ -89,6 +89,7 @@ describe("useChatSummary", () => {
     });
     expect(status.result.current).toMatchObject({
       working: true,
+      assistantChats: [],
       agents: [],
       stopped: [{ agent }],
     });
@@ -108,7 +109,7 @@ describe("useChatSummary", () => {
     void stream.writable.getWriter().write({
       mainUnread: false,
       threads: [],
-      status: { working: false, agents: [agent] },
+      status: { working: false, assistantChats: [], agents: [agent] },
     });
     act(() => {
       retryLiveStatus();
@@ -165,12 +166,13 @@ describe("useChatSummary", () => {
   const chatStatus: ChatEventDto = {
     type: "status",
     working: false,
+    assistantChats: [],
     agents: [agent],
   };
   const summaryStatus = {
     mainUnread: false,
     threads: [],
-    status: { working: false, agents: [agent] },
+    status: { working: false, assistantChats: [], agents: [agent] },
   };
 
   it.each([true, false])(

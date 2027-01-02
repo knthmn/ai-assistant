@@ -137,6 +137,7 @@ describe("secrets extension", () => {
           text: "Enter it in Settings",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -176,6 +177,7 @@ describe("secrets extension", () => {
           text: "done",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -224,6 +226,7 @@ describe("secrets extension", () => {
           text: "ok",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -248,6 +251,7 @@ describe("secrets extension", () => {
           text: "Please enter it",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -271,6 +275,7 @@ describe("secrets extension", () => {
           text: "fixed",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -293,6 +298,7 @@ describe("secrets extension", () => {
           text: "ok",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -316,6 +322,7 @@ describe("secrets extension", () => {
           text: "ok",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);

@@ -76,6 +76,7 @@ describe("agent web tools", () => {
           text: "The result is 42.\n\nSources: [Current report](https://example.com/report)",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);
@@ -111,6 +112,7 @@ describe("agent web tools", () => {
           text: "That address is private.",
           thread: "main",
           level: "normal",
+          status: "done",
         });
       },
     ]);

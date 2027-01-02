@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { ThreadRef } from "@/definitions/thread.defn";
+
 export const AGENT_DETAIL_DOMAINS_MAX = 3;
 
 export const agentDetailKinds = [
@@ -25,7 +27,7 @@ export type AgentDetailDto = z.infer<typeof AgentDetailDto>;
 export const AgentLiveStatusDto = z.object({
   id: z.string(),
   name: z.string(),
-  threadId: z.uuid().nullable(),
+  chat: ThreadRef.nullable(),
   title: z.string(),
   step: z.string().nullable(),
   detail: AgentDetailDto.nullable(),

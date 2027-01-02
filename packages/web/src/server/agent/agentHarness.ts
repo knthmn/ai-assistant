@@ -35,6 +35,11 @@ import {
   sameAgentState,
 } from "@/server/agent/agentState";
 import { readAgentStatuses } from "@/server/agent/agentStatuses";
+import {
+  currentChatWork,
+  queuedChatWork,
+  runStart,
+} from "@/server/agent/chatWork";
 import { BACKGROUND_INPUT_WHEN_BUSY } from "@/server/agent/inputOrder";
 import { type Redactor, redactErrorForLog } from "@/server/agent/redaction";
 import type { Paths } from "@/server/paths";
@@ -118,6 +123,7 @@ export function createAgentHarness(options: {
   async function historyProgress(
     root: Conversation,
     newest: EntryId | undefined,
+    turnStart: EntryId | undefined,
   ): Promise<ChatHistory> {
     let history = NO_CHAT_HISTORY;
     if (newest === undefined) return history;
@@ -132,9 +138,13 @@ export function createAgentHarness(options: {
       );
       history = rewindChatHistory(history, page.items);
       if (history.progress.placed) pagesAfterPlaced++;
+      const oldest = page.items.at(-1)?.id;
+      const turnRead =
+        turnStart === undefined || oldest === undefined || oldest <= turnStart;
       if (
-        history.placedIds.length >= PLACED_IDS_LIMIT ||
-        pagesAfterPlaced > PLACED_REPAIR_PAGES
+        turnRead &&
+        (history.placedIds.length >= PLACED_IDS_LIMIT ||
+          pagesAfterPlaced > PLACED_REPAIR_PAGES)
       ) {
         break;
       }
@@ -203,7 +213,11 @@ export function createAgentHarness(options: {
       const newest = current?.entries.at(-1)?.id ?? current?.before;
       const read =
         seen === undefined || newest === undefined
-          ? historyProgress(root, newest)
+          ? historyProgress(
+              root,
+              newest,
+              current === undefined ? undefined : runStart(current),
+            )
           : catchUp(root, history, seen, newest);
       const run = read.then(
         (loaded) => {
@@ -247,6 +261,7 @@ export function createAgentHarness(options: {
         history,
         current.entries.filter((entry) => entry.id > after),
       );
+      history = { ...history, work: currentChatWork(history.work, current) };
       seen = current.entries.at(-1)?.id ?? seen;
     }
 
@@ -297,6 +312,13 @@ export function createAgentHarness(options: {
       const { placed: _placed, ...chat } = history.progress;
       return {
         working: view === undefined ? false : rootWorking(view),
+        chatWork:
+          view === undefined
+            ? []
+            : [
+                ...currentChatWork(history.work, view).map(({ work }) => work),
+                ...queuedChatWork(view),
+              ],
         ...chat,
       };
     };
@@ -334,14 +356,16 @@ export function createAgentHarness(options: {
     const root = await harness.root(context);
     await applyModel(root, options.activeModel());
     await excludeFromAssistant(root);
-    harness.resume();
     const observer = await observe(harness, root).catch(
       async (error: unknown) => {
         await harness.close(context);
         throw error;
       },
     );
-    return { harness, root, ...observer };
+    const value = { harness, root, ...observer };
+    setActive(value);
+    harness.resume();
+    return value;
   }
 
   async function applyModel(root: Conversation, selection: AgentModel) {
@@ -386,7 +410,6 @@ export function createAgentHarness(options: {
       opened = current;
       current.then(
         (value) => {
-          setActive(value);
           void value.harness.closed.then(() => {
             value.dispose();
             if (opened === current) opened = undefined;
@@ -394,7 +417,9 @@ export function createAgentHarness(options: {
           });
         },
         () => {
-          if (opened === current) opened = undefined;
+          if (opened !== current) return;
+          opened = undefined;
+          setActive(undefined);
         },
       );
     }

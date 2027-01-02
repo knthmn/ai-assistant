@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import type { AgentLiveStatusDto } from "@/definitions/agentStatus.defn";
 import type { AgentStatus } from "@/definitions/message.defn";
+import type { ThreadRef } from "@/definitions/thread.defn";
 
 export const STOPPED_SHOWN_MS = 5000;
 export const LOST_AFTER_MS = 3000;
@@ -11,6 +12,7 @@ export type StoppedAgent = { agent: AgentLiveStatusDto; stoppedAt: number };
 export type LiveStatusState = {
   connection: "connecting" | "live" | "lost";
   working: boolean;
+  assistantChats: readonly ThreadRef[];
   agents: readonly AgentLiveStatusDto[];
   stopped: readonly StoppedAgent[];
   updatedAt: number | undefined;
@@ -20,6 +22,7 @@ export type LiveStatusState = {
 const INITIAL: LiveStatusState = {
   connection: "connecting",
   working: false,
+  assistantChats: [],
   agents: [],
   stopped: [],
   updatedAt: undefined,
@@ -71,7 +74,11 @@ function schedulePrune() {
   );
 }
 
-export function receiveLiveStatus({ working, agents }: AgentStatus) {
+export function receiveLiveStatus({
+  working,
+  assistantChats,
+  agents,
+}: AgentStatus) {
   clearLostTimer();
   const now = Date.now();
   if (agents === null) {
@@ -80,6 +87,7 @@ export function receiveLiveStatus({ working, agents }: AgentStatus) {
       ...state,
       connection: state.connection === "connecting" ? "connecting" : "live",
       working,
+      assistantChats,
       updatedAt: now,
       retrying: false,
     });
@@ -100,6 +108,7 @@ export function receiveLiveStatus({ working, agents }: AgentStatus) {
   update({
     connection: "live",
     working,
+    assistantChats,
     agents,
     stopped: [
       ...state.stopped.filter((entry) => !continued.has(entry.agent.name)),

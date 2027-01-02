@@ -57,7 +57,7 @@ vi.mock("@/lib/orpc", async (importOriginal) => ({
 
 const agent = {
   name: "flights",
-  threadId: null,
+  chat: null,
   title: "Comparing flights",
   step: null,
   detail: null,
@@ -706,7 +706,12 @@ describe("useChatStream", () => {
     render();
     await flush();
     await flush(STALL_TIMEOUT_MS - 1);
-    connections[0]?.push({ type: "status", working: false, agents: [] });
+    connections[0]?.push({
+      type: "status",
+      working: false,
+      assistantChats: [],
+      agents: [],
+    });
     await flush(STALL_TIMEOUT_MS - 1);
     expect(connections).toHaveLength(1);
 
@@ -788,7 +793,12 @@ describe("useChatStream", () => {
     const { result } = render();
     await flush();
 
-    connections[0]?.push({ type: "status", working: true, agents: [agent] });
+    connections[0]?.push({
+      type: "status",
+      working: true,
+      assistantChats: [],
+      agents: [agent],
+    });
     connections[0]?.push({ type: "replyFailed", messageId: "a" });
     await flush();
     expect(result.current).toEqual({
@@ -800,6 +810,7 @@ describe("useChatStream", () => {
     expect(renderHook(() => useLiveStatus()).result.current).toMatchObject({
       connection: "live",
       working: true,
+      assistantChats: [],
       agents: [agent],
     });
 
@@ -812,13 +823,23 @@ describe("useChatStream", () => {
     render();
     const status = renderHook(() => useLiveStatus());
     await flush();
-    connections[0]?.push({ type: "status", working: false, agents: [agent] });
+    connections[0]?.push({
+      type: "status",
+      working: false,
+      assistantChats: [],
+      agents: [agent],
+    });
     await flush(CHAT_STREAM_HEARTBEAT_MS);
     connections[0]?.end();
     await flush();
     expect(connections).toHaveLength(2);
 
-    connections[1]?.push({ type: "status", working: false, agents: [] });
+    connections[1]?.push({
+      type: "status",
+      working: false,
+      assistantChats: [],
+      agents: [],
+    });
     await flush();
 
     expect(status.result.current.stopped).toMatchObject([{ agent }]);
@@ -828,7 +849,12 @@ describe("useChatStream", () => {
     render();
     const status = renderHook(() => useLiveStatus());
     await flush();
-    connections[0]?.push({ type: "status", working: true, agents: [agent] });
+    connections[0]?.push({
+      type: "status",
+      working: true,
+      assistantChats: [],
+      agents: [agent],
+    });
     await flush();
     mocks.stream.mockRejectedValue(new Error("offline"));
     connections[0]?.fail();

@@ -18,7 +18,7 @@ import { agentStateStub } from "@/server/testUtils";
 
 const status: AgentLiveStatusDto = {
   name: "flights",
-  threadId: null,
+  chat: null,
   title: "Comparing flights",
   step: null,
   detail: null,

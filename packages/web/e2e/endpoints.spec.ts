@@ -33,13 +33,14 @@ async function readBody(request: IncomingMessage): Promise<string> {
 
 function replyTo(body: ChatRequest): string {
   const user = body.messages.findLast((message) => message.role === "user");
-  const match = /Hello stub [0-9a-f-]{36}/.exec(JSON.stringify(user));
+  const match = /(?:Hello|Hold) stub [0-9a-f-]{36}/.exec(JSON.stringify(user));
   return `Stub saw ${match?.[0] ?? "nothing"}`;
 }
 
 function startStub() {
   const authorizations: (string | undefined)[] = [];
   let summaries = 0;
+  const held = Promise.withResolvers<undefined>();
   const server = createServer((request, response) => {
     authorizations.push(request.headers.authorization);
     if (request.method === "GET" && request.url === "/v1/models") {
@@ -54,12 +55,16 @@ function startStub() {
       response.end();
       return;
     }
-    void readBody(request).then((text) => {
+    void readBody(request).then(async (text) => {
       const body = JSON.parse(text) as ChatRequest;
+      const holds = JSON.stringify(body.messages.slice(-2)).includes(
+        "Hold stub",
+      );
       const answered = body.messages.at(-1)?.role === "tool";
       response.setHeader("content-type", "text/event-stream");
       const summary = !body.tools?.length;
       if (summary) summaries++;
+      if (answered && holds) await held.promise;
       if (answered || summary) {
         response.write(
           chunk({
@@ -81,6 +86,7 @@ function startStub() {
                   name: "add_message",
                   arguments: JSON.stringify({
                     level: "normal",
+                    status: holds ? "working" : "done",
                     thread: "main",
                     text: replyTo(body),
                   }),
@@ -97,6 +103,9 @@ function startStub() {
   return {
     server,
     authorizations,
+    release: () => {
+      held.resolve(undefined);
+    },
     get summaries() {
       return summaries;
     },
@@ -116,6 +125,7 @@ test.describe("OpenAI-compatible endpoints", () => {
   });
 
   test.afterEach(async ({ page }) => {
+    stub.release();
     await new Promise<void>((resolve) => {
       server.close(() => {
         resolve();
@@ -141,6 +151,7 @@ test.describe("OpenAI-compatible endpoints", () => {
   test("adds an endpoint and gets a reply after context compaction", async ({
     page,
   }, testInfo) => {
+    test.slow();
     const { port } = server.address() as AddressInfo;
     const name = `Stub ${testInfo.project.name}`;
 
@@ -196,6 +207,23 @@ test.describe("OpenAI-compatible endpoints", () => {
     ).toBeVisible({
       timeout: 30_000,
     });
+
+    const working = page
+      .getByText("Assistant is working…")
+      .filter({ visible: true });
+    await expect(working).toHaveCount(0);
+    const hold = `Hold stub ${randomUUID()}`;
+    await postChatMessage(page, hold);
+    const partial = page.getByRole("article").getByText(`Stub saw ${hold}`);
+    await expect(partial).toBeVisible();
+    await expect(working).toBeVisible();
+    await page.reload();
+    await waitForHydration(page);
+    await expect(partial).toBeVisible();
+    await expect(working).toBeVisible();
+    stub.release();
+    await expect(working).toHaveCount(0);
+
     expect(stub.summaries).toBeGreaterThan(0);
     expect(stub.authorizations).toContain("Bearer unused");
   });

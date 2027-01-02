@@ -236,7 +236,7 @@ describe("assistant replies", () => {
           text: reply.text,
           sourceId: reply.sourceId,
         });
-        return Promise.resolve(ok({ id: sent.id }));
+        return Promise.resolve(ok({ id: sent.id, closes: ["m1"] }));
       },
       editMessage: (edit) =>
         message.editAssistantText({ id: edit.messageId, text: edit.text }),
@@ -265,12 +265,13 @@ describe("assistant replies", () => {
     } as unknown as ToolExecutionApi;
   }
 
-  it("requires an explicit level", () => {
+  it("requires an explicit level, thread and status", () => {
     const { tool } = setup();
 
     const parameters = tool.parameters as unknown as { required?: string[] };
     expect(parameters.required).toContain("level");
     expect(parameters.required).toContain("thread");
+    expect(parameters.required).toContain("status");
   });
 
   it.each(["normal", "attention"] as const)(
@@ -278,13 +279,13 @@ describe("assistant replies", () => {
     async (level) => {
       const { tool, replies } = setup();
 
-      await tool.execute(
-        { level, thread: "main", text: "Hi" },
+      const result = await tool.execute(
+        { level, thread: "main", status: "done", text: "Hi" },
         api(`session-${level}`),
         BACKGROUND_CONTEXT,
       );
       await tool.execute(
-        { level, thread: "main", text: "Hi again" },
+        { level, thread: "main", status: "done", text: "Hi again" },
         api(`session-${level}`),
         BACKGROUND_CONTEXT,
       );
@@ -292,6 +293,13 @@ describe("assistant replies", () => {
       expect(replies()).toEqual([
         expect.objectContaining({ level, threadId: null, text: "Hi" }),
       ]);
+      expect(result).toMatchObject({
+        details: {
+          messageId: replies()[0]?.id,
+          status: "done",
+          closes: ["m1"],
+        },
+      });
       expect(tool.replay).toBe("safe");
     },
   );
@@ -300,7 +308,7 @@ describe("assistant replies", () => {
     const { tool, replies } = setup();
 
     await tool.execute(
-      { level: "normal", thread: "main", text: "Old" },
+      { level: "normal", thread: "main", status: "done", text: "Old" },
       api("old"),
       BACKGROUND_CONTEXT,
     );
@@ -320,7 +328,7 @@ describe("assistant replies", () => {
     let remind = true;
     const extension = createAssistantExtension({
       needsReplyReminder: () => remind,
-      sendMessage: () => Promise.resolve(ok({ id: "x" })),
+      sendMessage: () => Promise.resolve(ok({ id: "x", closes: [] })),
       editMessage: () => ok({ changed: false }),
     });
     const onYield = (

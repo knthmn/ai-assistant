@@ -327,6 +327,7 @@ describe("chatRouter.stream", () => {
     await expect(next()).resolves.toEqual({
       type: "status",
       working: false,
+      assistantChats: [],
       agents: [],
     });
   });
@@ -366,6 +367,7 @@ describe("chatRouter.stream", () => {
     await expect(next()).resolves.toEqual({
       type: "status",
       working: false,
+      assistantChats: [],
       agents: [],
     });
     await expect(next()).resolves.toEqual({
@@ -514,6 +516,7 @@ describe("chatRouter.stream", () => {
       await expect(next()).resolves.toEqual({
         type: "status",
         working: false,
+        assistantChats: [],
         agents: [],
       });
     } finally {
@@ -649,7 +652,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: false,
       threads: [],
-      status: { working: false, agents: [] },
+      status: { working: false, assistantChats: [], agents: [] },
     });
     expect(chatPresence.isOpen()).toBe(false);
 
@@ -662,7 +665,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: true,
       threads: [],
-      status: { working: false, agents: [] },
+      status: { working: false, assistantChats: [], agents: [] },
     });
 
     chatEvents.publish("chat", { type: "messageAdded" });
@@ -670,7 +673,7 @@ describe("chatRouter.summary", () => {
     await expect(next()).resolves.toEqual({
       mainUnread: false,
       threads: [],
-      status: { working: false, agents: [] },
+      status: { working: false, assistantChats: [], agents: [] },
     });
   });
 
@@ -719,7 +722,7 @@ describe("chatRouter.summary", () => {
     await next();
     const status = {
       name: "flights",
-      threadId: "0198f2a0-0000-7000-8000-000000000000",
+      chat: "0198f2a0-0000-7000-8000-000000000000",
       title: "Comparing flights",
       step: "Checking prices",
       detail: null,
@@ -732,7 +735,7 @@ describe("chatRouter.summary", () => {
       chatEvents.publish("chat", { type: "status" });
 
       await expect(next()).resolves.toMatchObject({
-        status: { working: false, agents: [status] },
+        status: { working: false, assistantChats: [], agents: [status] },
       });
     } finally {
       list.mockRestore();
@@ -749,7 +752,7 @@ describe("chatRouter.summary", () => {
 
       await expect(next()).resolves.toEqual({
         mainUnread: false,
-        status: { working: false, agents: [] },
+        status: { working: false, assistantChats: [], agents: [] },
       });
     } finally {
       vi.useRealTimers();
@@ -1092,6 +1095,7 @@ describe("chatRouter threads", () => {
         from: ["main"],
         to: created.id,
       });
+      await expect(next()).resolves.toMatchObject({ type: "status" });
       await expect(next()).resolves.toMatchObject({
         type: "threads",
         threads: [{ id: created.id, messageCount: 1 }],

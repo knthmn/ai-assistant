@@ -287,6 +287,20 @@ export class ThreadService {
       .get();
   }
 
+  public threadIdsOf(
+    messageIds: readonly string[],
+  ): Map<string, string | null> {
+    if (messageIds.length === 0) return new Map();
+    return new Map(
+      this.deps.database
+        .select({ id: messageTable.id, threadId: messageTable.threadId })
+        .from(messageTable)
+        .where(inArray(messageTable.id, [...messageIds]))
+        .all()
+        .map(({ id, threadId }) => [id, threadId]),
+    );
+  }
+
   public move(
     messageIds: readonly string[],
     target: MoveTarget,

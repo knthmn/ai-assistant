@@ -51,7 +51,12 @@ describe("memory extension", () => {
   }
 
   function reply(text: string) {
-    return call("add_message", { text, thread: "main", level: "normal" });
+    return call("add_message", {
+      text,
+      thread: "main",
+      level: "normal",
+      status: "done",
+    });
   }
 
   function lastToolText(context: ModelContext): string {

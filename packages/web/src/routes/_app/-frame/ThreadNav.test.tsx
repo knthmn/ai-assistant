@@ -135,12 +135,13 @@ describe("ThreadNav", () => {
     });
     receiveLiveStatus({
       working: false,
+      assistantChats: [],
       agents: [archived, work, both, work].map(({ id }, index) => ({
         id: String(index),
         name: String(index),
         reporting: id === both.id,
         title: "Comparing flights",
-        threadId: id,
+        chat: id,
         startedAt: new Date(0),
         step: null,
         detail: null,
