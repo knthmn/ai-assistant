@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 const Menu = MenuPrimitive.Root;
 const MenuTrigger = MenuPrimitive.Trigger;
+const createMenuHandle = MenuPrimitive.createHandle;
 
 function MenuPopup({
   align = "end",
@@ -60,4 +61,11 @@ function MenuSeparator({ className }: { className?: string }) {
   );
 }
 
-export { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger };
+export {
+  createMenuHandle,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+};

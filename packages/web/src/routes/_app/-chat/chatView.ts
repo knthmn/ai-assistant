@@ -10,7 +10,7 @@ import {
 import { orpc } from "@/lib/orpc";
 
 import { MAIN_CHAT, NEW_CHAT } from "./chatSession";
-import { dayKey } from "./threadData";
+import { dayKey, keepUnchangedMessages, type ThreadData } from "./threadData";
 
 export const NEW_THREAD = "new";
 
@@ -49,6 +49,11 @@ export function messagesOptions(thread: ThreadRef) {
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
+    structuralSharing: (previous, next) =>
+      keepUnchangedMessages(
+        previous as ThreadData | undefined,
+        next as ThreadData,
+      ),
   });
 }
 

@@ -1,7 +1,7 @@
 import "katex/dist/katex.min.css";
 import { useLingui } from "@lingui/react/macro";
 import { cn } from "cn";
-import { type ComponentProps, createContext, use, useMemo } from "react";
+import { type ComponentProps, createContext, memo, use, useMemo } from "react";
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -215,7 +215,7 @@ function componentsFor(
 
 const NO_FILES: readonly AttachmentDto[] = [];
 
-export function Markdown({
+export const Markdown = memo(function Markdown({
   id,
   text,
   headingOffset = 1,
@@ -270,4 +270,4 @@ export function Markdown({
       </FilesContext>
     </div>
   );
-}
+});

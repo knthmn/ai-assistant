@@ -2,16 +2,6 @@ import { splitMatches } from "@/lib/searchTerms";
 
 export type SearchHighlight = { pattern: RegExp; current: boolean };
 
-export function messageHighlight(
-  pattern: RegExp | undefined,
-  currentId: string | undefined,
-  messageId: string,
-): SearchHighlight | undefined {
-  return pattern === undefined
-    ? undefined
-    : { pattern, current: messageId === currentId };
-}
-
 export function searchMatchClass(current: boolean): string {
   return current
     ? "rounded-xs bg-match-current text-match-current-foreground outline-2 outline-match-current-foreground/50"

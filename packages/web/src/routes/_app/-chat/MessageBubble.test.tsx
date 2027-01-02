@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import {
   afterEach,
   beforeEach,
@@ -14,6 +15,7 @@ import type { LinkCardDto } from "@/definitions/linkPreview.defn";
 import type { MessageDto } from "@/definitions/message.defn";
 
 import { MediaViewerContext } from "./mediaViewerControls";
+import { MessageActionsProvider } from "./MessageActions";
 import { MessageBubble } from "./MessageBubble";
 
 function attachment(
@@ -60,6 +62,14 @@ function message(files: AttachmentDto[]): MessageDto {
     readAt: null,
     editedAt: null,
   };
+}
+
+function ActionsWrapper({ children }: { children: ReactNode }) {
+  return (
+    <ComponentTestingProvider>
+      <MessageActionsProvider>{children}</MessageActionsProvider>
+    </ComponentTestingProvider>
+  );
 }
 
 function renderBubble(files: AttachmentDto[]) {
@@ -237,7 +247,7 @@ describe("MessageBubble reply", () => {
     const shown = { ...message([]), author, text: "Hello" };
     const { container } = render(
       <MessageBubble message={shown} onReply={onReply} />,
-      { wrapper: ComponentTestingProvider },
+      { wrapper: ActionsWrapper },
     );
     const article = container.querySelector("article");
     if (article === null) throw new Error("no article");
@@ -399,7 +409,7 @@ describe("MessageBubble actions", () => {
     const shown = { ...message([]), text: "Hello" };
     const { container } = render(
       <MessageBubble message={shown} {...handlers} />,
-      { wrapper: ComponentTestingProvider },
+      { wrapper: ActionsWrapper },
     );
     const article = container.querySelector("article");
     if (article === null) throw new Error("no article");
@@ -539,7 +549,7 @@ describe("MessageBubble edited tag", () => {
           editedAt: edited,
         }}
       />,
-      { wrapper: ComponentTestingProvider },
+      { wrapper: ActionsWrapper },
     );
   }
 
