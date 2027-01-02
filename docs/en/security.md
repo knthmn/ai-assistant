@@ -36,6 +36,7 @@ The app is for one owner. It assumes that the assistant can make mistakes and th
 - Someone with shell access to the server.
 - Someone with a copy of `persist/`. It holds the model, search and notification keys, the browser logins, the chat, the notes and the files in plain text. The encryption key protects only secret values, OAuth credentials and tokens, and webhook signing secrets.
 - A stolen session cookie until it expires or you revoke it.
+- A compromised server. The Android app runs the UI that the server sends, and that UI can use the native functions of the app, such as the camera and the share menu.
 - Bugs in the VM software ([Gondolin](https://github.com/earendil-works/gondolin)) and in other dependencies.
 
 ## Feature pages

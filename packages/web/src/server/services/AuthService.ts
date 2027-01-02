@@ -1,4 +1,9 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 
 import {
   generateAuthenticationOptions,
@@ -218,6 +223,18 @@ export class AuthService {
 
   public deleteExpiredSessions(): void {
     deleteExpiredSessions(this.deps.database);
+  }
+
+  public accountId(): string | null {
+    const passkey = this.deps.database
+      .select({ userHandle: passkeyTable.userHandle })
+      .from(passkeyTable)
+      .limit(1)
+      .get();
+    if (passkey === undefined) return null;
+    return createHash("sha256")
+      .update(`account:${passkey.userHandle}`)
+      .digest("base64url");
   }
 
   public hasSession(token: string): boolean {

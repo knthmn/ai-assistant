@@ -19,7 +19,11 @@ function isCredentialResponse(value: unknown) {
 const setupToken = z.string().min(1).max(100);
 const challengeId = z.string().min(1).max(1000);
 
-export const AuthStatusDto = z.object({ signedIn: z.boolean() });
+export const AuthStatusDto = z.object({
+  signedIn: z.boolean(),
+  accountId: z.string().nullable(),
+  uiBuild: z.string(),
+});
 export type AuthStatusDto = z.infer<typeof AuthStatusDto>;
 
 export const PasskeyRegistrationOptionsInput = z.object({ token: setupToken });

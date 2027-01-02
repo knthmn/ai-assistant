@@ -1,5 +1,9 @@
 /// <reference types="vite/client" />
 
+interface ImportMetaEnv {
+  readonly VITE_UI_BUILD?: string;
+}
+
 declare module "*.svg" {
   const content: string;
   export default content;

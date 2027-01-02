@@ -9,6 +9,7 @@ import {
 
 import { FILE_MAX_BYTES } from "@/definitions/attachment.defn";
 import {
+  clearNativeHttpCache,
   nativeNotificationPermission,
   type ReceivedShare,
   setupNativeApp,
@@ -45,6 +46,7 @@ const mocks = vi.hoisted(() => {
       takePending: vi.fn(() => Promise.resolve({ shares: [] as unknown[] })),
       release: vi.fn(() => Promise.resolve()),
     },
+    webApp: { clearHttpCache: vi.fn(() => Promise.resolve()) },
     subscribeFcm: vi.fn(),
   };
 });
@@ -57,7 +59,8 @@ vi.mock("@capacitor/core", () => ({
     convertFileSrc: (path: string) =>
       `https://app.example/_capacitor_file_${path}`,
   },
-  registerPlugin: () => mocks.shareTarget,
+  registerPlugin: (name: string) =>
+    name === "WebApp" ? mocks.webApp : mocks.shareTarget,
 }));
 vi.mock("@capacitor/push-notifications", () => ({
   PushNotifications: mocks.push,
@@ -77,6 +80,7 @@ function setup(receiveShare: (share: ReceivedShare) => void = vi.fn()) {
   return setupNativeApp({
     channelNames: { attention: "Important", normal: "Other" },
     openUrl: vi.fn(),
+    shareStarting: vi.fn(),
     receiveShare,
   });
 }
@@ -92,6 +96,7 @@ describe("setupNativeApp", () => {
     const remove = await setupNativeApp({
       channelNames: { attention: "Important", normal: "Other" },
       openUrl,
+      shareStarting: vi.fn(),
       receiveShare: vi.fn(),
     });
 
@@ -307,5 +312,14 @@ describe("subscribeNativeDevice", () => {
     );
     expect(nativeNotificationPermission()).toBe("denied");
     expect(mocks.push.register).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearNativeHttpCache", () => {
+  it("does not stop the sign-out when the app fails", async () => {
+    mocks.webApp.clearHttpCache.mockRejectedValueOnce(new Error("failed"));
+
+    await expect(clearNativeHttpCache()).resolves.toBeUndefined();
+    expect(mocks.webApp.clearHttpCache).toHaveBeenCalledTimes(1);
   });
 });

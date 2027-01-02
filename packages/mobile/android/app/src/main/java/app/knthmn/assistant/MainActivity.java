@@ -27,10 +27,12 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppSettingsPlugin.class);
         registerPlugin(ShareTargetPlugin.class);
+        registerPlugin(WebAppPlugin.class);
         if (savedInstanceState != null) {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
         super.onCreate(savedInstanceState);
+        getBridge().setWebViewClient(new AppWebViewClient(getBridge()));
         WebView webView = getBridge().getWebView();
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
             WebSettingsCompat.setWebAuthenticationSupport(

@@ -8,6 +8,7 @@ import { modelsRouter } from "@/server/endpoints/models.router";
 import { oauthRouter } from "@/server/endpoints/oauth.router";
 import { pushRouter } from "@/server/endpoints/push.router";
 import { secretRouter } from "@/server/endpoints/secret.router";
+import { serverRouter } from "@/server/endpoints/server.router";
 import { skillRouter } from "@/server/endpoints/skill.router";
 import { timerRouter } from "@/server/endpoints/timer.router";
 import { watchRouter } from "@/server/endpoints/watch.router";
@@ -24,6 +25,7 @@ export const appRouter = {
   oauth: oauthRouter,
   push: pushRouter,
   secret: secretRouter,
+  server: serverRouter,
   skill: skillRouter,
   timer: timerRouter,
   watch: watchRouter,

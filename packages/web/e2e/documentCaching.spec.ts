@@ -18,6 +18,12 @@ test.describe("Document cacheability", () => {
     }
   });
 
+  test("the service worker script is no-store", async ({ request }) => {
+    const response = await request.get("/sw.js");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+  });
+
   test("refusals and redirects are no-store", async ({ request }) => {
     const cases = [
       { url: "/no-such-page", status: 404 },

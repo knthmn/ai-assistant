@@ -6,17 +6,17 @@ import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import {
   createRootRouteWithContext,
   HeadContent,
-  Outlet,
   redirect,
   Scripts,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { OAUTH_CALLBACK_PATH } from "@/definitions/oauth.defn";
+import { loadAuthStatus } from "@/lib/authStatus";
 import { getI18n } from "@/lib/lingui";
-import { orpc } from "@/lib/orpc";
+import { followServerUi } from "@/lib/uiUpdate";
 
 import appCss from "../globals.css?url";
 
@@ -40,9 +40,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   }),
   beforeLoad: async ({ context, location }) => {
     if (location.pathname === OAUTH_CALLBACK_PATH) return;
-    const { signedIn } = await context.queryClient.query(
-      orpc.auth.status.queryOptions(),
-    );
+    const { signedIn, uiBuild } = await loadAuthStatus(context.queryClient);
+    followServerUi(uiBuild);
     const isPublic = publicPaths.has(location.pathname);
     if (!signedIn && !isPublic) {
       redirect({
@@ -60,7 +59,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 const publicPaths = new Set(["/login", "/setup"]);
 
-function RootDocument() {
+function RootDocument({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute("data-hydrated", "true");
   }, []);
@@ -75,7 +74,7 @@ function RootDocument() {
       <I18nProvider i18n={i18n}>
         <body>
           <div className="min-h-svh bg-background text-foreground">
-            <Outlet />
+            {children}
           </div>
           <Toaster />
           <TanStackDevtools
