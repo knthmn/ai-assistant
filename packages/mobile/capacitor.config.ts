@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
   appId: "app.knthmn.assistant",
   appName: "Assistant",
   webDir: "www",
-  server: { url: origin },
+  server: { url: origin, errorPath: "unreachable.html" },
   android: { appendUserAgent: "AssistantApp" },
   plugins: {
     PushNotifications: { presentationOptions: ["alert", "sound"] },

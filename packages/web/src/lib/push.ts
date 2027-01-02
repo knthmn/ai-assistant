@@ -6,6 +6,7 @@ import {
   unsubscribeNativeDevice,
 } from "@/lib/nativeApp";
 import { client } from "@/lib/orpc";
+import { registerServiceWorker } from "@/lib/uiUpdate";
 
 export type PushSupport =
   | "supported"
@@ -28,10 +29,6 @@ export function pushSupport(): PushSupport {
 export function notificationPermission(): NotificationPermission {
   if (isNativeApp()) return nativeNotificationPermission();
   return Notification.permission;
-}
-
-export async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
-  return navigator.serviceWorker.register("/sw.js");
 }
 
 export async function subscribeThisDevice(locale: string) {

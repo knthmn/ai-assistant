@@ -38,7 +38,7 @@ export default defineConfig({
   lint: {
     ignorePatterns: [
       "packages/*/src/server/vendor/**",
-      "packages/web/public/sw.js",
+      "packages/web/src/serviceWorker/sw.js",
     ],
     plugins: ["typescript", "import", "unicorn", "react", "jsx-a11y"],
     jsPlugins: [

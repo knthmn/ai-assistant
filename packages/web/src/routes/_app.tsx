@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isNativeApp, setupNativeApp } from "@/lib/nativeApp";
-import { registerServiceWorker } from "@/lib/push";
+import { keepThisPage } from "@/lib/uiUpdate";
 
 import { useChatCovered } from "./_app/-browser/browserPanelState";
 import { onSignedOutElsewhere } from "./_app/-chat/chatSession";
@@ -52,6 +52,7 @@ function AppFrame() {
       openUrl: (url) => {
         openMessage(url, openingMessage, navigate);
       },
+      shareStarting: keepThisPage,
       receiveShare: (share) => {
         addSharedContent(i18n, share);
         void navigate({ to: "/" });
@@ -71,7 +72,6 @@ function AppFrame() {
 
   useEffect(() => {
     if (isNativeApp() || !("serviceWorker" in navigator)) return;
-    void registerServiceWorker().catch(() => undefined);
     function handleMessage(event: MessageEvent<unknown>) {
       const url = openMessageUrl(event.data);
       if (url === undefined) return;

@@ -116,7 +116,9 @@ test.describe("Notifications", () => {
     const target = ids[0] ?? "";
     await page.goto("/settings/general");
     await waitForHydration(page);
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect(
+      page.getByRole("heading", { name: "Settings", level: 1 }),
+    ).toBeVisible();
 
     await page.evaluate((url) => {
       for (const data of [
@@ -142,7 +144,7 @@ test.describe("Notifications", () => {
     const target = ids[0] ?? "";
     await page.goto("/");
     await waitForHydration(page);
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 
     await page.evaluate((url) => {
       navigator.serviceWorker.dispatchEvent(

@@ -42,6 +42,17 @@ interface ShareTargetPlugin {
 
 const ShareTarget = registerPlugin<ShareTargetPlugin>("ShareTarget");
 
+interface WebAppPlugin {
+  clearHttpCache(): Promise<void>;
+}
+
+const WebApp = registerPlugin<WebAppPlugin>("WebApp");
+
+export async function clearNativeHttpCache(): Promise<void> {
+  if (!isNativeApp() || !Capacitor.isPluginAvailable("WebApp")) return;
+  await WebApp.clearHttpCache().catch(() => undefined);
+}
+
 export function isNativeApp(): boolean {
   return Capacitor.isNativePlatform();
 }
@@ -61,6 +72,7 @@ export function nativeNotificationPermission(): NotificationPermission {
 export async function setupNativeApp(options: {
   channelNames: Record<keyof typeof PUSH_CHANNELS, string>;
   openUrl: (url: string) => void;
+  shareStarting: () => void;
   receiveShare: (share: ReceivedShare) => void;
 }): Promise<() => void> {
   const [{ PushNotifications }, { App }] = await Promise.all([
@@ -107,6 +119,7 @@ export async function setupNativeApp(options: {
   if (Capacitor.isPluginAvailable("ShareTarget")) {
     let received = Promise.resolve();
     const receive = (share: NativeShare) => {
+      options.shareStarting();
       received = received
         .then(() => loadShare(share))
         .then(options.receiveShare)

@@ -3,6 +3,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { VIEWER_PATH_PREFIX } from "@/definitions/browser.defn";
 import { OAUTH_CALLBACK_PATH } from "@/definitions/oauth.defn";
 import { getServerEnv } from "@/env";
+import { UI_BUILD } from "@/lib/uiBuild";
 import { VIEWER_CONTENT_SECURITY_POLICY } from "@/server/browser/viewerFiles";
 import { createAppHostCheck, misdirectedRequest } from "@/server/net/appHost";
 
@@ -38,6 +39,7 @@ export default createServerEntry({
     if (pathname.startsWith(VIEWER_PATH_PREFIX)) {
       headers.set("Content-Security-Policy", VIEWER_CONTENT_SECURITY_POLICY);
     } else if (headers.get("Content-Type")?.startsWith("text/html")) {
+      headers.set("X-UI-Build", UI_BUILD);
       headers.set(
         "Content-Security-Policy",
         [

@@ -5,9 +5,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { clearNativeHttpCache } from "@/lib/nativeApp";
 import { client } from "@/lib/orpc";
 
 import { signOutChatSession } from "../-chat/chatSession";
+
+async function leave() {
+  signOutChatSession();
+  await clearNativeHttpCache();
+  window.location.assign("/login");
+}
 
 export function SignOutButton() {
   const [signingOut, setSigningOut] = useState(false);
@@ -17,12 +24,10 @@ export function SignOutButton() {
     setSigningOut(true);
     try {
       await client.auth.signOut();
-      signOutChatSession();
-      window.location.assign("/login");
+      await leave();
     } catch (error) {
       if (error instanceof ORPCError && error.code === "UNAUTHORIZED") {
-        signOutChatSession();
-        window.location.assign("/login");
+        await leave();
         return;
       }
       setSigningOut(false);

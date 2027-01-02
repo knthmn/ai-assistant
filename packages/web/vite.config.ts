@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +34,43 @@ const linguiPlugins = () => [
     ],
   }),
 ];
+
+const uiBuild =
+  process.env["NODE_ENV"] === "production" ? randomUUID() : "development";
+
+function serviceWorker(): Plugin {
+  const readSource = () =>
+    readFile(join(packageDir, "src/serviceWorker/sw.js"), "utf8");
+  return {
+    name: "service-worker",
+    applyToEnvironment: (environment) => environment.name === "client",
+    configureServer(server) {
+      server.middlewares.use("/sw.js", (_request, response, next) => {
+        readSource().then((source) => {
+          response.setHeader("Content-Type", "text/javascript");
+          response.setHeader("Cache-Control", "no-store");
+          response.end(source);
+        }, next);
+      });
+    },
+    async generateBundle(_options, bundle) {
+      const files = Object.keys(bundle)
+        .filter((file) => file.startsWith("assets/") && !file.endsWith(".map"))
+        .map((file) => `/${file}`);
+      const ui = JSON.stringify({ build: uiBuild, files });
+      const source = await readSource();
+      const placeholder = "const UI = null;";
+      if (!source.includes(placeholder)) {
+        throw new Error("The service worker has no place for the UI files");
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: source.replace(placeholder, () => `const UI = ${ui};`),
+      });
+    },
+  };
+}
 
 function devViewerSocket(): Plugin {
   return {
@@ -81,6 +121,9 @@ export default defineConfig({
       },
     ],
   },
+  define: {
+    "import.meta.env.VITE_UI_BUILD": JSON.stringify(uiBuild),
+  },
   server: {
     port: 3000,
     strictPort: true,
@@ -89,6 +132,7 @@ export default defineConfig({
     lazyPlugins(() => [
       devtools(),
       devViewerSocket(),
+      serviceWorker(),
       tailwindcss(),
       tanstackStart(),
       react(),
@@ -111,6 +155,7 @@ export default defineConfig({
     preset: process.env["NITRO_PRESET"] ?? "node-server",
     plugins: ["./src/server/boot.ts"],
     features: { websocket: true },
+    routeRules: { "/sw.js": { headers: { "Cache-Control": "no-store" } } },
     routes: {
       [VIEWER_SOCKET_PATH]: "./src/server/browser/viewerSocket.nitro.ts",
     },

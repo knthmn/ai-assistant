@@ -9,11 +9,14 @@ import {
   getLocaleFromCookieString,
   loadLocaleMessages,
 } from "@/lib/lingui";
+import { startUiCache } from "@/lib/uiUpdate";
 
 const locale = getLocaleFromCookieString(document.cookie) || DEFAULT_LOCALE;
 const messages = await loadLocaleMessages(locale);
 i18n.load(locale, messages);
 i18n.activate(locale);
+
+startUiCache();
 
 hydrateRoot(
   document,

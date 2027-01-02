@@ -9,10 +9,7 @@ const handlers = new Map<string, (event: unknown) => void>();
 const showNotification = vi.fn(() => Promise.resolve());
 
 beforeAll(async () => {
-  const source = await readFile(
-    new URL("../../../public/sw.js", import.meta.url),
-    "utf8",
-  );
+  const source = await readFile(new URL("./sw.js", import.meta.url), "utf8");
   const scope = {
     registration: { showNotification },
     clients: {

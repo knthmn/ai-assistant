@@ -6,7 +6,9 @@ import {
   getGlobalStartContext,
 } from "@tanstack/react-start";
 
+import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { Button } from "@/components/ui/button";
+import { keepAuthStatus, ServerUnreachableError } from "@/lib/authStatus";
 import { orpc } from "@/lib/orpc";
 import { onSessionEnded } from "@/lib/sessionEnded";
 
@@ -25,6 +27,7 @@ const getCspNonce = createIsomorphicFn()
 
 export const getRouter = () => {
   const rqContext = TanstackQuery.getContext();
+  keepAuthStatus(rqContext.queryClient);
 
   const router = createRouter({
     routeTree,
@@ -58,9 +61,10 @@ export const getRouter = () => {
       if (!router.state.matches.some((match) => match.routeId === "/_app")) {
         return;
       }
-      rqContext.queryClient.setQueryData(orpc.auth.status.queryKey(), {
-        signedIn: false,
-      });
+      rqContext.queryClient.setQueryData(
+        orpc.auth.status.queryKey(),
+        (status) => status && { ...status, signedIn: false, accountId: null },
+      );
       void router.navigate({
         to: "/login",
         ignoreBlocker: true,
@@ -79,6 +83,7 @@ function ErrorComponent({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  if (error instanceof ServerUnreachableError) return <ServerUnreachable />;
   return (
     <div className="flex grow flex-col items-center justify-center gap-2">
       <h1>

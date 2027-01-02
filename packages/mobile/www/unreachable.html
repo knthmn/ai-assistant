@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Assistant</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: oklch(1 0 0);
+        --foreground: oklch(0.22 0.012 275);
+        --muted-foreground: oklch(0.49 0.012 275);
+        --primary: oklch(0.5 0.2 278);
+        --primary-foreground: oklch(1 0 0);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: oklch(0.195 0.0128 275);
+          --foreground: oklch(0.94 0.0048 275);
+          --muted-foreground: oklch(0.72 0.0128 275);
+          --primary: oklch(0.72 0.14 280);
+          --primary-foreground: oklch(0.18 0.04 278);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        min-height: 100dvh;
+        align-items: center;
+        justify-content: center;
+        padding: 0 1rem;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+      }
+
+      main {
+        display: flex;
+        width: 100%;
+        max-width: 24rem;
+        flex-direction: column;
+        gap: 1rem;
+      }
+
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 600;
+      }
+
+      p {
+        color: var(--muted-foreground);
+        overflow-wrap: anywhere;
+      }
+
+      button {
+        height: 2.5rem;
+        border: 0;
+        border-radius: 0.375rem;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+
+      button:focus-visible {
+        outline: 3px solid var(--primary);
+        outline-offset: 2px;
+      }
+
+      button:disabled {
+        opacity: 0.5;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Can’t reach the server</h1>
+      <p>
+        <span id="server">The server</span> did not answer. Check your
+        connection and try again.
+      </p>
+      <button id="retry" type="button" disabled>Try again</button>
+    </main>
+    <script>
+      const retry = document.getElementById("retry");
+
+      function receive({ data }) {
+        const { origin } = data;
+        document.getElementById("server").textContent = new URL(origin).host;
+        retry.addEventListener("click", () => {
+          retry.disabled = true;
+          window.location.replace(origin);
+        });
+        retry.disabled = false;
+      }
+
+      window.Capacitor ??= { fromNative: receive };
+      window.androidBridge.onmessage = (event) =>
+        receive(JSON.parse(event.data));
+      window.androidBridge.postMessage(
+        JSON.stringify({
+          type: "message",
+          callbackId: "server-origin",
+          pluginId: "WebApp",
+          methodName: "serverOrigin",
+          options: {},
+        }),
+      );
+    </script>
+  </body>
+</html>

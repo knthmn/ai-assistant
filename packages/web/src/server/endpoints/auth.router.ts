@@ -6,10 +6,12 @@ import {
   PasskeyRegistrationOptionsInput,
   SessionCreateInput,
 } from "@/definitions/auth.defn";
+import { UI_BUILD } from "@/lib/uiBuild";
 import {
   clearedSessionCookie,
   sessionCookie,
 } from "@/server/auth/sessionCookie";
+import type { Cradle } from "@/server/cradle";
 import {
   authedProcedure,
   commonProcedure,
@@ -25,7 +27,9 @@ const VERIFICATION_FAILED = { status: 401 };
 export const authRouter = {
   status: commonProcedure
     .output(AuthStatusDto)
-    .handler(({ context }) => ({ signedIn: resolveSession(context) !== null })),
+    .handler(({ context }) =>
+      authStatus(context.cradle, resolveSession(context) !== null),
+    ),
   setupOptions: commonProcedure
     .errors({ SETUP_TOKEN_INVALID })
     .input(PasskeyRegistrationOptionsInput)
@@ -53,7 +57,7 @@ export const authRouter = {
         "Set-Cookie",
         sessionCookie(token, context.cradle.appOrigin),
       );
-      return { signedIn: true };
+      return authStatus(context.cradle, true);
     }),
   signInOptions: commonProcedure
     .output(PasskeyAuthenticationOptionsDto)
@@ -75,7 +79,7 @@ export const authRouter = {
         "Set-Cookie",
         sessionCookie(token, context.cradle.appOrigin),
       );
-      return { signedIn: true };
+      return authStatus(context.cradle, true);
     }),
   signOut: authedProcedure.output(AuthStatusDto).handler(({ context }) => {
     context.cradle.auth.signOut(context.session.token);
@@ -83,6 +87,14 @@ export const authRouter = {
       "Set-Cookie",
       clearedSessionCookie(context.cradle.appOrigin),
     );
-    return { signedIn: false };
+    return authStatus(context.cradle, false);
   }),
 };
+
+function authStatus(cradle: Cradle, signedIn: boolean): AuthStatusDto {
+  return {
+    signedIn,
+    accountId: signedIn ? cradle.auth.accountId() : null,
+    uiBuild: UI_BUILD,
+  };
+}
