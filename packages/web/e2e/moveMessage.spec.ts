@@ -125,11 +125,13 @@ test("the message menu takes the focus when it switches to another message", asy
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
 
-  await expect(
-    page.getByRole("dialog").filter({ hasText: /info/iu }),
-  ).toBeVisible();
+  const info = page.getByRole("dialog").filter({ hasText: /info/iu });
+  await expect(info).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(info).toBeHidden();
+  await expect(
+    isPhone(page) ? article(page, `Second ${tag}`) : more(`Second ${tag}`),
+  ).toBeFocused();
 });
 
 test.describe("Move message", () => {
@@ -152,11 +154,13 @@ test.describe("Move message", () => {
     const { button, dialog } = await openMove(page, `Topic ${tag}`);
     await expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
     await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
-    await dialog.evaluate((element) =>
-      Promise.all(
-        element.getAnimations({ subtree: true }).map((item) => item.finished),
-      ),
-    );
+    await expect
+      .poll(() =>
+        dialog.evaluate(
+          (element) => element.getAnimations({ subtree: true }).length,
+        ),
+      )
+      .toBe(0);
     expect(summarizeViolations(await scanForA11yViolations(page))).toEqual([]);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
