@@ -96,9 +96,13 @@ curl -X POST http://localhost:3000/api/rpc/chat/send \
 
 The chat is the page at `/`. It receives new messages and the agent status through `chat.stream`, a server-sent event stream. The server sends a keep-alive comment every 5 s and the agent status every 15 s. The page reconnects from the last message it has, so no message is lost: at once when the tab becomes visible or the browser goes online, after 45 s without an event, and 2 s after any other drop. See [Install with Docker](docs/en/setup/install.md#reverse-proxy) for the reverse proxy settings that the stream needs.
 
+### Saved UI
+
+`src/serviceWorker/sw.js` saves the UI so that the app starts without the server. The build writes a build ID and the list of files under `/assets/` into it. The root route compares the build ID from `auth.status` with its own; if they differ, the page saves the new UI and reloads once. A server that does not answer is a state of its own (`ServerUnreachableError`), never signed out. The development server saves nothing, so test this with a production build.
+
 ### Android app
 
-`packages/mobile` is a Capacitor 8 app that loads the server at `ORIGIN` (`server.url`); nothing of the web app is bundled. See [Android app](docs/en/setup/android-app.md) for the server side.
+`packages/mobile` is a Capacitor 8 app that loads the server at `ORIGIN` (`server.url`); nothing of the web app is bundled except `www/unreachable.html`, the page for a failed start without a saved UI. See [Android app](docs/en/setup/android-app.md) for the server side.
 
 Prerequisites: JDK 21 (`brew install --cask temurin@21`), the Android SDK with `platform-tools`, `platforms;android-36` and `build-tools;36.0.0` (`brew install --cask android-commandlinetools`, then `sdkmanager`), and `JAVA_HOME` and `ANDROID_HOME` set. Any IDE with Android support can open `packages/mobile/android`; set `CAPACITOR_ANDROID_STUDIO_PATH` for `cap open android`.
 
